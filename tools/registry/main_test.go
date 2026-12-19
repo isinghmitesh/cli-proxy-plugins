@@ -52,6 +52,9 @@ func TestRecordReleases(t *testing.T) {
 	if decode(t, raw).Plugins[0].Install != nil {
 		t.Fatal("another plugin's entry changed")
 	}
+	if v := decode(t, raw).SchemaVersion; v != 2 {
+		t.Fatalf("direct entries need schema_version 2, got %d", v)
+	}
 
 	raw, err = record(raw, meta, "demo", "1.1.0", sums("1.1.0"), base+"1.1.0")
 	if err != nil {

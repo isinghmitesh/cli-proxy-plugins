@@ -58,6 +58,13 @@ api-keys:
 plugins:
   enabled: true
   dir: "$(native "$W/plugins")"
+  store-sources:
+    - "$MOCK/registry.json"
+  store-auth:
+    - match: "$MOCK/"
+      apply-to: ["registry"]
+      type: "none"
+      allow-insecure: true
   configs:
     resetfirst:
       enabled: true
@@ -66,7 +73,7 @@ plugins:
       refresh_seconds: 5
 EOF
 
-"$MOCK_BIN" -listen "127.0.0.1:$MPORT" -key "$MGMT" >"$W/mock.log" 2>&1 &
+"$MOCK_BIN" -listen "127.0.0.1:$MPORT" -key "$MGMT" -registry "$(native "$(cd .. && pwd)/registry.json")" >"$W/mock.log" 2>&1 &
 MOCK_PID=$!
 "$CORE" -config "$(native "$W/config.yaml")" >"$W/core.log" 2>&1 &
 PID=$!
@@ -94,8 +101,10 @@ for _ in $(seq 1 60); do
   sleep 1
 done
 
-# js <expression over d, the parsed BODY>: prints the result
-js() { node -e 'const d = JSON.parse(process.argv[1]); const v = ('"$1"'); process.stdout.write(typeof v === "string" ? v : JSON.stringify(v));' "$BODY"; }
+# js <expression over d, the last response body>: prints the result. It reads
+# the body from its file: the plugin store listing is too large for one
+# command-line argument on Linux (128 KB) and Windows (32K characters).
+js() { node -e 'const d = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); const v = ('"$1"'); process.stdout.write(typeof v === "string" ? v : JSON.stringify(v));' "$(native "$W/body")"; }
 
 # get <path>: management GET into CODE and BODY
 get() {
@@ -135,6 +144,15 @@ get /v0/management/plugins
 [ "$CODE" = 200 ] || fail "plugin list: HTTP $CODE"
 [ "$(js 'String(!!(d.plugins.find(p => p.id === "resetfirst") || {}).registered)')" = true ] || fail "resetfirst is not registered: ${BODY:0:400}"
 echo "ok: the core loaded and registered resetfirst"
+
+# The repository's registry.json, served by the mock, as the plugin store reads it.
+get /v0/management/plugin-store
+[ "$CODE" = 200 ] || fail "plugin store: HTTP $CODE"
+[ "$(js '(d.source_errors || []).filter(e => e.source_url.startsWith("'"$MOCK"'")).length')" = 0 ] \
+  || fail "the core refused the repository's registry.json: $(js 'JSON.stringify(d.source_errors)')"
+[ "$(js 'd.plugins.filter(p => p.id === "resetfirst" && p.source_url && p.source_url.startsWith("'"$MOCK"'")).length')" = 1 ] \
+  || fail "the plugin store does not list resetfirst from the repository's registry.json. Listed: $(js 'JSON.stringify(d.plugins.map(p => p.source_url + " " + p.id))'). Source errors: $(js 'JSON.stringify(d.source_errors)'). Mock log: $(cat "$W/mock.log")"
+echo "ok: the core accepts the repository's registry.json and lists resetfirst from it"
 
 CODE=$(curl -sS -o "$W/body" -w '%{http_code}' "$URL/v0/resource/plugins/resetfirst/status") || fail "curl status page"
 grep -q '<title>Reset First</title>' "$W/body" && [ "$CODE" = 200 ] || fail "status page: HTTP $CODE"

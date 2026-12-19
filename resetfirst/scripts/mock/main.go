@@ -14,6 +14,9 @@
 // POST /accounts takes a JSON list of
 // {"id", "used_5h", "reset_5h", "used_7d", "reset_7d"}: used as a fraction,
 // reset in seconds from now.
+//
+// With -registry, GET /registry.json serves that file, so the core can check
+// the repository's plugin store registry.
 package main
 
 import (
@@ -46,7 +49,15 @@ var (
 func main() {
 	listen := flag.String("listen", "127.0.0.1:18418", "address to listen on")
 	key := flag.String("key", "", "management key the plugin must send")
+	registry := flag.String("registry", "", "registry.json to serve at /registry.json")
 	flag.Parse()
+
+	if *registry != "" {
+		http.HandleFunc("/registry.json", func(w http.ResponseWriter, r *http.Request) {
+			log.Printf("GET /registry.json serves %s", *registry)
+			http.ServeFile(w, r, *registry)
+		})
+	}
 
 	http.HandleFunc("/v1/messages", func(w http.ResponseWriter, r *http.Request) {
 		io.Copy(io.Discard, r.Body)

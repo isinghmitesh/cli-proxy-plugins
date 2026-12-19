@@ -46,5 +46,5 @@ jobs:
             jq -e --arg id "$id" '.id == $id and .name != "" and .description != "" and .author != ""' "$id/store.json" >/dev/null \
               || { echo "$id/store.json is missing or lacks id $id, name, description or author"; exit 1; }
           done
-      - name: Every registry.json entry installs directly
-        run: jq -e '[.plugins[] | .install.type == "direct" and (.install.artifacts | length) > 0] | all' registry.json
+      - name: Every registry.json entry installs directly, which needs schema 2
+        run: jq -e '.schema_version == 2 and ([.plugins[] | .install.type == "direct" and (.install.artifacts | length) > 0] | all)' registry.json

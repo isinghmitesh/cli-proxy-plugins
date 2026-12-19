@@ -51,6 +51,57 @@
           }
         ]
       }
+    },
+    {
+      "id": "resetfirst",
+      "name": "Reset First",
+      "description": "Binds each new session to the pooled Claude or Codex account whose weekly quota resets soonest, so quota left on an account gets used before it resets. The 5-hour window breaks ties and holds back accounts near their limit. Running sessions keep their account. Includes a ranking page.",
+      "author": "isinghmitesh",
+      "version": "0.1.0",
+      "repository": "https://github.com/isinghmitesh/cli-proxy-plugins",
+      "logo": "https://raw.githubusercontent.com/isinghmitesh/cli-proxy-plugins/main/resetfirst/logo.svg",
+      "homepage": "https://github.com/isinghmitesh/cli-proxy-plugins/tree/main/resetfirst",
+      "license": "MIT",
+      "tags": [
+        "Routing",
+        "Quota",
+        "Session Affinity"
+      ],
+      "install": {
+        "type": "direct",
+        "artifacts": [
+          {
+            "goos": "darwin",
+            "goarch": "arm64",
+            "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/resetfirst-v0.1.0/resetfirst_0.1.0_darwin_arm64.zip",
+            "sha256": "b6b6a3b44104ebe561cd5fb1cad1aa1c10d686d872d067a7943c734edc980838"
+          },
+          {
+            "goos": "linux",
+            "goarch": "amd64",
+            "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/resetfirst-v0.1.0/resetfirst_0.1.0_linux_amd64.zip",
+            "sha256": "aac691a6bc7bedb00c1d323801b9d0eb925f62f6d90ddfb9fc9d80fa2100f938"
+          },
+          {
+            "goos": "linux",
+            "goarch": "arm64",
+            "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/resetfirst-v0.1.0/resetfirst_0.1.0_linux_arm64.zip",
+            "sha256": "b0c5292f6defc164491a73077f9d4703c91cd1a971718ac4978af81be994e73c"
+          },
+          {
+            "goos": "windows",
+            "goarch": "amd64",
+            "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/resetfirst-v0.1.0/resetfirst_0.1.0_windows_amd64.zip",
+            "sha256": "86b5e47ca9633e3699f5c10a6dccf929f2fd9cb91e20a38258ed768573c183db"
+          },
+          {
+            "goos": "windows",
+            "goarch": "arm64",
+            "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/resetfirst-v0.1.0/resetfirst_0.1.0_windows_arm64.zip",
+            "sha256": "fad32082ed1cf2d953f2ad4348a3b8cccce28ed5caabe8d15eb78f16e580b421"
+          }
+        ]
+      }
     }
   ]
 }

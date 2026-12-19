@@ -149,7 +149,7 @@ get /v0/management/plugin-store
 [ "$(js '(d.source_errors || []).filter(e => e.source_url.endsWith("/registry.json") && e.source_url.startsWith("'"$MOCK"'")).map(e => e.message).join("; ")')" = "" ] \
   || fail "the core refused the repository's registry.json: $(js 'JSON.stringify(d.source_errors)')"
 [ "$(js 'd.plugins.filter(p => p.id === "resetfirst" && p.source_url && p.source_url.startsWith("'"$MOCK"'")).length')" = 1 ] \
-  || fail "the plugin store does not list resetfirst from the repository's registry.json: ${BODY:0:600}"
+  || fail "the plugin store does not list resetfirst from the repository's registry.json. Listed: $(js 'JSON.stringify(d.plugins.map(p => p.source_url + " " + p.id))'). Source errors: $(js 'JSON.stringify(d.source_errors)'). Mock log: $(cat "$W/mock.log")"
 echo "ok: the core accepts the repository's registry.json and lists resetfirst from it"
 
 CODE=$(curl -sS -o "$W/body" -w '%{http_code}' "$URL/v0/resource/plugins/resetfirst/status") || fail "curl status page"

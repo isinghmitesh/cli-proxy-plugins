@@ -54,6 +54,7 @@ func main() {
 
 	if *registry != "" {
 		http.HandleFunc("/registry.json", func(w http.ResponseWriter, r *http.Request) {
+			log.Printf("GET /registry.json serves %s", *registry)
 			http.ServeFile(w, r, *registry)
 		})
 	}

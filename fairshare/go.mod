@@ -1,4 +1,4 @@
-module github.com/isinghmitesh/cpa-plugin-fairshare
+module github.com/isinghmitesh/cli-proxy-plugins/fairshare
 
 go 1.26
 

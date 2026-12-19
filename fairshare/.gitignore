@@ -1,9 +1,0 @@
-/dist/
-/build/
-/core/
-*.so
-*.dylib
-*.dll
-*.h
-*.zip
-*.sha256

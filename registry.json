@@ -1,0 +1,56 @@
+{
+  "schema_version": 1,
+  "plugins": [
+    {
+      "id": "fairshare",
+      "name": "Fair Share",
+      "description": "Gives each teammate their own API key, with dollar, running-request, per-minute and model limits on top of the pooled accounts. Includes a usage page and one-command agent setup for Mac, Linux and Windows.",
+      "author": "isinghmitesh",
+      "version": "0.7.0",
+      "repository": "https://github.com/isinghmitesh/cli-proxy-plugins",
+      "logo": "https://raw.githubusercontent.com/isinghmitesh/cli-proxy-plugins/main/fairshare/logo.svg",
+      "homepage": "https://github.com/isinghmitesh/cli-proxy-plugins/tree/main/fairshare",
+      "license": "MIT",
+      "tags": [
+        "Management",
+        "Quota",
+        "Access Control"
+      ],
+      "install": {
+        "type": "direct",
+        "artifacts": [
+          {
+            "goos": "darwin",
+            "goarch": "arm64",
+            "url": "https://github.com/isinghmitesh/cpa-plugin-fairshare/releases/download/v0.7.0/fairshare_0.7.0_darwin_arm64.zip",
+            "sha256": "58130be3081665e6d7c1aa01661d884122d2623727115f5d1016221e9ed6d682"
+          },
+          {
+            "goos": "linux",
+            "goarch": "amd64",
+            "url": "https://github.com/isinghmitesh/cpa-plugin-fairshare/releases/download/v0.7.0/fairshare_0.7.0_linux_amd64.zip",
+            "sha256": "59985c9dded568b85b7256abf5f8940159eb1b34984e80b34f1164d0f4e93642"
+          },
+          {
+            "goos": "linux",
+            "goarch": "arm64",
+            "url": "https://github.com/isinghmitesh/cpa-plugin-fairshare/releases/download/v0.7.0/fairshare_0.7.0_linux_arm64.zip",
+            "sha256": "28701026d8429771226229024beeef3ba0fcb9d357134c8d791b0d0d61add71e"
+          },
+          {
+            "goos": "windows",
+            "goarch": "amd64",
+            "url": "https://github.com/isinghmitesh/cpa-plugin-fairshare/releases/download/v0.7.0/fairshare_0.7.0_windows_amd64.zip",
+            "sha256": "dc26c2d647a717c5736e7588765a4bf6ee0d055a9ed2ef2cb44b3cddbc677a49"
+          },
+          {
+            "goos": "windows",
+            "goarch": "arm64",
+            "url": "https://github.com/isinghmitesh/cpa-plugin-fairshare/releases/download/v0.7.0/fairshare_0.7.0_windows_arm64.zip",
+            "sha256": "9fd3a087519374feeebf9126582cb1effb6323636853ef24cc668a55b0ccee9d"
+          }
+        ]
+      }
+    }
+  ]
+}

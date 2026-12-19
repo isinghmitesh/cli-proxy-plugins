@@ -1,0 +1,50 @@
+name: Tools
+
+# The shared release tools and registry.json. Each plugin has its own workflow.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "tools/**"
+      - "registry.json"
+      - "go.mod"
+      - "go.work"
+      - ".github/workflows/tools.yml"
+  pull_request:
+    paths:
+      - "tools/**"
+      - "registry.json"
+      - "go.mod"
+      - "go.work"
+      - ".github/workflows/tools.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Tools and registry
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: gofmt
+        run: |
+          unformatted=$(gofmt -l tools)
+          [ -z "$unformatted" ] || { echo "not gofmt-formatted: $unformatted"; exit 1; }
+      - run: go vet ./tools/...
+      - run: go test ./tools/...
+      - name: Each plugin folder has a store.json with its id
+        run: |
+          for dir in */; do
+            id=${dir%/}
+            [ -f "$id/go.mod" ] || continue
+            jq -e --arg id "$id" '.id == $id and .name != "" and .description != "" and .author != ""' "$id/store.json" >/dev/null \
+              || { echo "$id/store.json is missing or lacks id $id, name, description or author"; exit 1; }
+          done
+      - name: Every registry.json entry installs directly
+        run: jq -e '[.plugins[] | .install.type == "direct" and (.install.artifacts | length) > 0] | all' registry.json

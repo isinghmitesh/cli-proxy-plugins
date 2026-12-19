@@ -1,0 +1,4 @@
+# LF everywhere, Windows checkouts included. Teammates download Fair Share's
+# setup.sh and setup.ps1 from here, and sh fails on a setup.sh with CRLF line
+# endings.
+* text=auto eol=lf

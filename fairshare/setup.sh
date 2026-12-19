@@ -355,4 +355,4 @@ if codex_found; then found=1; codex_install || say "  Codex: could not edit its 
 if agy_found; then found=1; agy_install || say "  agy: could not edit its settings, left as they were"; else say "  agy: not found, skipped"; fi
 [ "$found" = 1 ] || say "  No supported agents found. Install one and run this again."
 say "Done. Open a new terminal so agy picks up the new variables."
-say "Backups end in .fairshare-$STAMP. To undo: curl -fsSL https://raw.githubusercontent.com/isinghmitesh/cpa-plugin-fairshare/main/setup.sh | sh -s -- --undo"
+say "Backups end in .fairshare-$STAMP. To undo: curl -fsSL https://raw.githubusercontent.com/isinghmitesh/cli-proxy-plugins/main/fairshare/setup.sh | sh -s -- --undo"

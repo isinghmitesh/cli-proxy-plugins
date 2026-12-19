@@ -1,0 +1,10 @@
+# Build output, in any plugin folder.
+dist/
+build/
+core/
+*.so
+*.dylib
+*.dll
+*.h
+*.zip
+*.sha256

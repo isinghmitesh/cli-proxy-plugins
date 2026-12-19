@@ -1,7 +1,7 @@
 import fs from "node:fs";
 const src = fs.readFileSync(process.argv[2], "utf8");
 // The plugin fills in {{scripts}} when it serves the page.
-const SCRIPTS = "https://raw.githubusercontent.com/isinghmitesh/cpa-plugin-fairshare/v9.9.9/";
+const SCRIPTS = "https://raw.githubusercontent.com/isinghmitesh/cli-proxy-plugins/fairshare-v9.9.9/fairshare/";
 const js = src.slice(src.indexOf("<script>") + 8, src.indexOf("</script>")).replace("{{scripts}}", SCRIPTS);
 
 // The element that last took focus.

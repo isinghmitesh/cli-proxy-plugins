@@ -34,9 +34,9 @@ var usagePageHTML = []byte(strings.NewReplacer(
 func scriptsURL(version string) string {
 	ref := "main"
 	if releaseVersionRe.MatchString(version) {
-		ref = "v" + version
+		ref = "fairshare-v" + version
 	}
-	return "https://raw.githubusercontent.com/isinghmitesh/cpa-plugin-fairshare/" + ref + "/"
+	return "https://raw.githubusercontent.com/isinghmitesh/cli-proxy-plugins/" + ref + "/fairshare/"
 }
 
 var releaseVersionRe = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`)
@@ -45,7 +45,7 @@ var releaseVersionRe = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`)
 // colors. The store entry in registry.json points at the same file.
 // EasyCLIProxyAPI only loads http and https logo URLs. It drops a data: URI,
 // so the logo has to be a link, not the SVG itself.
-const logoURL = "https://raw.githubusercontent.com/isinghmitesh/cpa-plugin-fairshare/main/logo.svg"
+const logoURL = "https://raw.githubusercontent.com/isinghmitesh/cli-proxy-plugins/main/fairshare/logo.svg"
 
 const (
 	pluginID       = "fairshare"
@@ -164,7 +164,7 @@ func registration(schema uint32) map[string]any {
 			"Logo":    logoURL,
 			// The core only displays this. Store installs and updates come
 			// from the registry entry, not from here.
-			"GitHubRepository": "https://github.com/isinghmitesh/cpa-plugin-fairshare",
+			"GitHubRepository": "https://github.com/isinghmitesh/cli-proxy-plugins",
 			"ConfigFields": []any{
 				field("limit_5h", "number", 0, "Dollars (API list prices) each person may use in any 5 hours. 0 means no limit."),
 				field("limit_7d", "number", 0, "Dollars each person may use in any 7 days. 0 means no limit."),

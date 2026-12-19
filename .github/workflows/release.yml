@@ -1,0 +1,77 @@
+name: Release
+
+# Each plugin's workflow calls this on a <plugin>-v* tag, after every platform
+# built and passed its smoke test. It publishes the zips and checksums.txt as a
+# GitHub release, then records the version in registry.json on main. The plugin
+# store installs from registry.json.
+
+on:
+  workflow_call:
+    inputs:
+      plugin:
+        description: Plugin id, which is also the tag prefix.
+        required: true
+        type: string
+      platforms:
+        description: Platforms named in the release notes.
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Publish
+    runs-on: ubuntu-24.04
+    # Two plugins released at once would both commit registry.json.
+    concurrency:
+      group: registry
+      cancel-in-progress: false
+    env:
+      PLUGIN: ${{ inputs.plugin }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          pattern: ${{ inputs.plugin }}_*
+          merge-multiple: true
+
+      - name: Version
+        run: |
+          VERSION="${GITHUB_REF_NAME#"$PLUGIN"-v}"
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "tag $GITHUB_REF_NAME is not $PLUGIN-v<major>.<minor>.<patch>"; exit 1; }
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      - name: Publish the release
+        env:
+          PLATFORMS: ${{ inputs.platforms }}
+        run: |
+          cd dist
+          sort ./*.sha256 > checksums.txt
+          cat checksums.txt
+          gh release create "$GITHUB_REF_NAME" ./*.zip checksums.txt \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --latest=false --title "$PLUGIN $VERSION" \
+            --notes "Built and tested by this repository's $PLUGIN workflow on $PLATFORMS. Install it from the CLIProxyAPI plugin store with this repository's registry.json, as the README describes, or unzip the file for your platform into the core's plugins folder."
+
+      - name: Record the version in registry.json
+        run: |
+          go run ./tools/registry -plugin "$PLUGIN" -version "$VERSION" -checksums dist/checksums.txt \
+            -base-url "https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME"
+          git diff --stat
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add registry.json
+          git commit -m "Record $PLUGIN $VERSION in registry.json"
+          for attempt in 1 2 3; do
+            git push origin HEAD:main && exit 0
+            git pull --rebase origin main
+          done
+          exit 1

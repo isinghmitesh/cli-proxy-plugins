@@ -1,14 +1,29 @@
-name: Build
+name: Fair Share
 
-# Every push and pull request: unit tests, then a build on each platform that is
-# loaded into a real CLIProxyAPI core and checked over HTTP. A v* tag also
-# publishes a release in the format the CLIProxyAPI plugin store installs from.
+# Every push and pull request that touches Fair Share: unit tests, then a build
+# on each platform that is loaded into a real CLIProxyAPI core and checked over
+# HTTP. A fairshare-v* tag also publishes a release and records it in
+# registry.json, which the CLIProxyAPI plugin store installs from.
 
 on:
   push:
     branches: [main]
-    tags: ["v*"]
+    tags: ["fairshare-v*"]
+    paths:
+      - "fairshare/**"
+      - "tools/**"
+      - "go.mod"
+      - "go.work"
+      - ".github/workflows/fairshare.yml"
+      - ".github/workflows/release.yml"
   pull_request:
+    paths:
+      - "fairshare/**"
+      - "tools/**"
+      - "go.mod"
+      - "go.work"
+      - ".github/workflows/fairshare.yml"
+      - ".github/workflows/release.yml"
   workflow_dispatch:
 
 permissions:
@@ -23,11 +38,14 @@ jobs:
   test:
     name: Unit tests
     runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: fairshare
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: go.mod
+          go-version-file: fairshare/go.mod
       - name: gofmt
         run: |
           unformatted=$(gofmt -l .)
@@ -60,6 +78,7 @@ jobs:
     defaults:
       run:
         shell: bash
+        working-directory: fairshare
     env:
       LIB: dist/fairshare.${{ matrix.ext }}
       CORE: core/${{ matrix.exe }}
@@ -67,7 +86,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: go.mod
+          go-version-file: fairshare/go.mod
 
       # cgo on windows/arm64 needs a MinGW C compiler for ARM64, which the
       # runner image doesn't include. llvm-mingw provides one. Its CC applies
@@ -88,7 +107,7 @@ jobs:
 
       - name: Version
         run: |
-          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" == v* ]]; then VERSION="${GITHUB_REF_NAME#v}"; else VERSION=0.0.0-dev; fi
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" == fairshare-v* ]]; then VERSION="${GITHUB_REF_NAME#fairshare-v}"; else VERSION=0.0.0-dev; fi
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           echo "ARCHIVE=${PLUGIN_ID}_${VERSION}_${{ matrix.goos }}_${{ matrix.goarch }}.zip" >> "$GITHUB_ENV"
 
@@ -130,35 +149,24 @@ jobs:
         run: bash scripts/smoke.sh "$CORE" "$LIB" windows ${{ matrix.goarch }} pwsh -NoProfile -File setuptest/windows.ps1
 
       - name: Package
-        run: go run ./scripts/package -library "$LIB" -archive "$ARCHIVE"
+        working-directory: .
+        run: go run ./tools/package -library "fairshare/$LIB" -archive "fairshare/$ARCHIVE"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ env.ARCHIVE }}
           path: |
-            ${{ env.ARCHIVE }}
-            ${{ env.ARCHIVE }}.sha256
+            fairshare/${{ env.ARCHIVE }}
+            fairshare/${{ env.ARCHIVE }}.sha256
           if-no-files-found: error
 
   release:
     name: Release
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/fairshare-v')
     needs: build
-    runs-on: ubuntu-24.04
     permissions:
       contents: write
-    steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          path: dist
-          merge-multiple: true
-      - name: Publish
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          cd dist
-          sort ./*.sha256 > checksums.txt
-          cat checksums.txt
-          gh release create "$GITHUB_REF_NAME" ./*.zip checksums.txt \
-            --repo "$GITHUB_REPOSITORY" --verify-tag --title "$GITHUB_REF_NAME" \
-            --notes "Built and tested by this workflow on Linux (amd64, arm64), macOS on Apple silicon (arm64) and Windows (amd64, arm64). Install it from the CLIProxyAPI plugin store as the README describes, or unzip the file for your platform into the core's plugins folder."
+    uses: ./.github/workflows/release.yml
+    with:
+      plugin: fairshare
+      platforms: Linux (amd64, arm64), macOS on Apple silicon (arm64) and Windows (amd64, arm64)

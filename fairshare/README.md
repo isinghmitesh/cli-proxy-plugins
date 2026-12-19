@@ -27,7 +27,7 @@ Fair Share runs on Linux (amd64, arm64), macOS on Apple silicon and Windows (amd
    plugins:
      enabled: true
      store-sources:
-       - "https://raw.githubusercontent.com/isinghmitesh/cpa-plugin-fairshare/main/registry.json"
+       - "https://raw.githubusercontent.com/isinghmitesh/cli-proxy-plugins/main/registry.json"
    ```
 
    The core reloads `config.yaml` when it changes.
@@ -38,11 +38,11 @@ Fair Share runs on Linux (amd64, arm64), macOS on Apple silicon and Windows (amd
      -H "Authorization: Bearer <management key>"
    ```
 
-The core downloads the zip for its own platform from this repository's latest release and checks it against `checksums.txt`. It saves the library as `plugins/<os>/<arch>/fairshare-v<version>.<ext>` and enables the plugin. To update after a new release, install it again from the store. On Windows, turn the plugin off first, because the core can't replace a library that is loaded there.
+The core downloads the zip for its own platform from the release that `registry.json` lists and checks it against the SHA-256 listed there. It saves the library as `plugins/<os>/<arch>/fairshare-v<version>.<ext>` and enables the plugin. To update after a new release, install it again from the store. On Windows, turn the plugin off first, because the core can't replace a library that is loaded there.
 
 ### By hand
 
-1. Download `fairshare_<version>_<os>_<arch>.zip` for your platform and `checksums.txt` from the [latest release](https://github.com/isinghmitesh/cpa-plugin-fairshare/releases/latest). Check the zip with `sha256sum`, `shasum -a 256` or `Get-FileHash`.
+1. Download `fairshare_<version>_<os>_<arch>.zip` for your platform and `checksums.txt` from the newest `fairshare-v*` release on the [releases page](https://github.com/isinghmitesh/cli-proxy-plugins/releases). Check the zip with `sha256sum`, `shasum -a 256` or `Get-FileHash`.
 2. Unzip `fairshare.so`, `fairshare.dylib` or `fairshare.dll` into the core's `plugins/<os>/<arch>/` folder, for example `plugins/linux/amd64/` or `plugins/windows/amd64/`.
 3. In `config.yaml`, set `plugins.enabled: true` and `plugins.configs.fairshare.enabled: true`.
 
@@ -75,13 +75,13 @@ If a reverse proxy in front of the core only lets some paths through, also allow
 
 ## Setting up a teammate's agents
 
-The usage page shows each person a setup command with their key, the proxy address and the `agy` models filled in. The command downloads [setup.sh](setup.sh) or [setup.ps1](setup.ps1) from this repository at the tag of the plugin version the proxy runs, for example `v0.7.0`. The plugin doesn't serve the scripts itself. Its resource routes need no key, and the plugin store allows only static pages there. The teammate's machine needs to reach `raw.githubusercontent.com`.
+The usage page shows each person a setup command with their key, the proxy address and the `agy` models filled in. The command downloads [setup.sh](setup.sh) or [setup.ps1](setup.ps1) from this repository at the tag of the plugin version the proxy runs, for example `fairshare-v0.7.0`. The plugin doesn't serve the scripts itself. Its resource routes need no key, and the plugin store allows only static pages there. The teammate's machine needs to reach `raw.githubusercontent.com`.
 
 On a Mac or Linux, a teammate runs:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/isinghmitesh/cpa-plugin-fairshare/v<version>/setup.sh | FAIRSHARE_URL=https://<proxy> FAIRSHARE_KEY=sk-team-... FAIRSHARE_AGY_MODEL='Gemini 4 Hydrogen (High)' FAIRSHARE_AGY_MODELS='claude-opus-5-5' sh
-curl -fsSL https://raw.githubusercontent.com/isinghmitesh/cpa-plugin-fairshare/main/setup.sh | sh -s -- --undo
+curl -fsSL https://raw.githubusercontent.com/isinghmitesh/cli-proxy-plugins/fairshare-v<version>/fairshare/setup.sh | FAIRSHARE_URL=https://<proxy> FAIRSHARE_KEY=sk-team-... FAIRSHARE_AGY_MODEL='Gemini 4 Hydrogen (High)' FAIRSHARE_AGY_MODELS='claude-opus-5-5' sh
+curl -fsSL https://raw.githubusercontent.com/isinghmitesh/cli-proxy-plugins/main/fairshare/setup.sh | sh -s -- --undo
 ```
 
 The two `AGY` variables are left out when `agy_model` and `agy_models` are empty. On a Linux machine without curl, `wget -qO- <same URL> | <same variables> sh` does the same. The script checks the key with curl, or with wget when curl is missing.
@@ -99,8 +99,8 @@ It copies each file to `<file>.fairshare-<time>` before changing it and leaves e
 On Windows, a teammate pastes this into PowerShell, Command Prompt or Git Bash. It starts Windows PowerShell 5.1, which every Windows 10 and 11 machine has, so it needs nothing installed:
 
 ```powershell
-powershell -NoProfile -Command "[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072; & ([scriptblock]::Create((irm https://raw.githubusercontent.com/isinghmitesh/cpa-plugin-fairshare/v<version>/setup.ps1))) -Url https://<proxy> -Key sk-team-... -AgyModel 'Gemini 4 Hydrogen (High)' -AgyModels 'claude-opus-5-5'"
-powershell -NoProfile -Command "[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072; & ([scriptblock]::Create((irm https://raw.githubusercontent.com/isinghmitesh/cpa-plugin-fairshare/main/setup.ps1))) -Undo"
+powershell -NoProfile -Command "[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072; & ([scriptblock]::Create((irm https://raw.githubusercontent.com/isinghmitesh/cli-proxy-plugins/fairshare-v<version>/fairshare/setup.ps1))) -Url https://<proxy> -Key sk-team-... -AgyModel 'Gemini 4 Hydrogen (High)' -AgyModels 'claude-opus-5-5'"
+powershell -NoProfile -Command "[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072; & ([scriptblock]::Create((irm https://raw.githubusercontent.com/isinghmitesh/cli-proxy-plugins/main/fairshare/setup.ps1))) -Undo"
 ```
 
 The first part turns on TLS 1.2 (3072), which Windows PowerShell 5.1 may leave off for https downloads. The line has no `$`, `%` or inner double quotes, so neither shell changes it. The `agy` values in single quotes have no quotes of their own, because the plugin's config rejects them. Execution policy doesn't apply, because no script file runs. Inside PowerShell 5.1 or 7 the part after `-Command` also works on its own.
@@ -215,7 +215,7 @@ bash scripts/smoke.sh /path/to/cli-proxy-api fairshare.dylib darwin arm64
 bash scripts/smoke.sh /path/to/cli-proxy-api fairshare.dylib darwin arm64 bash setuptest/parity.sh
 ```
 
-[The build workflow](.github/workflows/build.yml) runs all of this on every push. On Windows it also runs `setup.ps1` for real in Windows PowerShell 5.1 and PowerShell 7 ([setuptest/windows.ps1](setuptest/windows.ps1)). Pushing a tag such as `v1.2.3` publishes a release with one zip per platform and `checksums.txt`, which is what the plugin store installs from.
+[The build workflow](../.github/workflows/fairshare.yml) runs all of this on every push. On Windows it also runs `setup.ps1` for real in Windows PowerShell 5.1 and PowerShell 7 ([setuptest/windows.ps1](setuptest/windows.ps1)). Pushing a tag such as `fairshare-v1.2.3` publishes a release with one zip per platform and `checksums.txt`, then adds that version to the repository's `registry.json`, which is what the plugin store installs from.
 
 ## License
 

@@ -318,10 +318,10 @@ func TestTeammateUsageOnModelList(t *testing.T) {
 // tag, so the script that runs is the one published with that version.
 func TestScriptsURL(t *testing.T) {
 	for v, want := range map[string]string{
-		"0.7.0":     "https://raw.githubusercontent.com/isinghmitesh/cpa-plugin-fairshare/v0.7.0/",
-		"12.0.3":    "https://raw.githubusercontent.com/isinghmitesh/cpa-plugin-fairshare/v12.0.3/",
-		"0.0.0-dev": "https://raw.githubusercontent.com/isinghmitesh/cpa-plugin-fairshare/main/",
-		"":          "https://raw.githubusercontent.com/isinghmitesh/cpa-plugin-fairshare/main/",
+		"0.7.0":     "https://raw.githubusercontent.com/isinghmitesh/cli-proxy-plugins/fairshare-v0.7.0/fairshare/",
+		"12.0.3":    "https://raw.githubusercontent.com/isinghmitesh/cli-proxy-plugins/fairshare-v12.0.3/fairshare/",
+		"0.0.0-dev": "https://raw.githubusercontent.com/isinghmitesh/cli-proxy-plugins/main/fairshare/",
+		"":          "https://raw.githubusercontent.com/isinghmitesh/cli-proxy-plugins/main/fairshare/",
 	} {
 		if got := scriptsURL(v); got != want {
 			t.Errorf("scriptsURL(%q) = %s, want %s", v, got, want)
@@ -383,16 +383,17 @@ func TestStoreLogo(t *testing.T) {
 	if !strings.Contains(string(file), `<path d="`+markPath+`"/>`) {
 		t.Errorf("logo.svg does not draw the mark:\n%s", file)
 	}
-	raw, err := os.ReadFile("registry.json")
+	// store.json is what the release tool copies into the repository's registry.json.
+	raw, err := os.ReadFile("store.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var reg struct{ Plugins []struct{ ID, Logo string } }
-	if err := json.Unmarshal(raw, &reg); err != nil {
+	var store struct{ ID, Logo string }
+	if err := json.Unmarshal(raw, &store); err != nil {
 		t.Fatal(err)
 	}
-	if len(reg.Plugins) != 1 || reg.Plugins[0].ID != pluginID || reg.Plugins[0].Logo != logoURL {
-		t.Errorf("registry entry should be %s with logo %s: %+v", pluginID, logoURL, reg.Plugins)
+	if store.ID != pluginID || store.Logo != logoURL {
+		t.Errorf("store.json should be %s with logo %s: %+v", pluginID, logoURL, store)
 	}
 }
 

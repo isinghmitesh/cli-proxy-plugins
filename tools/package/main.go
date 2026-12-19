@@ -2,7 +2,7 @@
 // store expects: the library alone at the root of the archive. It also writes
 // <archive>.sha256, one line in the format of checksums.txt.
 //
-//	go run ./scripts/package -library dist/fairshare.so -archive fairshare_1.0.0_linux_amd64.zip
+//	go run ./tools/package -library fairshare/dist/fairshare.so -archive fairshare_1.0.0_linux_amd64.zip
 package main
 
 import (

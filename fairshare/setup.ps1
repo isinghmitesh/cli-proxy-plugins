@@ -545,7 +545,7 @@ function Invoke-Setup {
   if (-not $found) { Say "  No supported agents found. Install one and run this again." }
   Say "Done. This window is ready. Close and reopen your terminal app, and restart editors such as VS Code, so they get the new variables."
   Say ("Backups end in .fairshare-" + $Stamp + ". To undo:")
-  Say "  & ([scriptblock]::Create((irm https://raw.githubusercontent.com/isinghmitesh/cpa-plugin-fairshare/main/setup.ps1))) -Undo"
+  Say "  & ([scriptblock]::Create((irm https://raw.githubusercontent.com/isinghmitesh/cli-proxy-plugins/main/fairshare/setup.ps1))) -Undo"
 }
 
 try {

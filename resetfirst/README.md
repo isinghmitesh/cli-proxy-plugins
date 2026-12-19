@@ -113,7 +113,7 @@ go build -trimpath -buildmode=c-shared -o resetfirst.dylib .   # resetfirst.so o
 bash scripts/smoke.sh /path/to/cli-proxy-api resetfirst.dylib darwin arm64
 ```
 
-The smoke test gives the core three Claude API keys pointed at [scripts/mock](scripts/mock/main.go), which answers with the key that served the request. The mock also plays the management API, so the test sets each account's quota. It checks that new sessions bind to the account the plugin ranks first, that a running session keeps its account after the ranking changes, and that the next new session moves. Nothing leaves the machine.
+The smoke test gives the core three Claude API keys pointed at [scripts/mock](scripts/mock/main.go), which answers with the key that served the request. The mock also plays the management API, so the test sets each account's quota. It checks that new sessions bind to the account the plugin ranks first, that a running session keeps its account after the ranking changes, and that the next new session moves. The mock also serves the repository's `registry.json` to the core's plugin store, which checks it the way a real install would. Nothing leaves the machine.
 
 [The build workflow](../.github/workflows/resetfirst.yml) runs all of this on every platform. Pushing a tag such as `resetfirst-v1.2.3` publishes a release and adds that version to the repository's `registry.json`.
 

@@ -143,6 +143,9 @@ func record(raw, meta []byte, id, ver string, sums []byte, base string) ([]byte,
 		reg.Plugins = append(reg.Plugins, plugin{ID: id})
 		idx = len(reg.Plugins) - 1
 	}
+	// Schema 1 allows only github-release entries. The core refuses a whole
+	// schema 1 registry that has a direct entry.
+	reg.SchemaVersion = 2
 	p := &reg.Plugins[idx]
 	p.Name, p.Description, p.Author = m.Name, m.Description, m.Author
 	p.Repository, p.Logo, p.Homepage, p.License = m.Repository, m.Logo, m.Homepage, m.License

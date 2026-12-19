@@ -1,0 +1,324 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+// window is one rate-limit window of an account, as the provider last
+// reported it in its response headers.
+type window struct {
+	known   bool
+	used    float64 // percent, 0 to 100
+	resetAt time.Time
+	blocked bool // the provider refused requests in this window
+}
+
+// account is one credential with the quota the core last observed for it.
+type account struct {
+	id          string
+	provider    string
+	label       string
+	priority    int
+	disabled    bool
+	unavailable bool
+	observedAt  time.Time
+	short       window // the 5-hour window
+	week        window
+	blocked     bool // the provider refused requests, window not named
+}
+
+func (a account) hasData() bool { return a.short.known || a.week.known }
+
+// snapshot is one successful read of the management API.
+type snapshot struct {
+	fetchedAt time.Time
+	accounts  map[string]account
+	order     []string // ids in the order the core listed them
+}
+
+// authFile is the part of a /v0/management/auth-files entry the plugin reads.
+type authFile struct {
+	ID          string `json:"id"`
+	Provider    string `json:"provider"`
+	Type        string `json:"type"`
+	Name        string `json:"name"`
+	Label       string `json:"label"`
+	Email       string `json:"email"`
+	Priority    int    `json:"priority"`
+	Disabled    bool   `json:"disabled"`
+	Unavailable bool   `json:"unavailable"`
+	Quota       struct {
+		ObservedAt time.Time         `json:"observed_at"`
+		Signals    map[string]string `json:"signals"`
+	} `json:"quota"`
+}
+
+func parseAuthFiles(body []byte, now time.Time) (*snapshot, error) {
+	var resp struct {
+		Files []authFile `json:"files"`
+	}
+	if err := json.Unmarshal(body, &resp); err != nil {
+		return nil, fmt.Errorf("read auth-files response: %w", err)
+	}
+	snap := &snapshot{fetchedAt: now, accounts: map[string]account{}}
+	for _, f := range resp.Files {
+		id := strings.TrimSpace(f.ID)
+		if id == "" {
+			continue
+		}
+		a := accountFrom(f)
+		snap.accounts[id] = a
+		snap.order = append(snap.order, id)
+	}
+	return snap, nil
+}
+
+func accountFrom(f authFile) account {
+	provider := strings.ToLower(strings.TrimSpace(f.Provider))
+	if provider == "" {
+		provider = strings.ToLower(strings.TrimSpace(f.Type))
+	}
+	label := firstNonEmpty(f.Label, f.Email, f.Name, f.ID)
+	a := account{
+		id:          strings.TrimSpace(f.ID),
+		provider:    provider,
+		label:       label,
+		priority:    f.Priority,
+		disabled:    f.Disabled,
+		unavailable: f.Unavailable,
+		observedAt:  f.Quota.ObservedAt,
+	}
+	sig := make(map[string]string, len(f.Quota.Signals))
+	for k, v := range f.Quota.Signals {
+		sig[strings.ToLower(strings.TrimSpace(k))] = strings.TrimSpace(v)
+	}
+	switch provider {
+	case "claude":
+		readClaude(&a, sig)
+	case "codex":
+		readCodex(&a, sig)
+	}
+	return a
+}
+
+// readClaude reads Anthropic's unified rate-limit headers:
+// anthropic-ratelimit-unified-5h-utilization is a fraction (0.4 is 40%),
+// -5h-reset is a Unix time in seconds, -5h-status is allowed,
+// allowed_warning or rejected. The 7d headers are the weekly window.
+func readClaude(a *account, sig map[string]string) {
+	read := func(name string) window {
+		p := "anthropic-ratelimit-unified-" + name + "-"
+		var w window
+		if u, ok := number(sig[p+"utilization"]); ok {
+			w.known, w.used = true, u*100
+		}
+		if t, ok := unixTime(sig[p+"reset"]); ok {
+			w.known, w.resetAt = true, t
+		}
+		if strings.EqualFold(sig[p+"status"], "rejected") {
+			w.known, w.blocked = true, true
+		}
+		return w
+	}
+	a.short = read("5h")
+	a.week = read("7d")
+	if strings.EqualFold(sig["anthropic-ratelimit-unified-status"], "rejected") {
+		a.blocked = true
+	}
+}
+
+// readCodex reads the Codex x-codex-primary-* and x-codex-secondary-*
+// headers. used-percent is 0 to 100, reset-at a Unix time in seconds, and
+// window-minutes says which window it is: 300 for 5 hours, 10080 for a week.
+func readCodex(a *account, sig map[string]string) {
+	for i, name := range []string{"primary", "secondary"} {
+		p := "x-codex-" + name + "-"
+		var w window
+		if u, ok := number(sig[p+"used-percent"]); ok {
+			w.known, w.used = true, u
+		}
+		if t, ok := unixTime(sig[p+"reset-at"]); ok {
+			w.known, w.resetAt = true, t
+		} else if s, ok := number(sig[p+"reset-after-seconds"]); ok && !a.observedAt.IsZero() {
+			w.known, w.resetAt = true, a.observedAt.Add(time.Duration(s*float64(time.Second)))
+		}
+		if !w.known {
+			continue
+		}
+		minutes, _ := number(sig[p+"window-minutes"])
+		switch {
+		case minutes > 0 && minutes <= 24*60:
+			a.short = w
+		case minutes >= 6*24*60:
+			a.week = w
+		case minutes == 0 && i == 0:
+			a.short = w
+		case minutes == 0 && i == 1:
+			a.week = w
+		}
+	}
+	if strings.EqualFold(sig["x-codex-limit-reached"], "true") || strings.EqualFold(sig["x-codex-allowed"], "false") {
+		a.blocked = true
+	}
+}
+
+func number(s string) (float64, bool) {
+	if s == "" {
+		return 0, false
+	}
+	f, err := strconv.ParseFloat(s, 64)
+	if err != nil || f < 0 {
+		return 0, false
+	}
+	return f, true
+}
+
+func unixTime(s string) (time.Time, bool) {
+	sec, ok := number(s)
+	if !ok || sec < 1e9 {
+		return time.Time{}, false
+	}
+	return time.Unix(int64(sec), 0), true
+}
+
+func firstNonEmpty(vals ...string) string {
+	for _, v := range vals {
+		if v = strings.TrimSpace(v); v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+// ---------- polling ----------
+
+var httpClient = &http.Client{Timeout: 10 * time.Second}
+
+// fetch reads every credential's quota from the core's management API.
+func fetch(ctx context.Context, s settings, now time.Time) (*snapshot, error) {
+	key, err := s.managementKey()
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.url+"/v0/management/auth-files", nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+key)
+	req.Header.Set("Accept", "application/json")
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		msg := strings.TrimSpace(string(body))
+		if len(msg) > 200 {
+			msg = msg[:200]
+		}
+		if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+			return nil, fmt.Errorf("the management API refused the key (HTTP %d): %s", resp.StatusCode, msg)
+		}
+		return nil, fmt.Errorf("management API answered HTTP %d: %s", resp.StatusCode, msg)
+	}
+	return parseAuthFiles(body, now)
+}
+
+var poller struct {
+	sync.Mutex
+	cfg  settings
+	stop chan struct{}
+	done chan struct{}
+}
+
+// startPoller starts the poll loop, or restarts it when the address, key or
+// interval changed. Ranking settings don't need a restart.
+func startPoller(s settings) {
+	poller.Lock()
+	defer poller.Unlock()
+	if poller.stop != nil && poller.cfg.url == s.url && poller.cfg.key == s.key && poller.cfg.keyFile == s.keyFile && poller.cfg.refresh == s.refresh {
+		return
+	}
+	stopLocked()
+	poller.cfg = s
+	poller.stop = make(chan struct{})
+	poller.done = make(chan struct{})
+	go pollLoop(s, poller.stop, poller.done)
+}
+
+func stopPoller() {
+	poller.Lock()
+	defer poller.Unlock()
+	stopLocked()
+}
+
+func stopLocked() {
+	if poller.stop == nil {
+		return
+	}
+	close(poller.stop)
+	select {
+	case <-poller.done:
+	case <-time.After(15 * time.Second):
+	}
+	poller.stop, poller.done = nil, nil
+}
+
+func pollLoop(s settings, stop <-chan struct{}, done chan<- struct{}) {
+	defer close(done)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		<-stop
+		cancel()
+	}()
+	for {
+		ok := pollOnce(ctx, s)
+		wait := s.refresh
+		// The core starts its HTTP server after it registers plugins, so the
+		// first polls retry quickly until one works.
+		if !ok && !everFetched() {
+			wait = min(wait, 3*time.Second)
+		}
+		select {
+		case <-stop:
+			return
+		case <-time.After(wait):
+		}
+	}
+}
+
+func pollOnce(ctx context.Context, s settings) bool {
+	snap, err := fetch(ctx, s, time.Now())
+	if ctx.Err() != nil {
+		return false
+	}
+	st.Lock()
+	defer st.Unlock()
+	if err != nil {
+		st.lastErr = err.Error()
+		st.lastErrAt = time.Now()
+		return false
+	}
+	st.snap = snap
+	st.lastErr = ""
+	return true
+}
+
+func everFetched() bool {
+	st.Lock()
+	defer st.Unlock()
+	return st.snap != nil
+}

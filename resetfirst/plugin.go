@@ -1,0 +1,359 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"html"
+	"net/http"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+)
+
+// pluginVersion is set at release time with -ldflags "-X main.pluginVersion=...".
+var pluginVersion = "0.0.0-dev"
+
+const (
+	pluginID = "resetfirst"
+	// Schema 14 added the session binding advisor this plugin is built on.
+	pluginSchema = 14
+	maxDecisions = 40
+	repoURL      = "https://github.com/isinghmitesh/cli-proxy-plugins"
+)
+
+// logoURL is logo.svg. The store entry in store.json points at the same file.
+// EasyCLIProxyAPI only loads http and https logo URLs.
+const logoURL = "https://raw.githubusercontent.com/isinghmitesh/cli-proxy-plugins/main/resetfirst/logo.svg"
+
+var statusPageHTML = []byte(strings.NewReplacer("{{version}}", html.EscapeString(pluginVersion)).Replace(statusPage))
+
+// decision is one answer to the core, kept for the status page.
+type decision struct {
+	At         time.Time `json:"at"`
+	Providers  string    `json:"providers"`
+	Candidates []string  `json:"candidates"`
+	Chosen     string    `json:"chosen,omitempty"`
+	Label      string    `json:"label,omitempty"`
+	Reason     string    `json:"reason"`
+}
+
+var st = struct {
+	sync.Mutex
+	configured bool
+	cfg        settings
+	snap       *snapshot
+	lastErr    string
+	lastErrAt  time.Time
+	decisions  []decision // newest first
+}{}
+
+func handleMethod(method string, body []byte) ([]byte, error) {
+	switch method {
+	case "plugin.register", "plugin.reconfigure":
+		return configure(body)
+	case "plugin.quiesce":
+		return okEnvelope(struct{}{})
+	case "plugin.shutdown":
+		stopPoller()
+		return okEnvelope(struct{}{})
+	case "scheduler.pick":
+		return advise(body, time.Now())
+	case "scheduler.pick.cancel", "session_binding.outcome":
+		return okEnvelope(struct{}{})
+	case "management.register":
+		return registerManagement()
+	case "management.handle":
+		return handleManagement(body, time.Now())
+	default:
+		return errorEnvelope("unknown_method", "unknown method: "+method), nil
+	}
+}
+
+// ---------- registration and config ----------
+
+type lifecycleRequest struct {
+	ConfigYAML    []byte `json:"config_yaml"`
+	SchemaVersion uint32 `json:"schema_version"`
+}
+
+func configure(body []byte) ([]byte, error) {
+	var req lifecycleRequest
+	if len(body) > 0 {
+		if err := json.Unmarshal(body, &req); err != nil {
+			return nil, err
+		}
+	}
+	if req.SchemaVersion < pluginSchema {
+		return nil, fmt.Errorf("resetfirst needs plugin schema version %d or newer for the session binding advisor, and this core sent %d. Update CLIProxyAPI", pluginSchema, req.SchemaVersion)
+	}
+	cfg, err := parseConfig(req.ConfigYAML)
+	if err != nil {
+		return nil, err
+	}
+	st.Lock()
+	st.cfg = cfg
+	st.configured = true
+	st.Unlock()
+	// Outside the lock: a restart waits for the old loop, which takes it.
+	startPoller(cfg)
+	return okEnvelope(registration())
+}
+
+func registration() map[string]any {
+	field := func(name, typ string, def any, desc string) map[string]any {
+		return map[string]any{"Name": name, "Type": typ, "Default": def, "Description": desc}
+	}
+	return map[string]any{
+		"schema_version": pluginSchema,
+		"metadata": map[string]any{
+			"Name":             "Reset First",
+			"Version":          pluginVersion,
+			"Author":           "isinghmitesh",
+			"Logo":             logoURL,
+			"GitHubRepository": repoURL,
+			"ConfigFields": []any{
+				field("management_key_file", "string", "", "File holding the management key, for example ~/.config/resetfirst/management-key. The plugin reads each account's quota from the management API with it."),
+				field("management_key", "string", "", "The management key itself, if you'd rather not use a file."),
+				field("management_url", "string", defaultURL, "The core's own address. Plain http only on this machine."),
+				field("refresh_seconds", "integer", defaultRefresh, "How often the plugin rereads quota, 5 to 3600 seconds."),
+				field("gate_5h", "number", defaultGate5h, "Percent of the 5-hour window at which an account takes no new sessions."),
+				field("gate_7d", "number", defaultGate7d, "Percent of the weekly window at which an account takes no new sessions."),
+				field("tie_hours", "number", defaultTieHours, "Weekly resets this close together count as a tie, and the soonest 5-hour reset wins it."),
+			},
+		},
+		"capabilities": map[string]any{
+			"session_binding_advisor": true,
+			"management_api":          true,
+		},
+	}
+}
+
+func staleAfter(s settings) time.Duration {
+	return max(3*s.refresh, 2*time.Minute)
+}
+
+// ---------- session binding advice ----------
+
+// pickRequest is the core's scheduler.pick payload for a session binding
+// advisor: only candidate IDs, providers and priorities, across all priority
+// tiers. Field names are the Go names; encoding/json also matches them
+// case-insensitively.
+type pickRequest struct {
+	Candidates []struct {
+		ID       string
+		Provider string
+		Priority int
+	}
+}
+
+// advise answers the core when a session needs an account: its first request,
+// or its bound account is gone. An existing binding never reaches the plugin.
+func advise(body []byte, now time.Time) ([]byte, error) {
+	var req pickRequest
+	if err := json.Unmarshal(body, &req); err != nil {
+		return nil, err
+	}
+	cands := make([]candidate, 0, len(req.Candidates))
+	ids := make([]string, 0, len(req.Candidates))
+	provs := map[string]bool{}
+	for _, c := range req.Candidates {
+		if id := strings.TrimSpace(c.ID); id != "" {
+			p := strings.ToLower(strings.TrimSpace(c.Provider))
+			cands = append(cands, candidate{ID: id, Provider: p, Priority: c.Priority})
+			ids = append(ids, id)
+			provs[p] = true
+		}
+	}
+	d := decision{At: now, Providers: joinKeys(provs), Candidates: ids}
+
+	st.Lock()
+	defer st.Unlock()
+	decline := func(reason string) ([]byte, error) {
+		d.Reason = reason
+		record(d)
+		return okEnvelope(map[string]any{"Handled": false})
+	}
+	switch {
+	case !st.configured:
+		return decline("Left to the core: the plugin has no config yet")
+	case st.snap == nil:
+		why := "Left to the core: no quota read yet"
+		if st.lastErr != "" {
+			why += " (" + st.lastErr + ")"
+		}
+		return decline(why)
+	case now.Sub(st.snap.fetchedAt) > staleAfter(st.cfg):
+		return decline(fmt.Sprintf("Left to the core: the last quota read is %s old", now.Sub(st.snap.fetchedAt).Round(time.Second)))
+	}
+	p, ok := choose(rank(cands, st.snap.accounts, now, st.cfg.rules))
+	if !ok {
+		return decline("Left to the core: no candidate has quota data")
+	}
+	d.Chosen, d.Label, d.Reason = p.ID, p.Label, p.Group+": "+p.Reason
+	record(d)
+	return okEnvelope(map[string]any{"AuthID": p.ID, "Handled": true})
+}
+
+// record keeps a decision for the status page. The caller holds st.
+func record(d decision) {
+	st.decisions = append([]decision{d}, st.decisions...)
+	if len(st.decisions) > maxDecisions {
+		st.decisions = st.decisions[:maxDecisions]
+	}
+}
+
+func joinKeys(m map[string]bool) string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return strings.Join(keys, ", ")
+}
+
+// ---------- management API ----------
+
+func registerManagement() ([]byte, error) {
+	return okEnvelope(map[string]any{
+		"routes": []map[string]string{
+			{"Method": "GET", "Path": "resetfirst/ranking", "Description": "Each provider's accounts in the order new sessions get them, with the reasons."},
+		},
+		"resources": []map[string]string{
+			{"Path": "status", "Menu": "Reset First", "Description": "Ranking page. Signs in with the management key."},
+		},
+	})
+}
+
+type mgmtRequest struct {
+	Method string
+	Path   string
+}
+
+type notOffered struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+	Why   string `json:"why"`
+}
+
+type providerRanking struct {
+	Provider   string       `json:"provider"`
+	Places     []place      `json:"places"`
+	NotOffered []notOffered `json:"not_offered,omitempty"`
+}
+
+type status struct {
+	Version       string            `json:"version"`
+	Now           time.Time         `json:"now"`
+	FetchedAt     time.Time         `json:"fetched_at,omitzero"`
+	Stale         bool              `json:"stale"`
+	Error         string            `json:"error,omitempty"`
+	ErrorAt       time.Time         `json:"error_at,omitzero"`
+	ManagementURL string            `json:"management_url"`
+	KeySource     string            `json:"key_source"`
+	Rules         map[string]any    `json:"rules"`
+	Providers     []providerRanking `json:"providers"`
+	Decisions     []decision        `json:"decisions"`
+}
+
+// report ranks every provider's accounts the way a new session would see
+// them, assuming the core offers each account that is neither disabled nor
+// cooling down.
+func report(now time.Time) status {
+	st.Lock()
+	defer st.Unlock()
+	out := status{
+		Version:       pluginVersion,
+		Now:           now,
+		Error:         st.lastErr,
+		ManagementURL: st.cfg.url,
+		KeySource:     st.cfg.keySource(),
+		Rules: map[string]any{
+			"gate_5h":         st.cfg.rules.gate5h,
+			"gate_7d":         st.cfg.rules.gate7d,
+			"tie_hours":       st.cfg.rules.tie.Hours(),
+			"refresh_seconds": st.cfg.refresh.Seconds(),
+		},
+		Providers: []providerRanking{},
+		Decisions: append([]decision{}, st.decisions...),
+	}
+	if st.lastErr != "" {
+		out.ErrorAt = st.lastErrAt
+	}
+	if st.snap == nil {
+		return out
+	}
+	out.FetchedAt = st.snap.fetchedAt
+	out.Stale = now.Sub(st.snap.fetchedAt) > staleAfter(st.cfg)
+	byProvider := map[string]*providerRanking{}
+	cands := map[string][]candidate{}
+	var names []string
+	for _, id := range st.snap.order {
+		a := st.snap.accounts[id]
+		pr := byProvider[a.provider]
+		if pr == nil {
+			pr = &providerRanking{Provider: a.provider, Places: []place{}}
+			byProvider[a.provider] = pr
+			names = append(names, a.provider)
+		}
+		switch {
+		case a.disabled:
+			pr.NotOffered = append(pr.NotOffered, notOffered{ID: id, Label: a.label, Why: "Disabled"})
+		case a.unavailable:
+			pr.NotOffered = append(pr.NotOffered, notOffered{ID: id, Label: a.label, Why: "Cooling down in the core"})
+		default:
+			cands[a.provider] = append(cands[a.provider], candidate{ID: id, Provider: a.provider, Priority: a.priority})
+		}
+	}
+	sort.SliceStable(names, func(i, j int) bool { return providerOrder(names[i]) < providerOrder(names[j]) })
+	for _, name := range names {
+		pr := byProvider[name]
+		pr.Places = append(pr.Places, rank(cands[name], st.snap.accounts, now, st.cfg.rules)...)
+		out.Providers = append(out.Providers, *pr)
+	}
+	return out
+}
+
+// providerOrder lists the providers with quota data first.
+func providerOrder(p string) string {
+	switch p {
+	case "claude":
+		return "0"
+	case "codex":
+		return "1"
+	}
+	return "2" + p
+}
+
+func handleManagement(body []byte, now time.Time) ([]byte, error) {
+	var req mgmtRequest
+	if err := json.Unmarshal(body, &req); err != nil {
+		return nil, err
+	}
+	path := strings.TrimRight(req.Path, "/")
+	switch {
+	case strings.HasPrefix(path, "/v0/management/") && strings.HasSuffix(path, "/"+pluginID+"/ranking"):
+		// The core checked the management key before calling the plugin.
+		return jsonResponse(http.StatusOK, report(now))
+	case strings.HasSuffix(path, "/plugins/"+pluginID+"/status"):
+		// Resource routes need no key, so the page is static. Its script
+		// fetches the ranking with the management key.
+		h := http.Header{}
+		h.Set("Content-Type", "text/html; charset=utf-8")
+		h.Set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'")
+		h.Set("Cache-Control", "no-store")
+		return okEnvelope(map[string]any{"StatusCode": http.StatusOK, "Headers": h, "Body": statusPageHTML})
+	}
+	return jsonResponse(http.StatusNotFound, map[string]string{"error": "not found"})
+}
+
+func jsonResponse(code int, v any) ([]byte, error) {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return nil, err
+	}
+	h := http.Header{}
+	h.Set("Content-Type", "application/json")
+	h.Set("Cache-Control", "no-store")
+	return okEnvelope(map[string]any{"StatusCode": code, "Headers": h, "Body": raw})
+}

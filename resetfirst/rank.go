@@ -1,0 +1,293 @@
+package main
+
+import (
+	"fmt"
+	"math"
+	"sort"
+	"strings"
+	"time"
+)
+
+// candidate is an account the core offers for a new session binding.
+type candidate struct {
+	ID       string
+	Provider string
+	Priority int
+}
+
+// Groups, in the order new sessions try them.
+const (
+	groupReady    = "ready"     // has quota data and is under both gates
+	groupNoData   = "no data"   // no quota headers seen yet
+	groupHeldBack = "held back" // at or over a gate, or refused by the provider
+)
+
+// place is one account's position in the ranking, with the reason.
+type place struct {
+	ID       string      `json:"id"`
+	Provider string      `json:"provider"`
+	Label    string      `json:"label"`
+	Priority int         `json:"priority"`
+	Group    string      `json:"group"`
+	TieGroup int         `json:"tie_group,omitempty"` // ready accounts whose weekly resets count as a tie share a number
+	Reason   string      `json:"reason"`
+	Week     *windowView `json:"week,omitempty"`
+	FiveHour *windowView `json:"five_hour,omitempty"`
+}
+
+type windowView struct {
+	UsedPercent float64   `json:"used_percent"`
+	Running     bool      `json:"running"`
+	ResetsAt    time.Time `json:"resets_at,omitzero"`
+}
+
+type ranked struct {
+	place
+	acct    account
+	short   window
+	week    window
+	running struct{ short, week bool }
+	unblock time.Time
+}
+
+// effective is a window as of now. A window whose reset time has passed is
+// over: nothing is used and no window is running until the next request.
+func effective(w window, now time.Time) (window, bool) {
+	if !w.known {
+		return w, false
+	}
+	if !w.resetAt.IsZero() && !now.Before(w.resetAt) {
+		return window{known: true}, false
+	}
+	return w, !w.resetAt.IsZero()
+}
+
+// rank orders the candidates for a new session binding:
+//
+//  1. Ready accounts first. They are sorted by weekly reset, soonest first,
+//     because quota left on that account is lost first. Weekly resets within
+//     r.tie of the first account in a group count as a tie, and the tie goes
+//     to the soonest 5-hour reset. An account with no window running goes
+//     after the ones with a deadline, so a fresh window isn't opened early.
+//  2. Accounts without quota data next, highest core priority first.
+//  3. Held-back accounts last, the one that frees up first at the front.
+func rank(cands []candidate, accts map[string]account, now time.Time, r rules) []place {
+	var ready, noData, held []*ranked
+	for _, c := range cands {
+		a, ok := accts[c.ID]
+		e := &ranked{acct: a}
+		e.ID, e.Provider, e.Priority = c.ID, c.Provider, c.Priority
+		e.Label = c.ID
+		if ok {
+			e.Label = a.label
+			if e.Provider == "" {
+				e.Provider = a.provider
+			}
+		}
+		if !ok || !a.hasData() {
+			e.Group = groupNoData
+			e.Reason = "No quota headers seen yet"
+			noData = append(noData, e)
+			continue
+		}
+		e.short, e.running.short = effective(a.short, now)
+		e.week, e.running.week = effective(a.week, now)
+		e.FiveHour = view(e.short, e.running.short)
+		e.Week = view(e.week, e.running.week)
+		if why, until := holdBack(e, r, now); why != "" {
+			e.Group, e.Reason, e.unblock = groupHeldBack, why, until
+			held = append(held, e)
+			continue
+		}
+		e.Group = groupReady
+		ready = append(ready, e)
+	}
+
+	orderReady(ready, r.tie)
+
+	sort.SliceStable(noData, func(i, j int) bool {
+		if noData[i].Priority != noData[j].Priority {
+			return noData[i].Priority > noData[j].Priority
+		}
+		return noData[i].ID < noData[j].ID
+	})
+	sort.SliceStable(held, func(i, j int) bool {
+		ki, kj := deadline(held[i].unblock), deadline(held[j].unblock)
+		if ki != kj {
+			return ki < kj
+		}
+		return held[i].ID < held[j].ID
+	})
+
+	out := make([]place, 0, len(cands))
+	for _, group := range [][]*ranked{ready, noData, held} {
+		for _, e := range group {
+			out = append(out, e.place)
+		}
+	}
+	return out
+}
+
+// holdBack returns why an account takes no new sessions, and when that ends.
+func holdBack(e *ranked, r rules, now time.Time) (string, time.Time) {
+	var why []string
+	var until time.Time
+	later := func(t time.Time) {
+		if t.After(until) {
+			until = t
+		}
+	}
+	gated := func(w window, running bool, gate float64, name string) {
+		// A window with usage but no reset time still counts.
+		if !w.known || (!running && !w.resetAt.IsZero()) {
+			return
+		}
+		switch {
+		case w.blocked:
+			why = append(why, name+" window refused requests")
+		case w.used >= gate:
+			why = append(why, fmt.Sprintf("%s window %s used, gate %s", name, pct(w.used), pct(gate)))
+		default:
+			return
+		}
+		later(w.resetAt)
+	}
+	gated(e.short, e.running.short, r.gate5h, "5-hour")
+	gated(e.week, e.running.week, r.gate7d, "weekly")
+	// A refusal that names no window lasts until the first window resets
+	// after it was seen. Once any window has reset, the next response says
+	// whether the account works again.
+	if len(why) == 0 && e.acct.blocked {
+		var soonest time.Time
+		current := true
+		for _, w := range []window{e.acct.short, e.acct.week} {
+			if !w.known || w.resetAt.IsZero() {
+				continue
+			}
+			if !now.Before(w.resetAt) {
+				current = false
+			}
+			if soonest.IsZero() || w.resetAt.Before(soonest) {
+				soonest = w.resetAt
+			}
+		}
+		if current && !soonest.IsZero() {
+			why = append(why, "the provider refused requests")
+			until = soonest
+		}
+	}
+	if len(why) == 0 {
+		return "", time.Time{}
+	}
+	return "Held back: " + strings.Join(why, "; "), until
+}
+
+// orderReady sorts ready accounts by weekly reset with tie groups, and gives
+// each a reason.
+func orderReady(ready []*ranked, tie time.Duration) {
+	weekKey := func(e *ranked) int64 {
+		if e.running.week {
+			return deadline(e.week.resetAt)
+		}
+		return math.MaxInt64
+	}
+	shortKey := func(e *ranked) int64 {
+		if e.running.short {
+			return deadline(e.short.resetAt)
+		}
+		return math.MaxInt64
+	}
+	sort.SliceStable(ready, func(i, j int) bool {
+		ki, kj := weekKey(ready[i]), weekKey(ready[j])
+		if ki != kj {
+			return ki < kj
+		}
+		return ready[i].ID < ready[j].ID
+	})
+	// Cut the sorted list into tie groups. A group starts at the account with
+	// the soonest weekly reset and takes every account within tie of it.
+	var groups [][]*ranked
+	for i := 0; i < len(ready); {
+		anchor := weekKey(ready[i])
+		j := i + 1
+		for j < len(ready) {
+			k := weekKey(ready[j])
+			sameGroup := k == anchor || (anchor != math.MaxInt64 && k != math.MaxInt64 && k-anchor <= int64(tie))
+			if !sameGroup {
+				break
+			}
+			j++
+		}
+		groups = append(groups, ready[i:j])
+		i = j
+	}
+	n := 0
+	for gi, g := range groups {
+		sort.SliceStable(g, func(i, j int) bool {
+			ki, kj := shortKey(g[i]), shortKey(g[j])
+			if ki != kj {
+				return ki < kj
+			}
+			wi, wj := weekKey(g[i]), weekKey(g[j])
+			if wi != wj {
+				return wi < wj
+			}
+			return g[i].ID < g[j].ID
+		})
+		for _, e := range g {
+			ready[n] = e
+			n++
+			switch {
+			case !e.running.week:
+				e.Reason = "No weekly window running"
+			case len(g) > 1:
+				e.TieGroup = gi + 1
+				e.Reason = fmt.Sprintf("Weekly reset within %s of the others in tie group %d, ordered by 5-hour reset", hours(tie), gi+1)
+			default:
+				e.Reason = "Ordered by weekly reset"
+			}
+		}
+	}
+}
+
+// choose returns the account for a new session binding, or ok false when the
+// plugin should leave the choice to the core: no candidate has quota data.
+func choose(places []place) (place, bool) {
+	for _, p := range places {
+		if p.Group != groupNoData {
+			return places[0], true
+		}
+	}
+	return place{}, false
+}
+
+func view(w window, running bool) *windowView {
+	if !w.known {
+		return nil
+	}
+	v := &windowView{UsedPercent: math.Round(w.used*10) / 10, Running: running}
+	if running {
+		v.ResetsAt = w.resetAt
+	}
+	return v
+}
+
+// deadline orders times, with no time last.
+func deadline(t time.Time) int64 {
+	if t.IsZero() {
+		return math.MaxInt64
+	}
+	return t.UnixNano()
+}
+
+func pct(v float64) string {
+	return strings.TrimSuffix(strings.TrimRight(fmt.Sprintf("%.1f", v), "0"), ".") + "%"
+}
+
+func hours(d time.Duration) string {
+	n := strings.TrimSuffix(strings.TrimRight(fmt.Sprintf("%.1f", d.Hours()), "0"), ".")
+	if n == "1" {
+		return "1 hour"
+	}
+	return n + " hours"
+}

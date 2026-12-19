@@ -1,0 +1,189 @@
+#!/usr/bin/env bash
+# Starts a real CLIProxyAPI core with a built Reset First library and checks,
+# through the core's HTTP API, that new sessions bind to the account the plugin
+# ranks first and that a running session keeps its account. CI runs it on Mac,
+# Linux and Windows.
+#
+#   scripts/smoke.sh <cli-proxy-api binary> <plugin library> <goos> <goarch>
+#
+# Run it from the resetfirst folder. Three Claude API keys point at
+# scripts/mock, which answers every request with "served by <key>". The mock
+# also plays the management API the plugin reads quota from, so the test sets
+# each account's quota. Nothing leaves the machine, and everything lives in a
+# temporary folder that is deleted afterwards. Needs go and node.
+set -euo pipefail
+
+CORE=$1 LIB=$2 OS=$3 ARCH=$4
+PORT=${SMOKE_PORT:-18517}
+MPORT=${SMOKE_MOCK_PORT:-18518}
+URL="http://127.0.0.1:$PORT"
+MOCK="http://127.0.0.1:$MPORT"
+W=$(mktemp -d)
+
+# The core is a native program, so on Windows it needs C:/... paths, not /tmp/...
+native() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi; }
+
+mkdir -p "$W/plugins/$OS/$ARCH" "$W/auth"
+cp "$LIB" "$W/plugins/$OS/$ARCH/"
+MGMT="smoke-$RANDOM-$RANDOM-$RANDOM"
+CLIENT="sk-client-$RANDOM-$RANDOM-$RANDOM"
+MOCK_BIN="$W/mock$(go env GOEXE)"
+go build -o "$MOCK_BIN" ./scripts/mock
+
+cat >"$W/config.yaml" <<EOF
+config-version: 8
+server:
+  host: "127.0.0.1"
+  port: $PORT
+  kv-store:
+    disabled: true
+management:
+  secret-key: "$MGMT"
+oauth:
+  auth-dir: "$(native "$W/auth")"
+access:
+  api-keys:
+    - "$CLIENT"
+routing:
+  strategy: "round-robin"
+  session-affinity: true
+api-keys:
+  claude:
+    - name: mock
+      base-url: "$MOCK"
+      keys:
+        - api-key: "sk-mock-a"
+        - api-key: "sk-mock-b"
+        - api-key: "sk-mock-c"
+plugins:
+  enabled: true
+  dir: "$(native "$W/plugins")"
+  configs:
+    resetfirst:
+      enabled: true
+      management_url: "$MOCK"
+      management_key: "$MGMT"
+      refresh_seconds: 5
+EOF
+
+"$MOCK_BIN" -listen "127.0.0.1:$MPORT" -key "$MGMT" >"$W/mock.log" 2>&1 &
+MOCK_PID=$!
+"$CORE" -config "$(native "$W/config.yaml")" >"$W/core.log" 2>&1 &
+PID=$!
+stop() {
+  kill "$PID" "$MOCK_PID" 2>/dev/null || true
+  if command -v taskkill >/dev/null 2>&1; then
+    taskkill //F //IM "$(basename "$CORE")" >/dev/null 2>&1 || true
+    taskkill //F //IM "$(basename "$MOCK_BIN")" >/dev/null 2>&1 || true
+  fi
+  sleep 1
+  rm -rf "$W" 2>/dev/null || true
+}
+fail() {
+  echo "FAIL: $*" >&2
+  echo "--- core log" >&2
+  tail -n "${SMOKE_LOG_LINES:-60}" "$W/core.log" >&2 || true
+  stop
+  exit 1
+}
+trap stop EXIT
+trap 'exit 1' INT TERM HUP PIPE
+
+for _ in $(seq 1 60); do
+  curl -fsS -o /dev/null "$URL/v0/management/plugins" -H "Authorization: Bearer $MGMT" 2>/dev/null && break
+  sleep 1
+done
+
+# js <expression over d, the parsed BODY>: prints the result
+js() { node -e 'const d = JSON.parse(process.argv[1]); const v = ('"$1"'); process.stdout.write(typeof v === "string" ? v : JSON.stringify(v));' "$BODY"; }
+
+# get <path>: management GET into CODE and BODY
+get() {
+  CODE=$(curl -sS -o "$W/body" -w '%{http_code}' -H "Authorization: Bearer $MGMT" "$URL$1") || fail "curl $1"
+  BODY=$(cat "$W/body")
+}
+
+# ask <session id>: one Claude request in that session; sets SERVED to the key that answered
+ask() {
+  local body='{"model":"'"$MODEL"'","max_tokens":16,"messages":[{"role":"user","content":"hello from '"$1 $RANDOM"'"}]}'
+  CODE=$(curl -sS -o "$W/body" -w '%{http_code}' "$URL/v1/messages" \
+    -H "Authorization: Bearer $CLIENT" -H 'Content-Type: application/json' -H 'anthropic-version: 2023-06-01' \
+    -H "X-Claude-Code-Session-Id: $1" -d "$body") || fail "curl /v1/messages"
+  BODY=$(cat "$W/body")
+  [ "$CODE" = 200 ] || fail "request in session $1: HTTP $CODE: ${BODY:0:300}"
+  SERVED=$(js 'd.content[0].text.replace("served by ", "")')
+}
+
+# ranked_first <id>: waits for the plugin's next quota read to put id first
+ranked_first() {
+  for _ in $(seq 1 30); do
+    get /v0/management/resetfirst/ranking
+    [ "$CODE" = 200 ] && [ "$(js '(d.providers[0] && d.providers[0].places[0] && d.providers[0].places[0].id) || ""')" = "$1" ] && return 0
+    sleep 1
+  done
+  fail "the plugin never ranked $1 first: ${BODY:0:600}"
+}
+
+decisions() { get /v0/management/resetfirst/ranking; [ "$CODE" = 200 ] || fail "ranking: HTTP $CODE"; }
+
+CODE=$(curl -sS -o "$W/body" -w '%{http_code}' -H "Authorization: Bearer $CLIENT" "$URL/v1/models") || fail "curl /v1/models"
+BODY=$(cat "$W/body")
+MODEL=$(js '(d.data.find(m => m.id.startsWith("claude-")) || {}).id || ""')
+[ -n "$MODEL" ] || fail "the core lists no Claude model: ${BODY:0:300}"
+
+get /v0/management/plugins
+[ "$CODE" = 200 ] || fail "plugin list: HTTP $CODE"
+[ "$(js 'String(!!(d.plugins.find(p => p.id === "resetfirst") || {}).registered)')" = true ] || fail "resetfirst is not registered: ${BODY:0:400}"
+echo "ok: the core loaded and registered resetfirst"
+
+CODE=$(curl -sS -o "$W/body" -w '%{http_code}' "$URL/v0/resource/plugins/resetfirst/status") || fail "curl status page"
+grep -q '<title>Reset First</title>' "$W/body" && [ "$CODE" = 200 ] || fail "status page: HTTP $CODE"
+echo "ok: the status page is served"
+
+# With no quota data the plugin leaves the binding to the core, and the
+# decision log shows which accounts the core offered.
+ask s0
+decisions
+[ "$(js 'd.decisions.length')" = 1 ] || fail "the core did not ask the plugin about a new session: ${BODY:0:400}"
+[ "$(js 'd.decisions[0].chosen || ""')" = "" ] || fail "the plugin chose without quota data: ${BODY:0:400}"
+[ "$(js 'd.decisions[0].candidates.length')" = 3 ] || fail "the core should offer all three accounts: ${BODY:0:400}"
+IDS=($(js 'd.decisions[0].candidates.join(" ")'))
+echo "ok: with no quota data the plugin left the session to the core"
+
+# A resets its week last. B resets its week soonest among the ready accounts.
+# C resets its week first, but its 5-hour window is at 95%.
+quota() { curl -fsS -o /dev/null -X POST "$MOCK/accounts" -d "$1" || fail "set quota"; }
+quota '[
+  {"id": "'"${IDS[0]}"'", "used_5h": 0.10, "reset_5h": 7200, "used_7d": 0.30, "reset_7d": 518400},
+  {"id": "'"${IDS[1]}"'", "used_5h": 0.10, "reset_5h": 10800, "used_7d": 0.50, "reset_7d": 172800},
+  {"id": "'"${IDS[2]}"'", "used_5h": 0.95, "reset_5h": 3600, "used_7d": 0.20, "reset_7d": 86400}]'
+ranked_first "${IDS[1]}"
+echo "ok: the plugin ranks the soonest weekly reset first and holds back the account over its 5-hour gate"
+
+ask s1
+FIRST=$SERVED
+for s in s1 s2 s3; do
+  ask $s
+  [ "$SERVED" = "$FIRST" ] || fail "session $s went to $SERVED, not $FIRST"
+done
+decisions
+[ "$(js 'd.decisions.length')" = 4 ] || fail "s1's second request should reuse its binding without asking the plugin: ${BODY:0:600}"
+[ "$(js 'd.decisions.slice(0, 3).every(x => x.chosen === "'"${IDS[1]}"'")')" = true ] || fail "the plugin should have chosen ${IDS[1]} three times: ${BODY:0:600}"
+echo "ok: three new sessions all bound to the account the plugin chose ($FIRST)"
+
+# B's 5-hour window fills up. New sessions move to A, and s1 stays on B.
+quota '[
+  {"id": "'"${IDS[0]}"'", "used_5h": 0.10, "reset_5h": 7200, "used_7d": 0.30, "reset_7d": 518400},
+  {"id": "'"${IDS[1]}"'", "used_5h": 0.97, "reset_5h": 10800, "used_7d": 0.50, "reset_7d": 172800},
+  {"id": "'"${IDS[2]}"'", "used_5h": 0.95, "reset_5h": 3600, "used_7d": 0.20, "reset_7d": 86400}]'
+ranked_first "${IDS[0]}"
+ask s1
+[ "$SERVED" = "$FIRST" ] || fail "s1 moved to $SERVED after the ranking changed"
+echo "ok: a running session keeps its account after the ranking changes"
+ask s4
+[ "$SERVED" != "$FIRST" ] || fail "a new session still went to $FIRST, which is over its 5-hour gate"
+decisions
+[ "$(js 'd.decisions[0].chosen')" = "${IDS[0]}" ] || fail "the plugin should have chosen ${IDS[0]}: ${BODY:0:400}"
+echo "ok: a new session went to the next account ($SERVED)"
+
+echo "smoke test passed on $OS/$ARCH"

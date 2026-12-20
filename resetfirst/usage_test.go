@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -143,6 +144,34 @@ func TestUsageDoesNotLiftClaudeRefusal(t *testing.T) {
 	}
 	if w, _ := effective(a.short, now.Add(time.Hour)); w.blocked {
 		t.Fatal("refusal outlived the reset")
+	}
+}
+
+func TestUsageMergeKeepsGates(t *testing.T) {
+	now := at("Dec 19 20:00")
+	provider := account{id: "a", provider: "claude", short: window{known: true, used: 99, resetAt: now.Add(3 * time.Hour), length: shortLength, observedAt: now, source: "provider"}}
+	header := account{id: "a", provider: "claude", observedAt: now.Add(time.Minute), short: window{known: true, missingUse: true, resetAt: now.Add(3 * time.Hour), length: shortLength, observedAt: now.Add(time.Minute), source: "headers"}}
+	header.merge(provider)
+	if p := rank(cands("a"), accounts(header), now.Add(2*time.Minute), defaults)[0]; p.Group != groupHeldBack {
+		t.Fatalf("a header without utilization reopened a gated account: %+v", header.short)
+	}
+
+	f := authFile{ID: "b", Provider: "claude"}
+	f.Quota.ObservedAt = now
+	f.Quota.Signals = map[string]string{
+		"anthropic-ratelimit-unified-status":         "rejected",
+		"anthropic-ratelimit-unified-5h-utilization": "0.5",
+		"anthropic-ratelimit-unified-5h-reset":       strconv.FormatInt(now.Add(time.Hour).Unix(), 10),
+	}
+	b := accountFrom(f)
+	later := now.Add(2 * time.Hour)
+	reading, err := parseUsage("claude", []byte(`{"five_hour":{"utilization":3,"resets_at":"`+later.Add(5*time.Hour).Format(time.RFC3339)+`"},"seven_day":{"utilization":20,"resets_at":"`+later.Add(72*time.Hour).Format(time.RFC3339)+`"}}`), later)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.merge(reading)
+	if p := rank(cands("b"), accounts(b), later, defaults)[0]; p.Group != groupReady {
+		t.Fatalf("a refusal outlived the reset after it: %+v", p)
 	}
 }
 

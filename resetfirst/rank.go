@@ -33,6 +33,7 @@ type place struct {
 	Group      string      `json:"group"`
 	TieGroup   int         `json:"tie_group,omitempty"` // ready accounts whose weekly resets count as a tie share a number
 	Reason     string      `json:"reason"`
+	APIKey     bool        `json:"api_key,omitempty"` // the plugin doesn't check the provider for API keys
 	UsageError string      `json:"usage_error,omitempty"`
 	RetryAt    time.Time   `json:"retry_at,omitzero"`
 	Week       *windowView `json:"week,omitempty"`
@@ -91,7 +92,7 @@ func rank(cands []candidate, accts map[string]account, now time.Time, r rules) [
 		e.ID, e.Provider, e.Priority = c.ID, c.Provider, c.Priority
 		e.Label = c.ID
 		if ok {
-			e.Label = a.label
+			e.Label, e.APIKey = a.label, a.apiKey
 			if a.usage.err != "" {
 				e.UsageError, e.RetryAt = a.usage.err, a.usage.next
 			}
@@ -171,22 +172,18 @@ func holdBack(e *ranked, r rules, now time.Time) (string, time.Time) {
 	gated(e.week, e.running.week, r.gate7d, "weekly")
 	// A refusal that names no window lasts until the first window resets
 	// after it was seen. Once any window has reset, the next response says
-	// whether the account works again.
+	// whether the account works again. Provider readings move the windows on,
+	// so a refusal seen in headers uses the first reset those headers named.
 	if len(why) == 0 && e.acct.blocked {
-		var soonest time.Time
-		current := true
-		for _, w := range []window{e.acct.short, e.acct.week} {
-			if !w.known || w.resetAt.IsZero() {
-				continue
-			}
-			if !now.Before(w.resetAt) {
-				current = false
-			}
-			if soonest.IsZero() || w.resetAt.Before(soonest) {
-				soonest = w.resetAt
+		soonest := e.acct.blockedUntil
+		if soonest.IsZero() {
+			for _, w := range []window{e.acct.short, e.acct.week} {
+				if w.known && !w.resetAt.IsZero() && (soonest.IsZero() || w.resetAt.Before(soonest)) {
+					soonest = w.resetAt
+				}
 			}
 		}
-		if current && !soonest.IsZero() {
+		if now.Before(soonest) {
 			why = append(why, "the provider refused requests")
 			until = soonest
 		}

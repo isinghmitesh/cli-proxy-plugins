@@ -32,6 +32,11 @@ func (a *account) merge(other account) {
 		if incoming.known && (!current.known || incoming.observedAt.After(current.observedAt)) {
 			current, incoming = incoming, current
 		}
+		// A reading with a reset but no use keeps the use from an older reading of the same window.
+		if current.missingUse && incoming.known && !incoming.missingUse && incoming.resetAt.After(current.observedAt) {
+			current.used, current.missingUse = incoming.used, false
+			current.observedAt, current.source = incoming.observedAt, incoming.source
+		}
 		// Claude usage reports utilization, not whether requests were rejected.
 		if a.provider == "claude" && current.source == "provider" && incoming.blocked && incoming.resetAt.After(current.observedAt) {
 			current.blocked = true
@@ -44,7 +49,7 @@ func (a *account) merge(other account) {
 	if other.observedAt.After(a.observedAt) {
 		a.observedAt = other.observedAt
 		if a.provider != "claude" || (other.short.source != "provider" && other.week.source != "provider") {
-			a.blocked = other.blocked
+			a.blocked, a.blockedUntil = other.blocked, other.blockedUntil
 		}
 	}
 }

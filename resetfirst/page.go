@@ -249,7 +249,7 @@ function account(x,p,d,now) {
   if (held) identity.append(sub(x.reason));
   const row = div("acct"+(next?" next":""),identity);
   if (x.week || x.five_hour) row.append(usage(x.week,"Weekly",d.rules.gate_7d,now),usage(x.five_hour,"5-hour",d.rules.gate_5h,now));
-  else if (!x.why && !x.usage_error) row.append(div("empty sub",d.rules.usage_refresh_seconds===0 ? "Provider checks are off. The proxy has no quota headers yet." : "The proxy has no quota headers yet. The plugin checks the provider in the background."));
+  else if (!x.why && !x.usage_error) row.append(div("empty sub",x.api_key ? "API keys report quota only on proxied responses. The proxy has no quota headers yet." : d.rules.usage_refresh_seconds===0 ? "Provider checks are off. The proxy has no quota headers yet." : "The proxy has no quota headers yet. The plugin checks the provider in the background."));
   if (x.usage_error) {
     const retry = x.retry_at && Date.parse(x.retry_at)>now ? " Next check in "+until(x.retry_at,now)+"." : "";
     row.append(div("alert","Provider check failed. "+x.usage_error+"."+retry));

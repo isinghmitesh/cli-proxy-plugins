@@ -43,7 +43,8 @@ type account struct {
 	observedAt           time.Time
 	short                window // the 5-hour window
 	week                 window
-	blocked              bool // the provider refused requests, window not named
+	blocked              bool      // the provider refused requests, window not named
+	blockedUntil         time.Time // the first reset after the refusal was seen
 }
 
 func (a account) hasData() bool { return a.short.known || a.week.known }
@@ -135,6 +136,9 @@ func accountFrom(f authFile) account {
 	for _, w := range []*window{&a.short, &a.week} {
 		if w.known {
 			w.observedAt, w.source = a.observedAt, "headers"
+		}
+		if a.blocked && !w.resetAt.IsZero() && (a.blockedUntil.IsZero() || w.resetAt.Before(a.blockedUntil)) {
+			a.blockedUntil = w.resetAt
 		}
 	}
 	return a

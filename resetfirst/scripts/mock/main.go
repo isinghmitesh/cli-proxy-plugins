@@ -116,8 +116,6 @@ func main() {
 			switch req.URL {
 			case "https://api.anthropic.com/api/oauth/usage":
 				body = map[string]any{"five_hour": map[string]any{"utilization": a.Used5h * 100, "resets_at": reset(a.Reset5h)}, "seven_day": map[string]any{"utilization": a.Used7d * 100, "resets_at": reset(a.Reset7d)}}
-			case "https://chatgpt.com/backend-api/wham/usage":
-				body = map[string]any{"rate_limit": map[string]any{"primary_window": map[string]any{"used_percent": a.Used5h * 100, "reset_at": reset(a.Reset5h).Unix(), "limit_window_seconds": 18000}, "secondary_window": map[string]any{"used_percent": a.Used7d * 100, "reset_at": reset(a.Reset7d).Unix(), "limit_window_seconds": 604800}}}
 			default:
 				w.WriteHeader(400)
 				return

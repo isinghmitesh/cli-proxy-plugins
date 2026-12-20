@@ -306,7 +306,7 @@ PL="$M/Library/LaunchAgents/fairshare.env.plist"
 grep -q "<string>$URL</string>" "$PL" && grep -q '<string>GOOGLE_GEMINI_BASE_URL</string>' "$PL" && ok "launchd agent written" || { bad "launchd agent"; cat "$T/mac.txt"; }
 [ "$(cat "$T/lc.val" 2>/dev/null)" = "$URL" ] && ok "launchctl setenv ran for this session" || { bad "launchctl setenv"; cat "$T/lc.log"; }
 [ ! -e "$M/.config/environment.d/fairshare.conf" ] && ok "no environment.d file on a Mac" || bad "environment.d on a Mac"
-grep -q 'Antigravity provider' "$T/mac.txt" && ok "T3 Code next step shown" || { bad "T3 Code hint"; cat "$T/mac.txt"; }
+grep -q 'Then restart T3 Code and pick Gemini 4 Hydrogen (High) as the model' "$T/mac.txt" && ok "T3 Code next step names the model" || { bad "T3 Code hint"; cat "$T/mac.txt"; }
 macsh --undo > "$T/mac-undo.txt"
 [ ! -e "$PL" ] && [ ! -e "$T/lc.val" ] && grep -q '^unsetenv GOOGLE_GEMINI_BASE_URL$' "$T/lc.log" && ok "undo removes the agent and the variable" || { bad "launchd undo"; cat "$T/lc.log" "$T/mac-undo.txt"; }
 

@@ -670,7 +670,8 @@ function Invoke-Setup {
     Say "Done. This window is ready. Close and reopen your terminal app, and restart editors such as VS Code, so they get the new variables."
   }
   if ($script:agyDone) {
-    Say "For agy in T3 Code, set the Antigravity provider's sign-in method to `"Gemini API key`" and paste your team key. Then restart T3 Code."
+    $pick = if ($AgyModel) { $AgyModel } else { "a Gemini model the team proxy serves" }
+    Say ("For agy in T3 Code, set the Antigravity provider's sign-in method to `"Gemini API key`" and paste your team key. Then restart T3 Code and pick " + $pick + " as the model.")
   }
   Say ("Backups end in .fairshare-" + $Stamp + ". To undo:")
   Say "  & ([scriptblock]::Create((irm https://raw.githubusercontent.com/isinghmitesh/cli-proxy-plugins/main/fairshare/setup.ps1))) -Undo"

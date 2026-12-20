@@ -71,6 +71,7 @@ gemini-3.8-flash|Gemini 3.8 Flash (High)'
 MODELS=""
 AGY_UNSERVED=""
 GUI_ENV=0
+RELOGIN=0
 
 trap 'rm -f "$DIR/.install.$$" ${MODELS:+"$MODELS"} 2>/dev/null || true' EXIT
 trap 'exit 130' INT
@@ -343,7 +344,7 @@ agy_install() {
 # Desktop apps don't read the shell profile. T3 Code passes its own environment to agy
 # and sets GEMINI_API_KEY itself, so they only need GOOGLE_GEMINI_BASE_URL.
 gui_env_install() {
-  case "$OS" in Linux|Darwin) GUI_ENV=1 ;; esac
+  case "$OS" in Linux) GUI_ENV=1; RELOGIN=1 ;; Darwin) GUI_ENV=1 ;; esac
   case "$OS" in
     Linux)
       mkdir -p "$(dirname "$ENVD_FILE")"
@@ -370,8 +371,12 @@ gui_env_install() {
 </dict>
 </plist>
 EOF
-      "$LAUNCHCTL" setenv GOOGLE_GEMINI_BASE_URL "$BASE" 2>/dev/null || true
-      say "  agy: $AGENT_FILE (GOOGLE_GEMINI_BASE_URL for apps you open from now on)" ;;
+      if "$LAUNCHCTL" setenv GOOGLE_GEMINI_BASE_URL "$BASE" 2>/dev/null; then
+        say "  agy: $AGENT_FILE (GOOGLE_GEMINI_BASE_URL for apps you open from now on)"
+      else
+        RELOGIN=1
+        say "  agy: $AGENT_FILE (GOOGLE_GEMINI_BASE_URL for desktop apps after you log in again)"
+      fi ;;
   esac
 }
 gui_env_undo() {
@@ -546,7 +551,7 @@ else
   say "Done. Open a new terminal so agy picks up the new variables."
 fi
 if [ "$GUI_ENV" = 1 ]; then
-  case "$OS" in Linux) when="Log out and back in, then" ;; *) when="Then" ;; esac
-  say "For agy in T3 Code, set the Antigravity provider's sign-in method to \"Gemini API key\" and paste your team key. $when restart T3 Code."
+  if [ "$RELOGIN" = 1 ]; then when="Log out and back in, then"; else when="Then"; fi
+  say "For agy in T3 Code, set the Antigravity provider's sign-in method to \"Gemini API key\" and paste your team key. $when restart T3 Code and pick ${AGY_MODEL:-a Gemini model the team proxy serves} as the model."
 fi
 say "Backups end in .fairshare-$STAMP. To undo: curl -fsSL https://raw.githubusercontent.com/isinghmitesh/cli-proxy-plugins/main/fairshare/setup.sh | sh -s -- --undo"

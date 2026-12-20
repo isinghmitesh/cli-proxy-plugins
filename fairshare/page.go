@@ -86,8 +86,8 @@ const usagePage = `<!doctype html>
   .models { font-size: 12px; color: var(--muted); width: 100%; }
   .charts { display: flex; flex-direction: column; justify-content: center; position: relative; min-width: 0; padding: 17px 22px 14px; font-size: 12px; color: var(--muted); }
   .charts b { color: var(--text); font-weight: 550; font-size: 13px; }
-  .charts b::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 7px; background: var(--ink); }
-  .charts .volume b::before { background: var(--volume); }
+  .charts b::before, .overview .day b::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 7px; background: var(--ink); }
+  .charts .volume b::before, .overview .day .volume b::before { background: var(--volume); }
   .charts output { color: var(--text); }
   .plot { flex-grow: 2; height: 78px; position: relative; margin: 12px 0 16px 46px; }
   .plot.volume { flex-grow: 1; height: 54px; margin-bottom: 6px; }
@@ -105,20 +105,27 @@ const usagePage = `<!doctype html>
   .day { position: relative; min-width: 0; font-size: 12px; color: var(--muted); }
   .day .line { margin-bottom: 8px; }
   .day strong { font-weight: 600; font-size: 14px; color: var(--text); }
-  .trace { cursor: crosshair; touch-action: pan-y; position: relative; height: 48px; border-bottom: 1px solid var(--line); }
-  .trace .inspect { pointer-events: none; }
+  .trace, .plots { cursor: crosshair; touch-action: pan-y; position: relative; }
+  .trace { height: 48px; border-bottom: 1px solid var(--line); }
+  .day .inspect { pointer-events: none; }
   .trace::after { content: ""; position: absolute; inset: 0 -5px; }
   .trace svg { position: relative; display: block; width: 100%; height: 100%; color: var(--ink); overflow: visible; }
-  .trace:has(:focus-visible) { outline: 2px solid var(--ink); outline-offset: 4px; }
+  .trace.volume svg { color: var(--volume); }
+  .trace:has(:focus-visible), .plots:has(:focus-visible) { outline: 2px solid var(--ink); outline-offset: 4px; }
   .hour { position: absolute; inset-block: 0; background: var(--ink); opacity: .16; border-inline: 1px solid var(--ink); min-width: 1px; }
   .day output { font-size: 12px; font-weight: 550; color: var(--ink); }
+  .day .volume output { font-weight: 400; color: var(--text); }
   .day output:not([hidden]) + b { display: none; }
   @media (min-width: 741px) {
     .person .day output { position: absolute; z-index: 1; bottom: calc(100% + 3px); transform: translateX(-50%); padding: 4px 9px;
       white-space: nowrap; background: var(--text); color: var(--bg); border-radius: 5px; pointer-events: none; }
   }
-  .overview .day { align-self: center; padding: 20px 24px; }
-  .overview .trace { height: 144px; margin: 18px 0 0 46px; }
+  /* The same sizes as the 5h charts, so switching views keeps the layout. */
+  .overview .day { display: flex; flex-direction: column; justify-content: center; padding: 20px 24px; }
+  .overview .day .line { margin: 0; }
+  .plots { display: flex; flex-direction: column; flex-grow: 1; }
+  .overview .trace { flex-grow: 2; height: 78px; margin: 12px 0 16px 46px; }
+  .overview .trace.volume { flex-grow: 1; height: 54px; margin-bottom: 0; }
   .overview .day .axis { margin-top: 6px; }
   .overview .day b { color: var(--text); font-weight: 550; font-size: 13px; }
   .person .day { --gap: 12px; --amount: 64px; display: flex; gap: var(--gap); align-items: center; }
@@ -237,7 +244,6 @@ const usagePage = `<!doctype html>
   }
   @media (max-width: 740px) {
     .overview .day { padding: 14px; }
-    .overview .trace { height: 100px; }
     .overview .tick { font-size: 11px; }
     .person .day { grid-column: 1/-1; display: block; }
     .person .day .line { justify-content: space-between; margin: 0 0 6px; }
@@ -693,20 +699,42 @@ function charts(users, hours) {
 function hourly(users) {
   const now = users[0].as_of_ms, start = now - 86400000, quarter = 900000;
   const bins = [];
-  let from = start, cost = 0, total = 0;
+  let from = start, cost = 0, requests = 0, total = 0;
   const end = Math.ceil(now / quarter) * quarter;
   const n = users[0].costs_15m.length;
   for (let i = 0; i < n; i++) {
     const to = Math.min(end - (n - 1 - i) * quarter, now);
     if (to <= start) continue;
-    for (const u of users) cost += u.costs_15m[i];
+    for (const u of users) {
+      cost += u.costs_15m[i];
+      requests += u.requests_15m[i];
+    }
     if (to !== now && new Date(to).getMinutes() !== 0) continue;
     total += cost;
-    bins.push({ from, to, cost, total });
+    bins.push({ from, to, cost, requests, total });
     from = to;
-    cost = 0;
+    cost = requests = 0;
   }
   return bins;
+}
+
+// Requests per local hour as bars, on the running total's time scale.
+function hourBars(bins, x) {
+  const max = chartMax(Math.max(...bins.map(b => b.requests)), false);
+  const trace = el("div", { className: "trace volume" });
+  for (const f of [0, 1]) {
+    const tick = el("div", { className: "tick" }, el("span", {}, tickValue(max * f)));
+    tick.style.bottom = f * 100 + "%";
+    trace.append(tick);
+  }
+  const chart = svg("svg", { viewBox: "0 0 100 100", preserveAspectRatio: "none", "aria-hidden": "true" });
+  for (const b of bins) {
+    const left = x(b.from), width = x(b.to) - left, h = b.requests / max * 100;
+    chart.append(svg("rect", { x: left + width * .15, y: 100 - h, width: width * .7, height: h, rx: width * .07, fill: "currentColor" }));
+  }
+  const band = el("div", { className: "hour", hidden: true });
+  trace.append(chart, band);
+  return { trace, band };
 }
 
 function dayChart(bins, name, sharedMax) {
@@ -737,8 +765,11 @@ function dayChart(bins, name, sharedMax) {
   const band = el("div", { className: "hour", hidden: true });
   const tip = el("output", { hidden: true });
   const last = bins.length - 1;
+  // The rows in the people list are too short for a second chart.
+  const volume = sharedMax ? null : hourBars(bins, x);
+  const requestLabel = el("output");
   const inspect = el("input", { type: "range", className: "inspect", min: 0, max: last, value: last,
-    ariaLabel: name + ", hourly spend over the last 24 hours, total " + dollars(total) });
+    ariaLabel: name + ", hourly spend " + (volume ? "and requests " : "") + "over the last 24 hours, total " + dollars(total) });
   function read(i) {
     const b = bins[i], left = x(b.from), right = x(b.to);
     const from = new Date(b.from), to = new Date(b.to);
@@ -746,15 +777,24 @@ function dayChart(bins, name, sharedMax) {
     const repeated = from.getTimezoneOffset() < to.getTimezoneOffset();
     const time = d => hhmm(d) + (repeated ? " " + d.toTimeString().slice(9, 17) : "");
     const when = time(from) + " to " + (i === last ? "now" : time(to));
-    band.hidden = tip.hidden = false;
-    band.style.left = left + "%";
-    band.style.width = right - left + "%";
+    const n = count(b.requests) + (b.requests === 1 ? " request" : " requests");
+    for (const hour of volume ? [band, volume.band] : [band]) {
+      hour.hidden = false;
+      hour.style.left = left + "%";
+      hour.style.width = right - left + "%";
+    }
+    tip.hidden = false;
     if (sharedMax) tip.style.left = "calc((100% - var(--amount) - var(--gap)) * " + (left + right) / 200 + ")";
     tip.textContent = when + " · " + dollars(b.cost);
+    requestLabel.textContent = n;
     inspect.value = i;
-    inspect.setAttribute("aria-valuetext", when + ", " + dollars(b.cost));
+    inspect.setAttribute("aria-valuetext", when + ", " + dollars(b.cost) + (volume ? ", " + n : ""));
   }
-  function reset() { band.hidden = tip.hidden = true; }
+  function reset() {
+    band.hidden = tip.hidden = true;
+    if (volume) volume.band.hidden = true;
+    requestLabel.textContent = "Per hour";
+  }
   function point(e) {
     const rect = trace.getBoundingClientRect();
     const position = (e.clientX - rect.left) / rect.width * 100;
@@ -763,18 +803,24 @@ function dayChart(bins, name, sharedMax) {
     if (tip.hidden || index !== Number(inspect.value)) read(index);
   }
   // Native range thumbs reserve space on both ends and use equal widths.
-  // Handle pointers on the plot so taps match even a partial hour.
+  // Handle pointers on the plot so taps match even a partial hour. Both
+  // plots and the label between them share one area, so moving from one
+  // plot to the other keeps the hour selected.
+  trace.append(chart, band);
+  const area = volume
+    ? el("div", { className: "plots" }, trace, el("div", { className: "line volume" }, el("b", {}, "Requests"), requestLabel), volume.trace)
+    : trace;
   inspect.oninput = inspect.onfocus = () => read(Number(inspect.value));
   inspect.onblur = reset;
-  trace.onpointerdown = e => { e.preventDefault(); inspect.focus({ preventScroll: true }); point(e); };
-  trace.onpointermove = point;
-  trace.onpointerleave = e => { if (e.pointerType === "mouse" && document.activeElement !== inspect) reset(); };
+  area.onpointerdown = e => { e.preventDefault(); inspect.focus({ preventScroll: true }); point(e); };
+  area.onpointermove = point;
+  area.onpointerleave = e => { if (e.pointerType === "mouse" && document.activeElement !== inspect) reset(); };
   read(last);
   reset();
-  trace.append(chart, band, inspect);
+  area.append(inspect);
   return el("div", { className: "day" },
     el("div", { className: "line" }, tip, el("b", {}, sharedMax ? "Last 24 hours" : "Running total · last 24 hours"), el("strong", {}, dollars(total))),
-    trace, times);
+    area, times);
 }
 
 function overview(users) {

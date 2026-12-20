@@ -16,8 +16,10 @@
 #   Codex        ~/.codex/config.toml: a "fairshare" model provider, made the default.
 #   agy          ~/.gemini/antigravity-cli/settings.json: modelProvider "gemini", a default model
 #                and team models. Your shell profile gets GOOGLE_GEMINI_BASE_URL and GEMINI_API_KEY.
-#                Desktop apps such as T3 Code get GOOGLE_GEMINI_BASE_URL from
+#                Desktop apps get GOOGLE_GEMINI_BASE_URL from
 #                ~/.config/environment.d/fairshare.conf on Linux, or from a launchd agent on a Mac.
+#   T3 Code      ~/.t3/userdata/settings.json, if T3 Code is set up on this computer: its Antigravity
+#                provider signs in with the team key and gets GOOGLE_GEMINI_BASE_URL.
 # agy's default model is FAIRSHARE_AGY_MODEL if the proxy's model list has it, else the
 # first one in AGY_DEFAULTS below that the list has. agy's own default may not be in the pool.
 # The key is saved once in ~/.config/fairshare/key, readable only by you. Each file is copied to
@@ -63,6 +65,10 @@ ENVD_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/environment.d/fairshare.conf"
 ENVD_MARK="# Added by the team proxy setup. Its --undo removes this file."
 AGENT_LABEL="fairshare.env"
 AGENT_FILE="$HOME/Library/LaunchAgents/$AGENT_LABEL.plist"
+# T3 Code runs agy with its own settings folder, sign-in method and environment.
+T3_FILE="${T3CODE_HOME:-$HOME/.t3}/userdata/settings.json"
+T3_AGY='"providerInstances","antigravity"'
+T3_DONE=0
 # agy model ID and the label agy's settings take for it, best first.
 AGY_DEFAULTS='gemini-4-hydrogen|Gemini 4 Hydrogen (High)
 gemini-4-neon|Gemini 4 Neon (High)
@@ -70,8 +76,6 @@ gemini-4-carbon|Gemini 4 Carbon (High)
 gemini-3.8-flash|Gemini 3.8 Flash (High)'
 MODELS=""
 AGY_UNSERVED=""
-GUI_ENV=0
-RELOGIN=0
 
 trap 'rm -f "$DIR/.install.$$" ${MODELS:+"$MODELS"} 2>/dev/null || true' EXIT
 trap 'exit 130' INT
@@ -99,16 +103,26 @@ JS_EDIT='function fairshareEdit(text, ops) {
     for (var j = 0; j < path.length - 1; j++) {
       var nx = cur[path[j]];
       if (nx === null || typeof nx !== "object" || Array.isArray(nx)) {
-        if (op !== "set") return;
+        if (op !== "set" && op !== "setentry") return;
         nx = cur[path[j]] = {};
       }
       cur = nx;
     }
     var k = path[path.length - 1];
+    var named = function (e) { return e !== null && typeof e === "object" && !Array.isArray(e) && e.name === x[2]; };
     if (op === "set") cur[k] = x[2];
     else if (op === "del") { if (x.length < 3 || JSON.stringify(cur[k]) === JSON.stringify(x[2])) delete cur[k]; }
     else if (op === "delprefix") { var t = cur[k]; if (t && typeof t === "object" && !Array.isArray(t)) Object.keys(t).forEach(function (n) { if (n.indexOf(x[2]) === 0) delete t[n]; }); }
     else if (op === "prune") { var p = cur[k]; if (p && typeof p === "object" && !Array.isArray(p) && Object.keys(p).length === 0) delete cur[k]; }
+    else if (op === "setentry") {
+      if (!Array.isArray(cur[k])) cur[k] = [];
+      var a = cur[k], i = 0;
+      while (i < a.length && !named(a[i])) i++;
+      a[i] = { name: x[2], value: x[3], sensitive: false };
+    } else if (op === "delentry" && Array.isArray(cur[k])) {
+      cur[k] = cur[k].filter(function (e) { return !(named(e) && e.value === x[3]); });
+      if (cur[k].length === 0) delete cur[k];
+    }
   });
   return JSON.stringify(o, null, 2) + "\n";
 }'
@@ -137,17 +151,27 @@ for x in ops:
     for p in path[:-1]:
         nx = cur.get(p)
         if not isinstance(nx, dict):
-            if op != "set": ok = False; break
+            if op not in ("set", "setentry"): ok = False; break
             nx = cur[p] = {}
         cur = nx
     if not ok: continue
     k = path[-1]
+    named = lambda e: isinstance(e, dict) and e.get("name") == x[2]
     if op == "set": cur[k] = x[2]
     elif op == "del":
         if len(x) < 3 or (k in cur and cur[k] == x[2]): cur.pop(k, None)
     elif op == "delprefix" and isinstance(cur.get(k), dict):
         for n in [n for n in cur[k] if n.startswith(x[2])]: del cur[k][n]
     elif op == "prune" and isinstance(cur.get(k), dict) and not cur[k]: del cur[k]
+    elif op == "setentry":
+        if not isinstance(cur.get(k), list): cur[k] = []
+        a, e = cur[k], {"name": x[2], "value": x[3], "sensitive": False}
+        i = next((i for i, v in enumerate(a) if named(v)), len(a))
+        if i == len(a): a.append(e)
+        else: a[i] = e
+    elif op == "delentry" and isinstance(cur.get(k), list):
+        cur[k] = [v for v in cur[k] if not (named(v) and v.get("value") == x[3])]
+        if not cur[k]: del cur[k]
 open(f, "w", encoding="utf-8").write(json.dumps(o, indent=2, ensure_ascii=False) + "\n")'
 
 JSON_TOOL="${FAIRSHARE_JSON_TOOL:-}"
@@ -341,10 +365,8 @@ agy_install() {
   esac
   gui_env_install
 }
-# Desktop apps don't read the shell profile. T3 Code passes its own environment to agy
-# and sets GEMINI_API_KEY itself, so they only need GOOGLE_GEMINI_BASE_URL.
+# Desktop apps don't read the shell profile. The key stays out of their environment.
 gui_env_install() {
-  case "$OS" in Linux) GUI_ENV=1; RELOGIN=1 ;; Darwin) GUI_ENV=1 ;; esac
   case "$OS" in
     Linux)
       mkdir -p "$(dirname "$ENVD_FILE")"
@@ -374,7 +396,6 @@ EOF
       if "$LAUNCHCTL" setenv GOOGLE_GEMINI_BASE_URL "$BASE" 2>/dev/null; then
         say "  agy: $AGENT_FILE (GOOGLE_GEMINI_BASE_URL for apps you open from now on)"
       else
-        RELOGIN=1
         say "  agy: $AGENT_FILE (GOOGLE_GEMINI_BASE_URL for desktop apps after you log in again)"
       fi ;;
   esac
@@ -444,6 +465,28 @@ agy_undo() {
   gui_env_undo
 }
 
+# ---- T3 Code ----
+# T3 Code ignores agy's settings and the shell profile. Its Antigravity provider signs in
+# with its own method and key, and adds its own environment variables to agy's. T3 Code
+# reloads this file while it runs, and moves the key into its secret store.
+# It leaves "enabled" alone, so it never turns Antigravity on in T3 Code.
+t3_install() {
+  f="$T3_FILE"
+  backup "$f"
+  json_edit "$f" "[[\"set\",[$T3_AGY,\"driver\"],\"antigravity\"],[\"set\",[$T3_AGY,\"config\",\"authMethod\"],\"gemini-api-key\"],[\"set\",[$T3_AGY,\"config\",\"apiKey\"],\"$KEY\"],[\"setentry\",[$T3_AGY,\"environment\"],\"GOOGLE_GEMINI_BASE_URL\",\"$BASE\"]]" || return 1
+  chmod 600 "$f"
+  T3_DONE=1
+  say "  T3 Code: $f (Antigravity signs in with the team key)"
+}
+t3_undo() {
+  f="$T3_FILE"
+  [ -n "$BASE" ] && [ -f "$f" ] || return 0
+  grep -q '"gemini-api-key"' "$f" && grep -qF "\"$BASE\"" "$f" || return 0
+  backup "$f"
+  json_edit "$f" "[[\"del\",[$T3_AGY,\"config\",\"authMethod\"],\"gemini-api-key\"],[\"del\",[$T3_AGY,\"config\",\"apiKey\"]],[\"delentry\",[$T3_AGY,\"environment\"],\"GOOGLE_GEMINI_BASE_URL\",\"$BASE\"],[\"prune\",[$T3_AGY,\"config\"]]]" || return 1
+  say "  T3 Code: removed from $f"
+}
+
 # ---- main ----
 [ "$JSON_TOOL" = none ] && die "needs python3 or node to edit JSON settings. Install python3 (for example: sudo apt install python3) and run this again."
 
@@ -453,6 +496,7 @@ if [ "$MODE" = undo ]; then
   claude_undo || say "  Claude Code: could not edit its settings, left as they were"
   codex_undo || say "  Codex: could not edit its config, left as it was"
   agy_undo || say "  agy: could not edit its settings, left as they were"
+  t3_undo || say "  T3 Code: could not edit its settings, left as they were"
   rm -f "$KEYFILE" "$STATE"
   rmdir "$DIR" 2>/dev/null || true
   say "Done. Open a new terminal. Backups end in .fairshare-$STAMP"
@@ -538,6 +582,11 @@ setup_agent() { # label check_fn dir_path cli_install_fn cfg_install_fn fail_msg
 setup_agent "Claude Code" claude_installed "$CLAUDE_DIR" claude_cli_install claude_install "settings, left as they were"
 setup_agent "Codex" codex_installed "$CODEX_DIR" codex_cli_install codex_install "config, left as it was"
 setup_agent "agy" agy_installed "$AGY_DIR" agy_cli_install agy_install "settings, left as they were"
+# T3 Code isn't installed here. It's set up only if it has run on this computer.
+if [ -d "$(dirname "$T3_FILE")" ]; then
+  found=1
+  t3_install || say "  T3 Code: could not edit its settings, left as they were"
+fi
 
 if [ "$found" != 1 ]; then
   if [ "$NO_INSTALL" = 1 ]; then
@@ -550,8 +599,7 @@ elif [ "$installed_any" = 1 ]; then
 else
   say "Done. Open a new terminal so agy picks up the new variables."
 fi
-if [ "$GUI_ENV" = 1 ]; then
-  if [ "$RELOGIN" = 1 ]; then when="Log out and back in, then"; else when="Then"; fi
-  say "For agy in T3 Code, set the Antigravity provider's sign-in method to \"Gemini API key\" and paste your team key. $when restart T3 Code and pick ${AGY_MODEL:-a Gemini model the team proxy serves} as the model."
+if [ "$T3_DONE" = 1 ]; then
+  say "In T3 Code, pick ${AGY_MODEL:-a Gemini model the team proxy serves} as the Antigravity model."
 fi
 say "Backups end in .fairshare-$STAMP. To undo: curl -fsSL https://raw.githubusercontent.com/isinghmitesh/cli-proxy-plugins/main/fairshare/setup.sh | sh -s -- --undo"

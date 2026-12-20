@@ -115,6 +115,9 @@ await run("app key signs in as admin", { stored: MK, publicURL: "https://host.ex
     " FAIRSHARE_AGY_MODEL='Gemini 4 Hydrogen (High)' FAIRSHARE_AGY_MODELS='claude-opus-5-5 gpt-6.1-sol' sh";
   assert(t.includes("curl -fsSL " + SCRIPTS + "setup.sh | " + vars + "\n"), "one-line setup missing: " + t.slice(t.indexOf("curl"), t.indexOf("curl") + 260));
   assert(t.includes("export GOOGLE_GEMINI_BASE_URL=https://host.example.ts.net\n") && t.includes('"model": "Gemini 4 Hydrogen (High)"'), "agy lines missing");
+  assert(t.includes("sign-in method to \"Gemini API key\" and its API key to sk-team-" + "ab".repeat(24) + "\n") &&
+    t.includes("GOOGLE_GEMINI_BASE_URL=https://host.example.ts.net in its own environment") &&
+    t.includes("restart T3 Code and pick the model the one-step setup printed, or another Gemini model the proxy serves."), "T3 Code lines missing");
   const ps = 'powershell -NoProfile -Command "[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072; & ([scriptblock]::Create((irm ' + SCRIPTS + 'setup.ps1))) ';
   const psLine = t.split("\n").find(l => l.startsWith("  " + ps + "-Url "));
   assert(psLine === "  " + ps + "-Url https://host.example.ts.net -Key sk-team-" + "ab".repeat(24) +

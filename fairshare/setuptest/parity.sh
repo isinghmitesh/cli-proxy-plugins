@@ -32,7 +32,7 @@ runps() { # home args...
 }
 runsh() { # home args...
   h="$1"; shift
-  env -i PATH="$T/bin:$PATH" HOME="$h" SHELL=/bin/zsh FAIRSHARE_URL="$URL" FAIRSHARE_AGY_MODEL="$AM" FAIRSHARE_AGY_MODELS="$AMS" \
+  env -i PATH="$T/bin:$PATH" HOME="$h" SHELL=/bin/zsh FAIRSHARE_OS=Linux FAIRSHARE_URL="$URL" FAIRSHARE_AGY_MODEL="$AM" FAIRSHARE_AGY_MODELS="$AMS" \
     FAIRSHARE_CLAUDE_INSTALL_URL=http://127.0.0.1:9/bad FAIRSHARE_CODEX_INSTALL_URL=http://127.0.0.1:9/bad FAIRSHARE_AGY_INSTALL_URL=http://127.0.0.1:9/bad \
     FAIRSHARE_JSON_TOOL=node FAIRSHARE_KEY="$KEY" sh "$P/setup.sh" "$@" 2>&1
 }
@@ -48,6 +48,8 @@ same "$T/a-codex" "$T/b-codex" "codex config matches apart from how the key is r
 grep -q '^env_key = "FAIRSHARE_KEY"$' "$B/.codex/config.toml" && ok "codex reads FAIRSHARE_KEY" || bad "codex env_key"
 grep -qx "FAIRSHARE_KEY=$KEY" "$T/userenv" && grep -qx "GEMINI_API_KEY=$KEY" "$T/userenv" && grep -qx "GOOGLE_GEMINI_BASE_URL=$URL" "$T/userenv" && ok "user variables set" || { bad "user variables"; cat "$T/userenv"; }
 grep -q '^prev.GEMINI_API_KEY=my-own-google-key$' "$B/.config/fairshare/setup-state" && ok "previous GEMINI_API_KEY remembered" || bad "prev not remembered"
+grep -qx "GOOGLE_GEMINI_BASE_URL=$URL" "$A/.config/environment.d/fairshare.conf" && ok "Linux desktop apps get GOOGLE_GEMINI_BASE_URL" || { bad "environment.d"; cat "$A/.config/environment.d/fairshare.conf"; }
+! grep -q 'GEMINI_API_KEY' "$A/.config/environment.d/fairshare.conf" && ok "the key stays out of environment.d" || bad "key in environment.d"
 
 echo "== second install changes nothing"
 mkdir -p "$T/snap"; for f in .claude/settings.json .codex/config.toml .gemini/antigravity-cli/settings.json; do cp "$B/$f" "$T/snap/$(echo $f | tr / _)"; done
@@ -63,6 +65,7 @@ runps "$B" -Undo | tee "$T/ps-undo.txt"
 same "$A/.claude/settings.json" "$B/.claude/settings.json" "claude undo matches the Mac script"
 same "$A/.gemini/antigravity-cli/settings.json" "$B/.gemini/antigravity-cli/settings.json" "agy undo matches the Mac script"
 same "$O/.codex/config.toml" "$B/.codex/config.toml" "codex undo restores the file byte for byte"
+[ ! -e "$A/.config/environment.d/fairshare.conf" ] && ok "undo removes the environment.d file" || bad "environment.d left after undo"
 node -e 'const fs=require("fs");const a=JSON.parse(fs.readFileSync(process.argv[1]));const b=JSON.parse(fs.readFileSync(process.argv[2]));process.exit(JSON.stringify(a)===JSON.stringify(b)?0:1)' "$O/.claude/settings.json" "$B/.claude/settings.json" && ok "claude undo equals the original" || bad "claude undo content"
 [ "$(cat "$T/userenv")" = "GEMINI_API_KEY=my-own-google-key" ] && ok "undo put back GEMINI_API_KEY and removed the rest" || { bad "undo env"; cat "$T/userenv"; }
 [ ! -e "$B/.config/fairshare" ] && ok "fairshare folder removed" || { bad "folder left"; ls -la "$B/.config/fairshare"; }
@@ -164,9 +167,17 @@ node -e '
     "/fail.ps1": "Write-Error \"mock ps error\" -ErrorAction Continue\nexit 1\n",
     "/throw.ps1": "Set-StrictMode -Version Latest\nthrow \"mock ps throw\"\n",
   };
+  // Model lists for the agy default model checks, as the core lists them.
+  const lists = {
+    "/models-a/v1/models": ["gpt-6.1-sol", "gemini-3.8-flash", "gemini-4-carbon-high", "gemini-4-carbon"],
+    "/models-none/v1/models": ["claude-opus-5-5", "gemini-4-carbon-high", "models/gemini-4-neon"],
+  };
   const s = http.createServer((q, res) => {
     fs.appendFileSync(hitsFile, q.url + "\n");
-    if (scripts[q.url]) {
+    if (lists[q.url]) {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ object: "list", data: lists[q.url].map(id => ({ id, object: "model", owned_by: "x" })) }));
+    } else if (scripts[q.url]) {
       res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" });
       res.end(scripts[q.url]);
     } else {
@@ -183,7 +194,7 @@ MURL="http://127.0.0.1:$(cat "$T/srv.port")"
 I1="$T/inst-sh"; mkdir -p "$I1/.local/bin" "$I1/.codex"
 printf '#!/bin/sh\nexit 0\n' > "$I1/.local/bin/claude"; chmod +x "$I1/.local/bin/claude"
 : > "$T/hits.log"
-cat "$P/setup.sh" | env -i PATH="$CLEANPATH" HOME="$I1" SHELL=/bin/zsh FAIRSHARE_URL="$URL" FAIRSHARE_KEY="$KEY" \
+cat "$P/setup.sh" | env -i PATH="$CLEANPATH" HOME="$I1" SHELL=/bin/zsh FAIRSHARE_OS=Linux FAIRSHARE_URL="$URL" FAIRSHARE_KEY="$KEY" \
   FAIRSHARE_JSON_TOOL=node FAIRSHARE_CLAUDE_INSTALL_URL="$MURL/claude.sh" \
   FAIRSHARE_CODEX_INSTALL_URL="$MURL/codex.sh" FAIRSHARE_AGY_INSTALL_URL="$MURL/agy.sh" sh > "$T/sh-inst.txt" 2>&1
 ! grep -qx '/claude.sh' "$T/hits.log" && grep -qx '/codex.sh' "$T/hits.log" && grep -qx '/agy.sh' "$T/hits.log" && ok "setup.sh skipped existing claude and installed missing codex/agy" || { bad "setup.sh hits"; cat "$T/hits.log"; }
@@ -191,7 +202,7 @@ cat "$P/setup.sh" | env -i PATH="$CLEANPATH" HOME="$I1" SHELL=/bin/zsh FAIRSHARE
 grep -q 'Done. Open a new terminal so the new commands and variables are on your PATH.' "$T/sh-inst.txt" && ok "setup.sh new-terminal message on install" || { bad "setup.sh done msg"; cat "$T/sh-inst.txt"; }
 
 I2="$T/inst-sh-fail"; mkdir -p "$I2"
-env -i PATH="$CLEANPATH" HOME="$I2" SHELL=/bin/zsh FAIRSHARE_URL="$URL" FAIRSHARE_KEY="$KEY" \
+env -i PATH="$CLEANPATH" HOME="$I2" SHELL=/bin/zsh FAIRSHARE_OS=Linux FAIRSHARE_URL="$URL" FAIRSHARE_KEY="$KEY" \
   FAIRSHARE_JSON_TOOL=node FAIRSHARE_CLAUDE_INSTALL_URL="$MURL/fail.sh" \
   FAIRSHARE_CODEX_INSTALL_URL="$MURL/codex.sh" FAIRSHARE_AGY_INSTALL_URL="$MURL/fail.sh" sh "$P/setup.sh" > "$T/sh-fail.txt" 2>&1
 rc=$?
@@ -199,7 +210,7 @@ rc=$?
 
 I3="$T/inst-sh-no"; mkdir -p "$I3/.claude"
 : > "$T/hits.log"
-env -i PATH="$CLEANPATH" HOME="$I3" SHELL=/bin/zsh FAIRSHARE_URL="$URL" FAIRSHARE_KEY="$KEY" \
+env -i PATH="$CLEANPATH" HOME="$I3" SHELL=/bin/zsh FAIRSHARE_OS=Linux FAIRSHARE_URL="$URL" FAIRSHARE_KEY="$KEY" \
   FAIRSHARE_JSON_TOOL=node FAIRSHARE_CLAUDE_INSTALL_URL="$MURL/claude.sh" \
   FAIRSHARE_CODEX_INSTALL_URL="$MURL/codex.sh" FAIRSHARE_AGY_INSTALL_URL="$MURL/agy.sh" sh "$P/setup.sh" --no-install > "$T/sh-no.txt" 2>&1
 [ ! -s "$T/hits.log" ] && [ -f "$I3/.claude/settings.json" ] && grep -q 'Codex: not found, skipped' "$T/sh-no.txt" && grep -q 'agy: not found, skipped' "$T/sh-no.txt" && ok "setup.sh --no-install hit zero installers and configured existing config dir" || { bad "setup.sh --no-install"; cat "$T/hits.log"; cat "$T/sh-no.txt"; }
@@ -229,6 +240,75 @@ env -i PATH="$CLEANPATH" HOME="$I6" USERPROFILE="$I6" LOCALAPPDATA="$I6/AppData/
   FAIRSHARE_CLAUDE_INSTALL_URL="$MURL/claude.ps1" FAIRSHARE_CODEX_INSTALL_URL="$MURL/codex.ps1" FAIRSHARE_AGY_INSTALL_URL="$MURL/agy.ps1" \
   "$PW" -NoProfile -NonInteractive -Command "& ([scriptblock]::Create([IO.File]::ReadAllText('$P/setup.ps1'))) -Key '$KEY' -NoInstall" > "$T/ps-no.txt" 2>&1
 [ ! -s "$T/hits.log" ] && [ -f "$I6/.claude/settings.json" ] && grep -q 'Codex: not found, skipped' "$T/ps-no.txt" && grep -q 'agy: not found, skipped' "$T/ps-no.txt" && ok "setup.ps1 -NoInstall hit zero installers and configured existing config dir" || { bad "setup.ps1 -NoInstall"; cat "$T/hits.log"; cat "$T/ps-no.txt"; }
+
+echo "== agy default model from the proxy's model list"
+AGYF=.gemini/antigravity-cli/settings.json
+defsh() { # home list [configured agy model]
+  env -i PATH="$T/bin:$PATH" HOME="$1" SHELL=/bin/zsh FAIRSHARE_OS=Linux FAIRSHARE_URL="$MURL/$2" FAIRSHARE_KEY="$KEY" \
+    FAIRSHARE_AGY_MODEL="${3:-}" FAIRSHARE_JSON_TOOL=node sh "$P/setup.sh" 2>&1
+}
+defps() { # home list [configured agy model]
+  env -i PATH="$T/bin:$PATH" HOME="$1" USERPROFILE="$1" TERM=dumb FAIRSHARE_USER_ENV_FILE="$1.userenv" FAIRSHARE_URL="$MURL/$2" \
+    FAIRSHARE_AGY_MODEL="${3:-}" \
+    "$PW" -NoProfile -NonInteractive -Command "& ([scriptblock]::Create([IO.File]::ReadAllText('$P/setup.ps1'))) -Key '$KEY'" 2>&1
+}
+for d in d1 d2 d3 d4; do sh "$P/setuptest/fixture.sh" "$T/$d"; done
+defsh "$T/d1" models-a > "$T/d1.txt"
+defps "$T/d2" models-a > "$T/d2.txt"
+grep -q '"model": "Gemini 4 Carbon (High)"' "$T/d1/$AGYF" && ok "setup.sh picks the first agy model the proxy has" || { bad "setup.sh default model"; cat "$T/d1.txt"; cat "$T/d1/$AGYF"; }
+same "$T/d1/$AGYF" "$T/d2/$AGYF" "setup.ps1 picks the same agy model"
+grep -qx 'agy_model=Gemini 4 Carbon (High)' "$T/d1/.config/fairshare/setup-state" && grep -qx 'agy_model=Gemini 4 Carbon (High)' "$T/d2/.config/fairshare/setup-state" && ok "the picked model is saved for undo" || bad "picked model not in state"
+defsh "$T/d3" models-none > "$T/d3.txt"
+defps "$T/d4" models-none > "$T/d4.txt"
+grep -q '"model": "Gemini 3 Pro"' "$T/d3/$AGYF" && grep -q 'none of the Gemini models agy knows' "$T/d3.txt" && grep -q 'none of the Gemini models agy knows' "$T/d4.txt" && ok "no matching model keeps agy's own and says so" || { bad "no matching model"; cat "$T/d3.txt" "$T/d4.txt"; }
+same "$T/d3/$AGYF" "$T/d4/$AGYF" "both scripts agree when no model matches"
+env -i PATH="$T/bin:$PATH" HOME="$T/d1" SHELL=/bin/zsh FAIRSHARE_OS=Linux FAIRSHARE_JSON_TOOL=node sh "$P/setup.sh" --undo >/dev/null 2>&1
+! grep -q '"model"' "$T/d1/$AGYF" && ok "undo removes the picked model" || { bad "picked model left after undo"; cat "$T/d1/$AGYF"; }
+
+echo "== a configured agy model is checked against the proxy's model list"
+for d in d5 d6 d7 d8 d9 d10; do sh "$P/setuptest/fixture.sh" "$T/$d"; done
+defsh "$T/d5" models-a "Gemini 4 Hydrogen (High)" > "$T/d5.txt"
+defps "$T/d6" models-a "Gemini 4 Hydrogen (High)" > "$T/d6.txt"
+grep -q '"model": "Gemini 4 Carbon (High)"' "$T/d5/$AGYF" && ok "a configured model the proxy doesn't serve falls back to one it does" || { bad "unserved fallback"; cat "$T/d5.txt" "$T/d5/$AGYF"; }
+same "$T/d5/$AGYF" "$T/d6/$AGYF" "setup.ps1 falls back to the same model"
+msg="agy: the team proxy doesn't serve the configured model Gemini 4 Hydrogen (High) (gemini-4-hydrogen)"
+grep -qF "$msg" "$T/d5.txt" && grep -qF "$msg" "$T/d6.txt" && ok "both scripts say the configured model isn't served" || { bad "unserved message"; cat "$T/d5.txt" "$T/d6.txt"; }
+grep -qx 'agy_model=Gemini 4 Carbon (High)' "$T/d5/.config/fairshare/setup-state" && ok "the fallback model is saved for undo" || bad "fallback not in state"
+defsh "$T/d7" models-a "Gemini 3.8 Flash (Low)" > "$T/d7.txt"
+defps "$T/d8" models-a "Gemini 3.8 Flash (Low)" > "$T/d8.txt"
+grep -q '"model": "Gemini 3.8 Flash (Low)"' "$T/d7/$AGYF" && ! grep -q "doesn't serve" "$T/d7.txt" && ok "a configured model the proxy serves is kept" || { bad "served model replaced"; cat "$T/d7.txt" "$T/d7/$AGYF"; }
+same "$T/d7/$AGYF" "$T/d8/$AGYF" "setup.ps1 keeps the same served model"
+defsh "$T/d9" models-a "Orchestrator" > "$T/d9.txt"
+defps "$T/d10" models-a "Orchestrator" > "$T/d10.txt"
+grep -q '"model": "Orchestrator"' "$T/d9/$AGYF" && ! grep -q "doesn't serve" "$T/d9.txt" && ok "a label with no model ID is kept as configured" || { bad "unmapped label"; cat "$T/d9.txt" "$T/d9/$AGYF"; }
+same "$T/d9/$AGYF" "$T/d10/$AGYF" "setup.ps1 keeps the same unmapped label"
+
+echo "== Mac: a launchd agent gives desktop apps the base URL"
+M="$T/mac"; sh "$P/setuptest/fixture.sh" "$M"
+cat > "$T/fake-launchctl" <<'EOF'
+#!/bin/sh
+echo "$*" >> "$LC_LOG"
+case "$1" in
+  getenv) [ -f "$LC_VAL" ] && cat "$LC_VAL" ;;
+  setenv) printf '%s\n' "$3" > "$LC_VAL" ;;
+  unsetenv) rm -f "$LC_VAL" ;;
+esac
+exit 0
+EOF
+chmod +x "$T/fake-launchctl"
+macsh() {
+  env -i PATH="$T/bin:$PATH" HOME="$M" SHELL=/bin/zsh FAIRSHARE_OS=Darwin FAIRSHARE_LAUNCHCTL="$T/fake-launchctl" \
+    LC_LOG="$T/lc.log" LC_VAL="$T/lc.val" FAIRSHARE_URL="$URL" FAIRSHARE_KEY="$KEY" FAIRSHARE_AGY_MODEL="$AM" \
+    FAIRSHARE_JSON_TOOL=node sh "$P/setup.sh" "$@" 2>&1
+}
+macsh > "$T/mac.txt"
+PL="$M/Library/LaunchAgents/fairshare.env.plist"
+grep -q "<string>$URL</string>" "$PL" && grep -q '<string>GOOGLE_GEMINI_BASE_URL</string>' "$PL" && ok "launchd agent written" || { bad "launchd agent"; cat "$T/mac.txt"; }
+[ "$(cat "$T/lc.val" 2>/dev/null)" = "$URL" ] && ok "launchctl setenv ran for this session" || { bad "launchctl setenv"; cat "$T/lc.log"; }
+[ ! -e "$M/.config/environment.d/fairshare.conf" ] && ok "no environment.d file on a Mac" || bad "environment.d on a Mac"
+grep -q 'Then restart T3 Code and pick Gemini 4 Hydrogen (High) as the model' "$T/mac.txt" && ok "T3 Code next step names the model" || { bad "T3 Code hint"; cat "$T/mac.txt"; }
+macsh --undo > "$T/mac-undo.txt"
+[ ! -e "$PL" ] && [ ! -e "$T/lc.val" ] && grep -q '^unsetenv GOOGLE_GEMINI_BASE_URL$' "$T/lc.log" && ok "undo removes the agent and the variable" || { bad "launchd undo"; cat "$T/lc.log" "$T/mac-undo.txt"; }
 
 echo "RESULT pass=$pass fail=$fail"
 if [ "$fail" = 0 ]; then rm -rf "$T"; else echo "files kept in $T"; exit 1; fi

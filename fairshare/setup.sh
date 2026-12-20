@@ -16,6 +16,10 @@
 #   Codex        ~/.codex/config.toml: a "fairshare" model provider, made the default.
 #   agy          ~/.gemini/antigravity-cli/settings.json: modelProvider "gemini", a default model
 #                and team models. Your shell profile gets GOOGLE_GEMINI_BASE_URL and GEMINI_API_KEY.
+#                Desktop apps such as T3 Code get GOOGLE_GEMINI_BASE_URL from
+#                ~/.config/environment.d/fairshare.conf on Linux, or from a launchd agent on a Mac.
+# agy's default model is FAIRSHARE_AGY_MODEL if the proxy's model list has it, else the
+# first one in AGY_DEFAULTS below that the list has. agy's own default may not be in the pool.
 # The key is saved once in ~/.config/fairshare/key, readable only by you. Each file is copied to
 # <file>.fairshare-<time> before it changes. Run it again to change the key; --undo removes it all.
 # With --no-install, the only network request is the key check against the team proxy.
@@ -52,8 +56,24 @@ END="# <<< fairshare <<<"
 CLAUDE_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 CODEX_DIR="${CODEX_HOME:-$HOME/.codex}"
 AGY_DIR="$HOME/.gemini/antigravity-cli"
+# Tests set FAIRSHARE_OS and FAIRSHARE_LAUNCHCTL, so they never change the real launchd.
+OS="${FAIRSHARE_OS:-$(uname -s)}"
+LAUNCHCTL="${FAIRSHARE_LAUNCHCTL:-launchctl}"
+ENVD_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/environment.d/fairshare.conf"
+ENVD_MARK="# Added by the team proxy setup. Its --undo removes this file."
+AGENT_LABEL="fairshare.env"
+AGENT_FILE="$HOME/Library/LaunchAgents/$AGENT_LABEL.plist"
+# agy model ID and the label agy's settings take for it, best first.
+AGY_DEFAULTS='gemini-4-hydrogen|Gemini 4 Hydrogen (High)
+gemini-4-neon|Gemini 4 Neon (High)
+gemini-4-carbon|Gemini 4 Carbon (High)
+gemini-3.8-flash|Gemini 3.8 Flash (High)'
+MODELS=""
+AGY_UNSERVED=""
+GUI_ENV=0
+RELOGIN=0
 
-trap 'rm -f "$DIR/.install.$$" 2>/dev/null || true' EXIT
+trap 'rm -f "$DIR/.install.$$" ${MODELS:+"$MODELS"} 2>/dev/null || true' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
@@ -294,7 +314,13 @@ agy_install() {
     ops="$ops,[\"set\",[\"customModelsConfig\",\"customModels\",\"team-$m\"],{\"modelName\":\"gemini-api://$m\",\"label\":\"$m (team)\"}]"
   done
   json_edit "$f" "$ops,[\"prune\",[\"customModelsConfig\",\"customModels\"]],[\"prune\",[\"customModelsConfig\"]]]" || return 1
-  say "  agy: $f"
+  [ -z "$AGY_UNSERVED" ] || say "  agy: the team proxy doesn't serve the configured model $AGY_UNSERVED"
+  if [ -n "$AGY_MODEL" ]; then
+    say "  agy: $f (model: $AGY_MODEL)"
+  else
+    say "  agy: $f"
+    say "  agy: the team proxy has none of the Gemini models agy knows, so pick one with /model"
+  fi
   for p in "$HOME/.zshrc" "$HOME/.bashrc" "$HOME/.bash_profile"; do
     want_profile "$p" || continue
     backup "$p"
@@ -313,6 +339,91 @@ agy_install() {
        say "    GOOGLE_GEMINI_BASE_URL=$BASE"
        say "    GEMINI_API_KEY=<the contents of $KEYFILE>" ;;
   esac
+  gui_env_install
+}
+# Desktop apps don't read the shell profile. T3 Code passes its own environment to agy
+# and sets GEMINI_API_KEY itself, so they only need GOOGLE_GEMINI_BASE_URL.
+gui_env_install() {
+  case "$OS" in Linux) GUI_ENV=1; RELOGIN=1 ;; Darwin) GUI_ENV=1 ;; esac
+  case "$OS" in
+    Linux)
+      mkdir -p "$(dirname "$ENVD_FILE")"
+      printf '%s\nGOOGLE_GEMINI_BASE_URL=%s\n' "$ENVD_MARK" "$BASE" > "$ENVD_FILE"
+      say "  agy: $ENVD_FILE (GOOGLE_GEMINI_BASE_URL for desktop apps after you log in again)" ;;
+    Darwin)
+      mkdir -p "$(dirname "$AGENT_FILE")"
+      cat > "$AGENT_FILE" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>$AGENT_LABEL</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/launchctl</string>
+    <string>setenv</string>
+    <string>GOOGLE_GEMINI_BASE_URL</string>
+    <string>$BASE</string>
+  </array>
+  <key>RunAtLoad</key>
+  <true/>
+</dict>
+</plist>
+EOF
+      if "$LAUNCHCTL" setenv GOOGLE_GEMINI_BASE_URL "$BASE" 2>/dev/null; then
+        say "  agy: $AGENT_FILE (GOOGLE_GEMINI_BASE_URL for apps you open from now on)"
+      else
+        RELOGIN=1
+        say "  agy: $AGENT_FILE (GOOGLE_GEMINI_BASE_URL for desktop apps after you log in again)"
+      fi ;;
+  esac
+}
+gui_env_undo() {
+  if [ -f "$ENVD_FILE" ] && grep -qxF "$ENVD_MARK" "$ENVD_FILE"; then
+    rm -f "$ENVD_FILE"
+    say "  agy: removed $ENVD_FILE"
+  fi
+  if [ -f "$AGENT_FILE" ]; then
+    "$LAUNCHCTL" bootout "gui/$(id -u)/$AGENT_LABEL" 2>/dev/null || true
+    if [ "$("$LAUNCHCTL" getenv GOOGLE_GEMINI_BASE_URL 2>/dev/null || true)" = "$BASE" ]; then
+      "$LAUNCHCTL" unsetenv GOOGLE_GEMINI_BASE_URL 2>/dev/null || true
+    fi
+    rm -f "$AGENT_FILE"
+    say "  agy: removed $AGENT_FILE"
+  fi
+}
+# agy sends a label such as "Gemini 4 Hydrogen (High)" as its base model ID,
+# gemini-4-hydrogen. Prints nothing for a label it can't map.
+agy_model_id() {
+  case "$1" in
+    "Gemini "*" ("*")") printf '%s' "${1% (*}" | tr '[:upper:]' '[:lower:]' | tr ' ' '-' ;;
+  esac
+}
+# Checks AGY_MODEL against the proxy's model list in $MODELS. When it's empty, or the
+# proxy doesn't serve it, sets it to the first of AGY_DEFAULTS that the proxy serves.
+# A list with no models, as from a proxy with no accounts yet, leaves AGY_MODEL alone.
+choose_agy_model() {
+  ids=""
+  if [ -s "$MODELS" ]; then
+    ids=$(grep -o '"id"[[:space:]]*:[[:space:]]*"[^"]*"' "$MODELS" | sed 's/.*"\([^"]*\)"$/\1/' || true)
+  fi
+  [ -n "$ids" ] || return 0
+  if [ -n "$AGY_MODEL" ]; then
+    id=$(agy_model_id "$AGY_MODEL")
+    [ -n "$id" ] || return 0
+    if printf '%s\n' "$ids" | grep -qxF "$id"; then return 0; fi
+    AGY_UNSERVED="$AGY_MODEL ($id)"
+    AGY_MODEL=""
+  fi
+  while IFS='|' read -r id label; do
+    if printf '%s\n' "$ids" | grep -qxF "$id"; then
+      AGY_MODEL="$label"
+      return 0
+    fi
+  done <<EOF
+$AGY_DEFAULTS
+EOF
 }
 agy_undo() {
   f="$AGY_DIR/settings.json"
@@ -330,6 +441,7 @@ agy_undo() {
       say "  agy: removed from $p"
     fi
   done
+  gui_env_undo
 }
 
 # ---- main ----
@@ -369,16 +481,18 @@ fi
 [ -n "$KEY" ] || die "no key given; run it with FAIRSHARE_KEY=sk-team-..."
 case "$KEY" in *[!A-Za-z0-9._-]*) die "that does not look like a team key" ;; esac
 
-# Any API request checks the key. The model list is the cheapest one.
+# Any API request checks the key. The model list is the cheapest one, and it
+# tells which of agy's Gemini models the proxy has.
 ME="$BASE/v1/models"
+MODELS=$(mktemp "${TMPDIR:-/tmp}/fairshare-models.XXXXXX") || die "could not make a temporary file"
 if command -v curl >/dev/null 2>&1; then
-  code=$(curl -sS -o /dev/null -m 20 -w '%{http_code}' -H "Authorization: Bearer $KEY" "$ME" 2>/dev/null || true)
+  code=$(curl -sS -o "$MODELS" -m 20 -w '%{http_code}' -H "Authorization: Bearer $KEY" "$ME" 2>/dev/null || true)
 elif command -v wget >/dev/null 2>&1; then
   # GNU wget and BusyBox wget both print "  HTTP/1.1 200 OK" lines with -S. Keep the last.
   # GNU wget tries 20 times by default. BusyBox wget tries once and has no --tries.
   tries=""
   wget --help 2>&1 | grep -q -e '--tries' && tries="--tries=1"
-  code=$(wget -S -O /dev/null -T 20 $tries --header "Authorization: Bearer $KEY" "$ME" 2>&1 | awk '$1 ~ /^HTTP\// { c = $2 } END { print c }' || true)
+  code=$(wget -S -O "$MODELS" -T 20 $tries --header "Authorization: Bearer $KEY" "$ME" 2>&1 | awk '$1 ~ /^HTTP\// { c = $2 } END { print c }' || true)
 else
   die "needs curl or wget to check the key"
 fi
@@ -387,6 +501,7 @@ case "$code" in
   401) die "the team proxy did not accept that key" ;;
   *) die "could not reach $BASE (HTTP $code). Check the address, and that this computer can reach the proxy (VPN or tailnet)." ;;
 esac
+choose_agy_model
 
 mkdir -p "$DIR"
 chmod 700 "$DIR"
@@ -434,5 +549,9 @@ elif [ "$installed_any" = 1 ]; then
   say "Done. Open a new terminal so the new commands and variables are on your PATH."
 else
   say "Done. Open a new terminal so agy picks up the new variables."
+fi
+if [ "$GUI_ENV" = 1 ]; then
+  if [ "$RELOGIN" = 1 ]; then when="Log out and back in, then"; else when="Then"; fi
+  say "For agy in T3 Code, set the Antigravity provider's sign-in method to \"Gemini API key\" and paste your team key. $when restart T3 Code and pick ${AGY_MODEL:-a Gemini model the team proxy serves} as the model."
 fi
 say "Backups end in .fairshare-$STAMP. To undo: curl -fsSL https://raw.githubusercontent.com/isinghmitesh/cli-proxy-plugins/main/fairshare/setup.sh | sh -s -- --undo"

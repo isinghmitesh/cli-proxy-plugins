@@ -499,7 +499,7 @@ func sum(bins []bucket) (b bucket) {
 	return b
 }
 
-func TestCosts15m(t *testing.T) {
+func TestQuarters(t *testing.T) {
 	const q = int64(900000)
 	for _, now := range []int64{1700000250000, 1700002800000} {
 		from := now - window24h.Milliseconds()
@@ -515,17 +515,18 @@ func TestCosts15m(t *testing.T) {
 			first = 1 // The leading bucket is empty on a quarter hour.
 		}
 		want := map[int]float64{first: 1, 92: 2, 93: 3, 95: 4, 96: 0.25001}
-		costs := l.costs15m("alice", time.UnixMilli(now))
-		if len(costs) != 97 {
-			t.Fatalf("got %d quarters", len(costs))
+		wantRequests := map[int]int{first: 1, 92: 1, 93: 1, 95: 1, 96: 2}
+		costs, requests := l.quarters("alice", time.UnixMilli(now))
+		if len(costs) != 97 || len(requests) != 97 {
+			t.Fatalf("got %d quarters of costs and %d of requests", len(costs), len(requests))
 		}
 		for i, cost := range costs {
-			if cost != want[i] {
-				t.Errorf("now %d, quarter %d: got %v, want %v", now, i, cost, want[i])
+			if cost != want[i] || requests[i] != wantRequests[i] {
+				t.Errorf("now %d, quarter %d: got %v and %d requests, want %v and %d", now, i, cost, requests[i], want[i], wantRequests[i])
 			}
 		}
-		if costs := l.costs15m("bob", time.UnixMilli(now)); len(costs) != 97 || sumCosts(costs) != 0 {
-			t.Fatalf("unexpected costs for bob: %v", costs)
+		if costs, requests := l.quarters("bob", time.UnixMilli(now)); len(costs) != 97 || sumCosts(costs) != 0 || len(requests) != 97 || sumCounts(requests) != 0 {
+			t.Fatalf("unexpected quarters for bob: %v %v", costs, requests)
 		}
 	}
 }
@@ -533,6 +534,13 @@ func TestCosts15m(t *testing.T) {
 func sumCosts(costs []float64) (total float64) {
 	for _, cost := range costs {
 		total += cost
+	}
+	return total
+}
+
+func sumCounts(counts []int) (total int) {
+	for _, n := range counts {
+		total += n
 	}
 	return total
 }
@@ -564,7 +572,7 @@ func TestSeriesReports(t *testing.T) {
 	if me.DollarsPerHour != 0.2 || me.Projected5hMS != me.AsOfMS+(4*time.Hour).Milliseconds() {
 		t.Fatalf("unexpected personal pace: %s", raw)
 	}
-	if me.AsOfMS == 0 || len(me.Costs15m) != 97 || sumCosts(me.Costs15m) != 0.2 {
+	if me.AsOfMS == 0 || len(me.Costs15m) != 97 || sumCosts(me.Costs15m) != 0.2 || len(me.Requests15m) != 97 || sumCounts(me.Requests15m) != 1 {
 		t.Fatalf("unexpected personal costs: %s", raw)
 	}
 	var team struct {
@@ -578,7 +586,8 @@ func TestSeriesReports(t *testing.T) {
 		if u.DollarsPerHour != u.Spend5h || (u.Name == "alice" && u.Projected5hMS != u.AsOfMS+(4*time.Hour).Milliseconds()) || (u.Name == "bob" && u.Projected5hMS != 0) {
 			t.Errorf("unexpected pace for %s: %+v", u.Name, u)
 		}
-		if u.AsOfMS != team.Users[0].AsOfMS || len(u.Costs15m) != 97 || sumCosts(u.Costs15m) != u.Spend5h {
+		if u.AsOfMS != team.Users[0].AsOfMS || len(u.Costs15m) != 97 || sumCosts(u.Costs15m) != u.Spend5h ||
+			len(u.Requests15m) != 97 || sumCounts(u.Requests15m) != u.Requests5h {
 			t.Errorf("unexpected daily costs for %s: %+v", u.Name, u)
 		}
 		if len(u.Series) != 31 || sum(u.Series) != (bucket{u.Spend5h, u.Requests5h}) || u.Spend5h != map[string]float64{"alice": 0.2, "bob": 0.4}[u.Name] {

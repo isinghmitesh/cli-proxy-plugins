@@ -243,12 +243,14 @@ func (l *ledger) series(name string, now time.Time) []bucket {
 	return bins
 }
 
-// costs15m splits the last day at quarter hours so browsers can group
-// costs by local hour even at UTC+5:45. Like series, each bucket excludes
-// its start and includes its end. The first and last share one quarter.
-func (l *ledger) costs15m(name string, now time.Time) []float64 {
+// quarters splits the last day at quarter hours so browsers can group
+// costs and request counts by local hour even at UTC+5:45. Like series,
+// each bucket excludes its start and includes its end. The first and last
+// share one quarter.
+func (l *ledger) quarters(name string, now time.Time) (costs []float64, requests []int) {
 	const width = 15 * time.Minute
-	costs := make([]float64, window24h/width+1)
+	costs = make([]float64, window24h/width+1)
+	requests = make([]int, len(costs))
 	to := now.UnixMilli()
 	from := to - window24h.Milliseconds()
 	last := (to - 1) / width.Milliseconds()
@@ -259,9 +261,11 @@ func (l *ledger) costs15m(name string, now time.Time) []float64 {
 			break
 		}
 		quarter := (e.T - 1) / width.Milliseconds()
-		costs[len(costs)-1-int(last-quarter)] += e.Cost
+		b := len(costs) - 1 - int(last-quarter)
+		costs[b] += e.Cost
+		requests[b]++
 	}
-	return costs
+	return costs, requests
 }
 
 // models counts requests per model over the window, for everyone.

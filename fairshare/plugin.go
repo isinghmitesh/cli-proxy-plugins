@@ -567,6 +567,7 @@ func firstNonEmpty(vs ...string) string {
 type report struct {
 	AsOfMS        int64     `json:"as_of_ms"`
 	Costs15m      []float64 `json:"costs_15m"`
+	Requests15m   []int     `json:"requests_15m"`
 	SeriesEnd     int64     `json:"series_end_ms"`
 	BucketSeconds int       `json:"bucket_seconds"`
 	Series        []bucket  `json:"series"`
@@ -594,7 +595,7 @@ func reportFor(u *user, now time.Time) report {
 		MaxConcurrent: u.MaxConcurrent, RPM: u.RPM, Models: u.Models}
 	if st.led != nil {
 		r.AsOfMS = now.UnixMilli()
-		r.Costs15m = st.led.costs15m(u.Name, now)
+		r.Costs15m, r.Requests15m = st.led.quarters(u.Name, now)
 		r.SeriesEnd = seriesEnd(now)
 		r.BucketSeconds = int(bucketWidth / time.Second)
 		r.Series = st.led.series(u.Name, now)

@@ -34,7 +34,7 @@ function makeEnv({ stored, usageStatus = 200, putStatus = 200, publicURL = "", w
   const store = { ...(stored === undefined ? {} : { "cli-proxy-auth": stored }), ...prefs };
   const handlers = {}, copied = [];
   const media = { matches: false, addEventListener: (event, fn) => { handlers[event] = fn; } };
-  const history = { as_of_ms: 1700000250000, costs_15m: [...Array(96).fill(0), 1], series_end_ms: 1700000400000, bucket_seconds: 600,
+  const history = { as_of_ms: 1700000250000, costs_15m: [...Array(96).fill(0), 1], requests_15m: [...Array(96).fill(0), 1], series_end_ms: 1700000400000, bucket_seconds: 600,
     series: Array.from({ length: 31 }, (_, i) => ({ cost: i === 30 ? 1 : 0, requests: i === 30 ? 1 : 0 })) };
   const env = {
     window: Object.assign({ addEventListener: (event, fn) => { handlers[event] = fn; } }, framed ? { top: {} } : {}),
@@ -164,7 +164,7 @@ await run("teammate sign-in still works", {}, async ({ ids, calls }) => {
   assert(t.includes("then pick a model with /model"), "teammate agy hint missing");
 });
 await run("teammate setup lines use the proxy's public_url and agy models", {
-  me: { as_of_ms: 1700000250000, costs_15m: Array(97).fill(0), series_end_ms: 1700000400000, bucket_seconds: 600,
+  me: { as_of_ms: 1700000250000, costs_15m: Array(97).fill(0), requests_15m: Array(97).fill(0), series_end_ms: 1700000400000, bucket_seconds: 600,
     series: Array.from({ length: 31 }, () => ({ cost: 0, requests: 0 })),
     name: "zoe", spend_5h: 0, limit_5h: 40, spend_7d: 0, limit_7d: 400, requests_7d: 0, running: 0,
     setup: { public_url: "https://host.example.ts.net", agy_model: "Gemini 4 Hydrogen (High)", agy_models: ["claude-opus-5-5"] } },
@@ -240,7 +240,7 @@ await run("name with a space gets a message", { stored: MK }, async ({ ids, call
 
 const byTag = (ids, tag) => ids.out.find(n => n.tagName === tag);
 const seriesUser = (name, multiplier) => ({
-  name, as_of_ms: 1700000250000, costs_15m: Array(97).fill(multiplier), series_end_ms: 1700000400000, bucket_seconds: 600,
+  name, as_of_ms: 1700000250000, costs_15m: Array(97).fill(multiplier), requests_15m: Array(97).fill(10 * multiplier), series_end_ms: 1700000400000, bucket_seconds: 600,
   series: Array.from({ length: 31 }, (_, i) => ({ cost: i * multiplier / 10, requests: i * multiplier })),
   spend_5h: 43.5 * multiplier, requests_5h: 435 * multiplier, limit_5h: 100,
   spend_7d: 50 * multiplier, requests_7d: 500 * multiplier, limit_7d: 200
@@ -305,7 +305,24 @@ await run("daily totals share a dollar scale and stay visible when filtering", {
   assert(day(ids.out).text.includes("$194.00") && people(ids).length === 2, "filter affected the people list");
 });
 
-await run("local hours support hover, tap, arrows and partial hours", { stored: MK, users: team }, async ({ ids }) => {
+await run("the 24-hour chart shows requests per local hour under the running total", { stored: MK, users: team }, async ({ ids }) => {
+  const overview = day(ids.out), s = hours(overview), area = s.parent;
+  const bars = overview.find(n => n.className === "trace volume"), rects = bars.find(n => n.tagName === "svg").children;
+  const label = overview.find(n => n.className === "line volume").find(n => n.tagName === "output");
+  const [spendBand, barBand] = [overview, bars].map(node => node.find(n => n.className === "hour"));
+  assert(area.className === "plots" && area.children.includes(bars), "bars share the hover area");
+  assert(rects.length === s.max + 1 && rects.every(r => r.tagName === "rect"), "one bar per hour: " + rects.length);
+  assert(bars.text === "0150" && Math.abs(Number(rects[1].height) - 80) < 1e-9, "request scale: " + bars.text + ", " + rects[1].height);
+  assert(label.text === "Per hour" && barBand.hidden, "initial state");
+  area.onpointermove({ clientX: 130 });
+  assert(label.text === "120 requests" && s["aria-valuetext"].endsWith(", $12.00, 120 requests"), "hover: " + s["aria-valuetext"]);
+  assert(!barBand.hidden && barBand.style.left === spendBand.style.left && barBand.style.width === spendBand.style.width, "bands differ");
+  area.onpointerleave({ pointerType: "mouse" });
+  assert(label.text === "Per hour" && barBand.hidden && spendBand.hidden, "leave");
+  assert(people(ids).every(p => !p.find(n => n.className === "trace volume")), "people rows have no request bars");
+});
+
+await run("local hours support hover, tap, arrows and partial hours",{ stored: MK, users: team }, async ({ ids }) => {
   const alice = people(ids)[0], s = hours(alice), tip = day(alice).find(n => n.tagName === "output");
   const now = new Date(team[0].as_of_ms), hour = now.getHours();
   const clock = h => String((h + 24) % 24).padStart(2, "0") + ":00";
@@ -333,7 +350,7 @@ onHour.setMinutes(0);
 await run("a day ending on the hour has 24 intervals and no empty lead", { stored: MK,
   users: [{ ...team[0], as_of_ms: onHour.getTime(), costs_15m: [0, ...Array(96).fill(.001)] }] }, async ({ ids }) => {
   const s = slider(ids);
-  assert(s.max === 23 && s["aria-valuetext"].endsWith("to now, <$0.01"), "boundary hour");
+  assert(s.max === 23 && s["aria-valuetext"].endsWith("to now, <$0.01, 40 requests"), "boundary hour");
   assert(line(ids.out).length === 25 && day(ids.out).text.includes("$0.10"), "lost sub-cent spend");
 });
 
@@ -344,16 +361,18 @@ await run("the autumn clock change keeps both hours", { stored: MK, users: [
   assert(s.max === 23 && day(ids.out).text.includes("$96.00"), "lost an elapsed hour");
   s.value = "21"; s.oninput();
   const when = s["aria-valuetext"];
-  assert(when.endsWith("$4.00"), "combined two hours");
+  assert(when.endsWith("$4.00, 40 requests"), "combined two hours");
   if (new Date(Date.UTC(2024, 10, 3, 5)).getTimezoneOffset() === 240 && new Date(Date.UTC(2024, 10, 3, 6)).getTimezoneOffset() === 300) {
-    assert(when === "01:00 GMT-0400 to 01:00 GMT-0500, $4.00", "ambiguous repeated hour: " + when);
+    assert(when === "01:00 GMT-0400 to 01:00 GMT-0500, $4.00, 40 requests", "ambiguous repeated hour: " + when);
   }
 });
 
 await run("empty day draws a flat line", { stored: MK, users: [seriesUser("idle", 0)] }, async ({ ids }) => {
-  for (const node of [ids.out, people(ids)[0]]) {
-    assert(line(node).every(p => p.endsWith(",100")) && hours(node)["aria-valuetext"].endsWith("$0.00"), "invalid zero history");
+  for (const [node, end] of [[ids.out, "$0.00, 0 requests"], [people(ids)[0], "$0.00"]]) {
+    assert(line(node).every(p => p.endsWith(",100")) && hours(node)["aria-valuetext"].endsWith(end), "invalid zero history");
   }
+  const bars = day(ids.out).find(n => n.className === "trace volume");
+  assert(bars.text === "01" && bars.find(n => n.tagName === "svg").children.every(r => Number(r.height) === 0), "empty request bars");
 });
 
 await run("admin chart sums the last four hours and inspects aligned intervals", { stored: MK, users: team }, async ({ ids }) => {
@@ -403,7 +422,7 @@ await run("empty team still has admin controls", { stored: MK, users: [] }, asyn
 });
 await run("teammate chart uses only me, with no admin controls", {}, async ({ ids, calls }) => {
   ids.key.value = "sk-team-abc"; ids.signin.listeners.submit({ preventDefault() {} }); await flush();
-  assert(slider(ids).ariaLabel.startsWith("zoe, hourly") && slider(ids)["aria-valuetext"].endsWith("to now, $1.00"), "personal day missing");
+  assert(slider(ids).ariaLabel.startsWith("zoe, hourly") && slider(ids)["aria-valuetext"].endsWith("to now, $1.00, 1 request"), "personal day missing");
   button(ids, "4h").onclick();
   assert(slider(ids)["aria-valuetext"].endsWith("$1.00, 1 request"), "personal history missing");
   assert(!byTag(ids, "select") && !button(ids, "Defaults") && calls.length === 1, "unexpected admin access");

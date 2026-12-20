@@ -120,6 +120,7 @@ func registration() map[string]any {
 				field("management_key", "string", "", "The management key itself, if you'd rather not use a file."),
 				field("management_url", "string", defaultURL, "The core's own address. Plain http only on this machine."),
 				field("refresh_seconds", "integer", defaultRefresh, "How often the plugin rereads quota, 5 to 3600 seconds."),
+				field("usage_refresh_seconds", "integer", defaultUsageRefresh, "Check provider usage after this many seconds without fresh quota headers. Set 60 to 86400, or 0 for headers only."),
 				field("gate_5h", "number", defaultGate5h, "Percent of the 5-hour window at which an account takes no new sessions."),
 				field("gate_7d", "number", defaultGate7d, "Percent of the weekly window at which an account takes no new sessions."),
 				field("tie_hours", "number", defaultTieHours, "Weekly resets this close together count as a tie, and the soonest 5-hour reset wins it."),
@@ -235,10 +236,14 @@ type mgmtRequest struct {
 }
 
 type notOffered struct {
-	ID    string `json:"id"`
-	Label string `json:"label"`
-	Tier  int    `json:"tier,omitempty"`
-	Why   string `json:"why"`
+	ID         string      `json:"id"`
+	Label      string      `json:"label"`
+	Tier       int         `json:"tier,omitempty"`
+	Why        string      `json:"why"`
+	Week       *windowView `json:"week,omitempty"`
+	FiveHour   *windowView `json:"five_hour,omitempty"`
+	UsageError string      `json:"usage_error,omitempty"`
+	RetryAt    time.Time   `json:"retry_at,omitzero"`
 }
 
 // routingView is the core's routing as the status page shows it.
@@ -254,6 +259,7 @@ type providerRanking struct {
 	Provider       string       `json:"provider"`
 	QuotaSupported bool         `json:"quota_supported"` // the provider sends quota headers the plugin reads
 	Next           string       `json:"next,omitempty"`  // the account a new session gets; empty when the core chooses
+	Switch         *switchView  `json:"projected_switch,omitempty"`
 	Places         []place      `json:"places"`
 	NotOffered     []notOffered `json:"not_offered,omitempty"`
 }
@@ -278,7 +284,6 @@ type status struct {
 // cooling down.
 func report(now time.Time) status {
 	st.Lock()
-	defer st.Unlock()
 	out := status{
 		Version:       pluginVersion,
 		Now:           now,
@@ -286,10 +291,11 @@ func report(now time.Time) status {
 		ManagementURL: st.cfg.url,
 		KeySource:     st.cfg.keySource(),
 		Rules: map[string]any{
-			"gate_5h":         st.cfg.rules.gate5h,
-			"gate_7d":         st.cfg.rules.gate7d,
-			"tie_hours":       st.cfg.rules.tie.Hours(),
-			"refresh_seconds": st.cfg.refresh.Seconds(),
+			"gate_5h":               st.cfg.rules.gate5h,
+			"gate_7d":               st.cfg.rules.gate7d,
+			"tie_hours":             st.cfg.rules.tie.Hours(),
+			"refresh_seconds":       st.cfg.refresh.Seconds(),
+			"usage_refresh_seconds": st.cfg.usageRefresh.Seconds(),
 		},
 		Routing:   routingView{Tiers: []int{}},
 		Providers: []providerRanking{},
@@ -299,8 +305,12 @@ func report(now time.Time) status {
 		out.ErrorAt = st.lastErrAt
 	}
 	if st.snap == nil {
+		st.Unlock()
 		return out
 	}
+	r := st.cfg.rules
+	accounts := make(map[string]account, len(st.snap.accounts))
+	history := make(map[string][][]any)
 	out.FetchedAt = st.snap.fetchedAt
 	out.Stale = now.Sub(st.snap.fetchedAt) > staleAfter(st.cfg)
 	rc := st.snap.routing
@@ -317,25 +327,34 @@ func report(now time.Time) status {
 			byProvider[a.provider] = pr
 			names = append(names, a.provider)
 		}
-		switch {
-		case a.disabled:
-			pr.NotOffered = append(pr.NotOffered, notOffered{ID: id, Label: a.label, Tier: tierOf(tiers, a.priority), Why: "Disabled"})
-		case a.unavailable:
-			pr.NotOffered = append(pr.NotOffered, notOffered{ID: id, Label: a.label, Tier: tierOf(tiers, a.priority), Why: "Cooling down"})
-		default:
+		if a.disabled || a.unavailable {
+			x := notOffered{ID: id, Label: a.label, Tier: tierOf(tiers, a.priority), Why: "Cooling down", Week: view(effective(a.week, now)), FiveHour: view(effective(a.short, now))}
+			if a.disabled {
+				x.Why = "Disabled"
+			} else if a.usage.err != "" {
+				x.UsageError, x.RetryAt = a.usage.err, a.usage.next
+			}
+			pr.NotOffered = append(pr.NotOffered, x)
+		} else {
+			accounts[id] = a
+			history[id] = historyOf(id)
 			cands[a.provider] = append(cands[a.provider], candidate{ID: id, Provider: a.provider, Priority: a.priority})
 		}
 	}
+	st.Unlock()
 	sort.SliceStable(names, func(i, j int) bool { return providerOrder(names[i]) < providerOrder(names[j]) })
 	for _, name := range names {
 		pr := byProvider[name]
-		pr.Places = append(pr.Places, rank(cands[name], st.snap.accounts, now, st.cfg.rules)...)
+		pr.Places = append(pr.Places, rank(cands[name], accounts, now, r)...)
 		markTiers(pr.Places, tiers)
 		for i := range pr.Places {
-			pr.Places[i].History = historyOf(pr.Places[i].ID)
+			pr.Places[i].History = history[pr.Places[i].ID]
 		}
 		if p, ok := choose(pr.Places); ok && !out.Stale {
 			pr.Next = p.ID
+		}
+		if pr.QuotaSupported && !out.Stale {
+			pr.forecast(cands[name], accounts, now, r)
 		}
 		out.Providers = append(out.Providers, *pr)
 	}

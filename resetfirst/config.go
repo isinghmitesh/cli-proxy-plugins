@@ -14,21 +14,23 @@ import (
 
 // Config is the plugin's block under plugins.configs.resetfirst.
 type Config struct {
-	ManagementURL     string   `yaml:"management_url"`
-	ManagementKey     string   `yaml:"management_key"`
-	ManagementKeyFile string   `yaml:"management_key_file"`
-	RefreshSeconds    *int     `yaml:"refresh_seconds"`
-	Gate5h            *float64 `yaml:"gate_5h"`
-	Gate7d            *float64 `yaml:"gate_7d"`
-	TieHours          *float64 `yaml:"tie_hours"`
+	ManagementURL       string   `yaml:"management_url"`
+	ManagementKey       string   `yaml:"management_key"`
+	ManagementKeyFile   string   `yaml:"management_key_file"`
+	RefreshSeconds      *int     `yaml:"refresh_seconds"`
+	UsageRefreshSeconds *int     `yaml:"usage_refresh_seconds"`
+	Gate5h              *float64 `yaml:"gate_5h"`
+	Gate7d              *float64 `yaml:"gate_7d"`
+	TieHours            *float64 `yaml:"tie_hours"`
 }
 
 const (
-	defaultURL      = "http://127.0.0.1:8317"
-	defaultRefresh  = 30
-	defaultGate5h   = 90
-	defaultGate7d   = 98
-	defaultTieHours = 12
+	defaultURL          = "http://127.0.0.1:8317"
+	defaultRefresh      = 30
+	defaultUsageRefresh = 300
+	defaultGate5h       = 90
+	defaultGate7d       = 98
+	defaultTieHours     = 12
 )
 
 // rules are the ranking settings.
@@ -40,11 +42,12 @@ type rules struct {
 
 // settings is the parsed config.
 type settings struct {
-	url     string // management API base, without a trailing slash
-	key     string // inline management key
-	keyFile string // file holding the management key, ~ expanded
-	refresh time.Duration
-	rules   rules
+	url          string // management API base, without a trailing slash
+	key          string // inline management key
+	keyFile      string // file holding the management key, ~ expanded
+	refresh      time.Duration
+	usageRefresh time.Duration
+	rules        rules
 }
 
 func parseConfig(raw []byte) (settings, error) {
@@ -55,11 +58,12 @@ func parseConfig(raw []byte) (settings, error) {
 		}
 	}
 	s := settings{
-		url:     strings.TrimRight(strings.TrimSpace(c.ManagementURL), "/"),
-		key:     strings.TrimSpace(c.ManagementKey),
-		keyFile: strings.TrimSpace(c.ManagementKeyFile),
-		refresh: defaultRefresh * time.Second,
-		rules:   rules{gate5h: defaultGate5h, gate7d: defaultGate7d, tie: defaultTieHours * time.Hour},
+		url:          strings.TrimRight(strings.TrimSpace(c.ManagementURL), "/"),
+		key:          strings.TrimSpace(c.ManagementKey),
+		keyFile:      strings.TrimSpace(c.ManagementKeyFile),
+		refresh:      defaultRefresh * time.Second,
+		usageRefresh: defaultUsageRefresh * time.Second,
+		rules:        rules{gate5h: defaultGate5h, gate7d: defaultGate7d, tie: defaultTieHours * time.Hour},
 	}
 	if s.url == "" {
 		s.url = defaultURL
@@ -81,6 +85,13 @@ func parseConfig(raw []byte) (settings, error) {
 			return settings{}, fmt.Errorf("resetfirst config: refresh_seconds must be between 5 and 3600")
 		}
 		s.refresh = time.Duration(*c.RefreshSeconds) * time.Second
+	}
+	if c.UsageRefreshSeconds != nil {
+		n := *c.UsageRefreshSeconds
+		if n != 0 && (n < 60 || n > 86400) {
+			return settings{}, fmt.Errorf("resetfirst config: usage_refresh_seconds must be 0 or between 60 and 86400")
+		}
+		s.usageRefresh = time.Duration(n) * time.Second
 	}
 	if c.Gate5h != nil {
 		if *c.Gate5h <= 0 || *c.Gate5h > 100 {

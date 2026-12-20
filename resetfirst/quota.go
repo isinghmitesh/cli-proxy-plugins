@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -12,14 +13,15 @@ import (
 	"time"
 )
 
-// window is one rate-limit window of an account, as the provider last
-// reported it in its response headers.
 type window struct {
-	known   bool
-	used    float64 // percent, 0 to 100
-	resetAt time.Time
-	length  time.Duration // how long the window runs, ending at resetAt
-	blocked bool          // the provider refused requests in this window
+	source     string
+	observedAt time.Time
+	missingUse bool
+	known      bool
+	used       float64 // percent, 0 to 100
+	resetAt    time.Time
+	length     time.Duration // how long the window runs, ending at resetAt
+	blocked    bool          // the provider refused requests in this window
 }
 
 const (
@@ -29,16 +31,19 @@ const (
 
 // account is one credential with the quota the core last observed for it.
 type account struct {
-	id          string
-	provider    string
-	label       string
-	priority    int
-	disabled    bool
-	unavailable bool
-	observedAt  time.Time
-	short       window // the 5-hour window
-	week        window
-	blocked     bool // the provider refused requests, window not named
+	id                   string
+	authIndex, accountID string
+	apiKey               bool
+	usage                usageState
+	provider             string
+	label                string
+	priority             int
+	disabled             bool
+	unavailable          bool
+	observedAt           time.Time
+	short                window // the 5-hour window
+	week                 window
+	blocked              bool // the provider refused requests, window not named
 }
 
 func (a account) hasData() bool { return a.short.known || a.week.known }
@@ -53,15 +58,19 @@ type snapshot struct {
 
 // authFile is the part of a /v0/management/auth-files entry the plugin reads.
 type authFile struct {
-	ID          string `json:"id"`
-	Provider    string `json:"provider"`
-	Type        string `json:"type"`
-	Name        string `json:"name"`
-	Label       string `json:"label"`
-	Email       string `json:"email"`
-	Priority    int    `json:"priority"`
-	Disabled    bool   `json:"disabled"`
-	Unavailable bool   `json:"unavailable"`
+	ID          string          `json:"id"`
+	AuthIndex   string          `json:"auth_index"`
+	AccountType string          `json:"account_type"`
+	AccountID   string          `json:"chatgpt_account_id"`
+	IDToken     json.RawMessage `json:"id_token"`
+	Provider    string          `json:"provider"`
+	Type        string          `json:"type"`
+	Name        string          `json:"name"`
+	Label       string          `json:"label"`
+	Email       string          `json:"email"`
+	Priority    int             `json:"priority"`
+	Disabled    bool            `json:"disabled"`
+	Unavailable bool            `json:"unavailable"`
 	Quota       struct {
 		ObservedAt time.Time         `json:"observed_at"`
 		Signals    map[string]string `json:"signals"`
@@ -99,6 +108,8 @@ func accountFrom(f authFile) account {
 	label := firstNonEmpty(f.Label, f.Email, f.Name, f.ID)
 	a := account{
 		id:          strings.TrimSpace(f.ID),
+		authIndex:   strings.TrimSpace(f.AuthIndex),
+		apiKey:      strings.EqualFold(f.AccountType, "api_key"),
 		provider:    provider,
 		label:       label,
 		priority:    f.Priority,
@@ -115,6 +126,16 @@ func accountFrom(f authFile) account {
 		readClaude(&a, sig)
 	case "codex":
 		readCodex(&a, sig)
+		var claims struct {
+			AccountID string `json:"chatgpt_account_id"`
+		}
+		_ = json.Unmarshal(f.IDToken, &claims)
+		a.accountID = firstNonEmpty(f.AccountID, claims.AccountID)
+	}
+	for _, w := range []*window{&a.short, &a.week} {
+		if w.known {
+			w.observedAt, w.source = a.observedAt, "headers"
+		}
 	}
 	return a
 }
@@ -130,6 +151,7 @@ func readClaude(a *account, sig map[string]string) {
 		if u, ok := number(sig[p+"utilization"]); ok {
 			w.known, w.used = true, u*100
 		}
+		w.missingUse = !w.known
 		if t, ok := unixTime(sig[p+"reset"]); ok {
 			w.known, w.resetAt = true, t
 		}
@@ -155,6 +177,7 @@ func readCodex(a *account, sig map[string]string) {
 		if u, ok := number(sig[p+"used-percent"]); ok {
 			w.known, w.used = true, u
 		}
+		w.missingUse = !w.known
 		if t, ok := unixTime(sig[p+"reset-at"]); ok {
 			w.known, w.resetAt = true, t
 		} else if s, ok := number(sig[p+"reset-after-seconds"]); ok && !a.observedAt.IsZero() {
@@ -164,22 +187,26 @@ func readCodex(a *account, sig map[string]string) {
 			continue
 		}
 		minutes, _ := number(sig[p+"window-minutes"])
-		w.length = time.Duration(minutes * float64(time.Minute))
-		switch {
-		case minutes > 0 && minutes <= 24*60:
-			a.short = w
-		case minutes >= 6*24*60:
-			a.week = w
-		case minutes == 0 && i == 0:
-			w.length = shortLength
-			a.short = w
-		case minutes == 0 && i == 1:
-			w.length = weekLength
-			a.week = w
-		}
+		a.setCodexWindow(w, i, minutes)
 	}
 	if strings.EqualFold(sig["x-codex-limit-reached"], "true") || strings.EqualFold(sig["x-codex-allowed"], "false") {
 		a.blocked = true
+	}
+}
+
+func (a *account) setCodexWindow(w window, i int, minutes float64) {
+	w.length = time.Duration(minutes * float64(time.Minute))
+	switch {
+	case minutes > 0 && minutes <= 24*60:
+		a.short = w
+	case minutes >= 6*24*60 && minutes <= 8*24*60:
+		a.week = w
+	case minutes == 0 && i == 0:
+		w.length = shortLength
+		a.short = w
+	case minutes == 0 && i == 1:
+		w.length = weekLength
+		a.week = w
 	}
 }
 
@@ -188,7 +215,7 @@ func number(s string) (float64, bool) {
 		return 0, false
 	}
 	f, err := strconv.ParseFloat(s, 64)
-	if err != nil || f < 0 {
+	if err != nil || f < 0 || math.IsNaN(f) || math.IsInf(f, 0) {
 		return 0, false
 	}
 	return f, true
@@ -196,7 +223,10 @@ func number(s string) (float64, bool) {
 
 func unixTime(s string) (time.Time, bool) {
 	sec, ok := number(s)
-	if !ok || sec < 1e9 {
+	if sec >= 1e12 {
+		sec /= 1000
+	}
+	if !ok || sec < 1e9 || sec > 253402300799 {
 		return time.Time{}, false
 	}
 	return time.Unix(int64(sec), 0), true
@@ -285,7 +315,7 @@ var poller struct {
 func startPoller(s settings) {
 	poller.Lock()
 	defer poller.Unlock()
-	if poller.stop != nil && poller.cfg.url == s.url && poller.cfg.key == s.key && poller.cfg.keyFile == s.keyFile && poller.cfg.refresh == s.refresh {
+	if poller.stop != nil && poller.cfg.url == s.url && poller.cfg.key == s.key && poller.cfg.keyFile == s.keyFile && poller.cfg.refresh == s.refresh && poller.cfg.usageRefresh == s.usageRefresh {
 		return
 	}
 	stopLocked()
@@ -321,8 +351,17 @@ func pollLoop(s settings, stop <-chan struct{}, done chan<- struct{}) {
 		<-stop
 		cancel()
 	}()
+	var workers sync.WaitGroup
+	defer workers.Wait()
+	first := true
 	for {
-		ok := pollOnce(ctx, s)
+		ok := pollOnce(ctx, s, first)
+		if first && ok {
+			first = false
+			if s.usageRefresh > 0 {
+				workers.Go(func() { pollUsage(ctx, s) })
+			}
+		}
 		wait := s.refresh
 		// The core starts its HTTP server after it registers plugins, so the
 		// first polls retry quickly until one works.
@@ -337,7 +376,7 @@ func pollLoop(s settings, stop <-chan struct{}, done chan<- struct{}) {
 	}
 }
 
-func pollOnce(ctx context.Context, s settings) bool {
+func pollOnce(ctx context.Context, s settings, first bool) bool {
 	snap, err := fetch(ctx, s, time.Now())
 	if ctx.Err() != nil {
 		return false
@@ -348,6 +387,15 @@ func pollOnce(ctx context.Context, s settings) bool {
 		st.lastErr = err.Error()
 		st.lastErrAt = time.Now()
 		return false
+	}
+	if !first && s.usageRefresh > 0 && st.snap != nil {
+		for id, a := range snap.accounts {
+			if prev := st.snap.accounts[id]; a.sameCredential(prev) {
+				a.usage = prev.usage
+				a.merge(prev)
+				snap.accounts[id] = a
+			}
+		}
 	}
 	st.snap = snap
 	st.lastErr = ""

@@ -13,7 +13,7 @@ When a session needs an account, the plugin ranks the accounts the core offers f
 1. Accounts at or over 90% of their 5-hour window, or 98% of their weekly window, are held back. So is an account whose provider refused requests in a window that hasn't reset yet.
 2. The remaining accounts are sorted by weekly reset, soonest first.
 3. Weekly resets within 12 hours of the first account in a group count as a tie. The tie goes to the account whose 5-hour window resets first. An account with no 5-hour window running goes last in its tie group, so a fresh window isn't opened while another account has one running.
-4. Accounts without quota data come next, highest core priority first. These are accounts that haven't served a request yet, and providers that send no quota headers, such as Antigravity, MiniMax and xAI.
+4. Accounts with no reading from either source come next, highest core priority first. Resets Next doesn't read quota for providers such as Antigravity, MiniMax and xAI.
 5. Held-back accounts come last, the one that frees up first at the front.
 
 A window whose reset time has passed counts as empty, with no window running.
@@ -28,7 +28,7 @@ If no offered account has quota data, or the last quota read is too old, the plu
 - `routing.session-affinity: true` in `config.yaml`. Without session affinity the core never asks the plugin.
 - The management key. The core tells the plugin only the account IDs, so the plugin reads each account's quota from the core's `/v0/management/auth-files` route and its routing settings from `/v0/management/config`, about every 30 seconds.
 
-Quota comes from the rate-limit headers on Claude and Codex responses, which the core keeps for each OAuth account: `anthropic-ratelimit-unified-5h-*` and `-7d-*` for Claude, and `x-codex-primary-*` and `x-codex-secondary-*` for Codex. API keys from `config.yaml` aren't listed by that route. They are pay-as-you-go and have no 5-hour or weekly windows anyway.
+The core keeps the rate-limit headers on each OAuth account's last proxied response. Resets Next reads `anthropic-ratelimit-unified-5h-*` and `-7d-*` for Claude and `x-codex-primary-*` and `x-codex-secondary-*` for Codex. If a reading is missing or old, the plugin asks the core to check the provider's usage endpoint. This also covers accounts that haven't served a request since the core started. The plugin skips disabled accounts and API keys for these checks.
 
 The plugin runs on the same platforms as Fair Share: Linux (amd64, arm64), macOS on Apple silicon and Windows (amd64, arm64).
 
@@ -72,7 +72,8 @@ plugins:
 | `management_key_file` | | File holding the management key, readable only by you (mode 600). The plugin rereads it on every poll, so a new key takes effect without a reload. |
 | `management_key` | | The key itself, if you'd rather not use a file. It wins over the file. |
 | `management_url` | `http://127.0.0.1:8317` | The core's own address. Plain `http` is allowed only for this machine, because every poll sends the key. |
-| `refresh_seconds` | 30 | How often the plugin rereads quota, from 5 to 3600. |
+| `refresh_seconds` | 30 | How often the plugin reads the core's account list, headers and routing settings, in seconds. Set 5 to 3600. |
+| `usage_refresh_seconds` | 300 | Check the provider when a window has no reading or its reading reaches this age. Set 60 to 86400 seconds, or 0 to use headers only. |
 | `gate_5h` | 90 | Percent of the 5-hour window at which an account takes no new sessions. |
 | `gate_7d` | 98 | The same for the weekly window. |
 | `tie_hours` | 12 | Weekly resets this close together count as a tie. 0 turns ties off. |
@@ -81,24 +82,26 @@ If the plugin has no key, or the key is refused, it leaves every new session to 
 
 ## Status page
 
-The Management Center lists the plugin as Resets Next. Its page shows:
+Open Resets Next in the Management Center. The page uses the management key you saved with "Remember password" or asks you to sign in. It shows times in your local time zone. Refresh reads the plugin's latest snapshot without making extra provider requests.
 
-- **Routing:** whether `routing.session-affinity` is on (with a warning when it is off, since the core never asks Resets Next then), how many of the last 40 new sessions Resets Next picked versus left to the tiers on `Access & Routing > Routing`, and the fallback routing strategy.
-- **Per-provider chart and order:** for each provider that sends quota headers, a chart of each account's weekly or 5-hour use over the last 24 hours, one line per account. The account taking new sessions is the one whose line climbs. The plugin keeps this history in memory, so it starts over when the core restarts.
-- **Accounts and tiers:** the accounts in the order new sessions get them, with the next one marked, each account's tier from `Access & Routing > Routing`, and an `Ahead of tier N` mark when Resets Next places it before a higher tier. Each account has a bar for its weekly and 5-hour windows, with a tick for how much of the window has passed and a line with the average rate of use and where it leads before the reset.
-- **Held-back and unavailable accounts:** why an account is held back, and which accounts are disabled or cooling down.
+- The top cards name the next account for each provider and explain why. When a reset or a gate would change the choice, the card estimates when and names the next account. This assumes the requested model can use all available accounts.
+- The timeline puts the earliest weekly reset first across providers. A bar shows the time left until that reset. A diamond marks the 5-hour reset. The percentage estimates how much of the week's quota will expire unused at the current pace.
+- Routing shows whether session affinity is on and how often Resets Next picked an account or left the choice to the core. When session affinity is off, the core never asks Resets Next.
+- Account details show the routing order, core tiers and reasons for holding accounts back. Each bar shows how much quota the account has used. The solid tick marks time elapsed and the dashed line marks the gate. Each window names its source and the age of the reading. A failed provider check shows the error and retry time. The list also includes disabled accounts and accounts cooling down.
+- Other providers lists accounts that use the core's tiers. Recent choices shows the last 40 answers to the core and the reason for each one.
 
-Providers that send no quota headers, such as Antigravity, MiniMax and xAI, are listed together, since the core's tiers pick their accounts. The page also lists the plugin's last 40 answers to the core. It signs in with the management key, which it takes from the Management Center when "Remember password" is on.
+The page estimates use at reset from average use since the window began. It needs a reset time and at least an hour of a weekly window or five minutes of a 5-hour window. To predict a switch, the plugin ranks the accounts again at each known reset and estimated gate crossing. It doesn't predict when a new window will start after a reset.
 
-The same data is JSON at `GET /v0/management/resetfirst/ranking`, which needs the management key.
+`GET /v0/management/resetfirst/ranking` requires the management key. Each window can include `source`, `observed_at`, `gate_at` and `projected_unused_percent`. The provider's `projected_switch` gives the time, cause and destination when the plugin can predict a change. A failed check adds `usage_error` and `retry_at` to that account. The JSON still includes up to 24 hours of usage history. A core restart clears that history.
 
 The plugin's ID is still `resetfirst`, from its first name, Reset First. The ID is what `config.yaml`, the routes and the release tags use.
 
 ## Limits
 
-- The quota is what the core saw on that account's last response. Use outside the proxy, such as claude.ai or the Codex app, shows up after the account's next proxied request.
+- Activity outside the proxy, such as use on claude.ai or in the Codex app, can appear on the next provider check or proxied response. Until then the numbers can lag. If provider checks are off or the core lacks `api-call`, new readings come only from proxied responses.
+- Forecasts assume the same pace of use. A burst of requests, a change in available accounts or a model restriction can change the order.
 - New sessions all go to the top account until it crosses a gate. That fills one account before the next, which is the point, but a burst of new sessions lands on one account.
-- If the last good quota read is older than three refresh intervals, and at least 2 minutes old, the plugin leaves new sessions to the core.
+- If the last successful account list read is older than three `refresh_seconds` intervals and at least 2 minutes old, the plugin leaves new sessions to the core. This check applies to the account list, not each window's age.
 - The core asks the plugin only when more than one account could serve the session. Token counting requests don't ask.
 
 ## How it works
@@ -107,7 +110,11 @@ The plugin registers a session binding advisor (plugin schema 14). The core call
 
 A background loop reads `/v0/management/auth-files` and `/v0/management/config` every `refresh_seconds`. Answering the core uses the last read and makes no network call. The loop stops when the core shuts the plugin down.
 
-The plugin uses the Go standard library plus `gopkg.in/yaml.v3`. Its only network connection is the quota read from the address in `management_url`. The status page loads nothing from other sites. The C interface follows CLIProxyAPI's `examples/plugin`, ABI version 1.
+A separate worker asks the core to fetch usage through [the upstream management route](https://github.com/router-for-me/CLIProxyAPI/blob/main/internal/api/server_management.go) `POST /v0/management/api-call`. The worker sends `auth_index` and a `$TOKEN$` placeholder. The core fills in the account's token and calls the Claude or Codex usage endpoint. The worker waits at least two seconds between requests and at least `usage_refresh_seconds` between checks of the same account. It keeps the newer reading for each window, so one account can show two sources.
+
+A failed request, including HTTP 404 or an unreadable response, leaves existing readings intact. The worker doubles that account's retry delay after each failure up to an hour, or the configured interval if longer. Header reads continue while the worker waits.
+
+The plugin uses the Go standard library plus `gopkg.in/yaml.v3`. It connects only to `management_url`. The status page loads nothing from other sites. The C interface follows CLIProxyAPI's `examples/plugin`, ABI version 1.
 
 ## Building and testing
 
@@ -122,7 +129,7 @@ go build -trimpath -buildmode=c-shared -o resetfirst.dylib .   # resetfirst.so o
 bash scripts/smoke.sh /path/to/cli-proxy-api resetfirst.dylib darwin arm64
 ```
 
-The smoke test gives the core three Claude API keys pointed at [scripts/mock](scripts/mock/main.go), which answers with the key that served the request. The mock also plays the management API, so the test sets each account's quota. It checks that new sessions bind to the account the plugin ranks first, that a running session keeps its account after the ranking changes, and that the next new session moves. The mock also serves the repository's `registry.json` to the core's plugin store, which checks it the way a real install would. Nothing leaves the machine.
+The smoke test gives the core three Claude API keys pointed at [scripts/mock](scripts/mock/main.go), which answers with the key that served the request. The mock also plays the management API. It supplies the first winning account's quota only through `api-call`, then sends newer headers that put the account over its gate. It checks that new sessions bind to the account the plugin ranks first, that a running session keeps its account after the ranking changes, and that the next new session moves. The mock also serves the repository's `registry.json` to the core's plugin store, which checks it the way a real install would. Nothing leaves the machine.
 
 [The build workflow](../.github/workflows/resetfirst.yml) runs all of this on every platform. Pushing a tag such as `resetfirst-v1.2.3` publishes a release and adds that version to the repository's `registry.json`.
 

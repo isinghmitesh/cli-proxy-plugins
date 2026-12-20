@@ -19,7 +19,8 @@
 #                Desktop apps get GOOGLE_GEMINI_BASE_URL from
 #                ~/.config/environment.d/fairshare.conf on Linux, or from a launchd agent on a Mac.
 #   T3 Code      ~/.t3/userdata/settings.json, if T3 Code is set up on this computer: its Antigravity
-#                provider signs in with the team key and gets GOOGLE_GEMINI_BASE_URL.
+#                provider signs in with the team key and gets GOOGLE_GEMINI_BASE_URL. Its model picker
+#                hides the Gemini models the proxy's model list doesn't have.
 # agy's default model is FAIRSHARE_AGY_MODEL if the proxy's model list has it, else the
 # first one in AGY_DEFAULTS below that the list has. agy's own default may not be in the pool.
 # The key is saved once in ~/.config/fairshare/key, readable only by you. Each file is copied to
@@ -68,6 +69,11 @@ AGENT_FILE="$HOME/Library/LaunchAgents/$AGENT_LABEL.plist"
 # T3 Code runs agy with its own settings folder, sign-in method and environment.
 T3_FILE="${T3CODE_HOME:-$HOME/.t3}/userdata/settings.json"
 T3_AGY='"providerInstances","antigravity"'
+# T3 Code's list of the Antigravity models agy offers, saved when it last checked them.
+T3_CACHE="${T3CODE_HOME:-$HOME/.t3}/caches/antigravity.json"
+T3_HIDDEN='"providerModelPreferences","antigravity","hiddenModels"'
+T3_HIDE=""
+T3_OLD_HIDE=""
 T3_DONE=0
 # agy model ID and the label agy's settings take for it, best first.
 AGY_DEFAULTS='gemini-4-hydrogen|Gemini 4 Hydrogen (High)
@@ -92,6 +98,7 @@ if [ "$MODE" = undo ]; then
   s=$(state_get base); [ -n "$s" ] && BASE="$s"
   s=$(state_get agy_model); [ -n "$s" ] && AGY_MODEL="$s"
 fi
+T3_OLD_HIDE=$(state_get t3_hidden)
 
 # ---- JSON editing: osascript (macOS), node or python3. Same edit logic in each. ----
 JS_EDIT='function fairshareEdit(text, ops) {
@@ -103,7 +110,7 @@ JS_EDIT='function fairshareEdit(text, ops) {
     for (var j = 0; j < path.length - 1; j++) {
       var nx = cur[path[j]];
       if (nx === null || typeof nx !== "object" || Array.isArray(nx)) {
-        if (op !== "set" && op !== "setentry") return;
+        if (op !== "set" && op !== "setentry" && !(op === "hide" && x[3].length)) return;
         nx = cur[path[j]] = {};
       }
       cur = nx;
@@ -122,6 +129,10 @@ JS_EDIT='function fairshareEdit(text, ops) {
     } else if (op === "delentry" && Array.isArray(cur[k])) {
       cur[k] = cur[k].filter(function (e) { return !(named(e) && e.value === x[3]); });
       if (cur[k].length === 0) delete cur[k];
+    } else if (op === "hide") {
+      var h = (Array.isArray(cur[k]) ? cur[k] : []).filter(function (e) { return x[2].indexOf(e) < 0; });
+      x[3].forEach(function (e) { if (h.indexOf(e) < 0) h.push(e); });
+      if (h.length) cur[k] = h; else delete cur[k];
     }
   });
   return JSON.stringify(o, null, 2) + "\n";
@@ -151,7 +162,7 @@ for x in ops:
     for p in path[:-1]:
         nx = cur.get(p)
         if not isinstance(nx, dict):
-            if op not in ("set", "setentry"): ok = False; break
+            if op not in ("set", "setentry") and not (op == "hide" and x[3]): ok = False; break
             nx = cur[p] = {}
         cur = nx
     if not ok: continue
@@ -172,6 +183,11 @@ for x in ops:
     elif op == "delentry" and isinstance(cur.get(k), list):
         cur[k] = [v for v in cur[k] if not (named(v) and v.get("value") == x[3])]
         if not cur[k]: del cur[k]
+    elif op == "hide":
+        h = [e for e in (cur[k] if isinstance(cur.get(k), list) else []) if e not in x[2]]
+        h += [e for e in dict.fromkeys(x[3]) if e not in h]
+        if h: cur[k] = h
+        else: cur.pop(k, None)
 open(f, "w", encoding="utf-8").write(json.dumps(o, indent=2, ensure_ascii=False) + "\n")'
 
 JSON_TOOL="${FAIRSHARE_JSON_TOOL:-}"
@@ -424,11 +440,13 @@ agy_model_id() {
 # Checks AGY_MODEL against the proxy's model list in $MODELS. When it's empty, or the
 # proxy doesn't serve it, sets it to the first of AGY_DEFAULTS that the proxy serves.
 # A list with no models, as from a proxy with no accounts yet, leaves AGY_MODEL alone.
-choose_agy_model() {
-  ids=""
+model_ids() {
   if [ -s "$MODELS" ]; then
-    ids=$(grep -o '"id"[[:space:]]*:[[:space:]]*"[^"]*"' "$MODELS" | sed 's/.*"\([^"]*\)"$/\1/' || true)
+    grep -o '"id"[[:space:]]*:[[:space:]]*"[^"]*"' "$MODELS" | sed 's/.*"\([^"]*\)"$/\1/' || true
   fi
+}
+choose_agy_model() {
+  ids=$(model_ids)
   [ -n "$ids" ] || return 0
   if [ -n "$AGY_MODEL" ]; then
     id=$(agy_model_id "$AGY_MODEL")
@@ -466,6 +484,32 @@ agy_undo() {
 }
 
 # ---- T3 Code ----
+# T3 Code's Antigravity picker lists every Gemini model agy offers, and a model the
+# proxy doesn't serve fails every request. Sets T3_HIDE to the models from T3 Code's
+# saved list and AGY_DEFAULTS that the proxy's model list doesn't have. A list with
+# no models hides none.
+t3_unserved() {
+  ids=$(model_ids)
+  [ -n "$ids" ] || return 0
+  all=$( { [ -f "$T3_CACHE" ] && grep -o '"slug"[[:space:]]*:[[:space:]]*"gemini-[A-Za-z0-9._-]*"' "$T3_CACHE" | sed 's/.*"\([^"]*\)"$/\1/'
+    printf '%s\n' "$AGY_DEFAULTS" | cut -d'|' -f1; } | sort -u)
+  for m in $all; do
+    printf '%s\n' "$ids" | grep -qxF "$m" || T3_HIDE="${T3_HIDE:+$T3_HIDE }$m"
+  done
+}
+# Prints a space-separated list as a JSON array.
+json_list() {
+  printf '['; sep=""
+  for m in $1; do printf '%s"%s"' "$sep" "$m"; sep=","; done
+  printf ']'
+}
+# Hides T3_HIDE in the picker, and shows again the models the last run hid that the
+# proxy serves now. Models hidden in T3 Code's settings stay hidden, unless this
+# script hid them too.
+t3_hide_ops() {
+  printf ',["hide",[%s],%s,%s],["prune",["providerModelPreferences","antigravity"]],["prune",["providerModelPreferences"]]' \
+    "$T3_HIDDEN" "$(json_list "$T3_OLD_HIDE")" "$(json_list "$1")"
+}
 # T3 Code ignores agy's settings and the shell profile. Its Antigravity provider signs in
 # with its own method and key, and adds its own environment variables to agy's. T3 Code
 # reloads this file while it runs, and moves the key into its secret store.
@@ -473,17 +517,18 @@ agy_undo() {
 t3_install() {
   f="$T3_FILE"
   backup "$f"
-  json_edit "$f" "[[\"set\",[$T3_AGY,\"driver\"],\"antigravity\"],[\"set\",[$T3_AGY,\"config\",\"authMethod\"],\"gemini-api-key\"],[\"set\",[$T3_AGY,\"config\",\"apiKey\"],\"$KEY\"],[\"setentry\",[$T3_AGY,\"environment\"],\"GOOGLE_GEMINI_BASE_URL\",\"$BASE\"]]" || return 1
+  json_edit "$f" "[[\"set\",[$T3_AGY,\"driver\"],\"antigravity\"],[\"set\",[$T3_AGY,\"config\",\"authMethod\"],\"gemini-api-key\"],[\"set\",[$T3_AGY,\"config\",\"apiKey\"],\"$KEY\"],[\"setentry\",[$T3_AGY,\"environment\"],\"GOOGLE_GEMINI_BASE_URL\",\"$BASE\"]$(t3_hide_ops "$T3_HIDE")]" || return 1
   chmod 600 "$f"
   T3_DONE=1
   say "  T3 Code: $f (Antigravity signs in with the team key)"
+  [ -z "$T3_HIDE" ] || say "  T3 Code: hid the Antigravity models the team proxy doesn't serve: $T3_HIDE"
 }
 t3_undo() {
   f="$T3_FILE"
   [ -n "$BASE" ] && [ -f "$f" ] || return 0
   grep -q '"gemini-api-key"' "$f" && grep -qF "\"$BASE\"" "$f" || return 0
   backup "$f"
-  json_edit "$f" "[[\"del\",[$T3_AGY,\"config\",\"authMethod\"],\"gemini-api-key\"],[\"del\",[$T3_AGY,\"config\",\"apiKey\"]],[\"delentry\",[$T3_AGY,\"environment\"],\"GOOGLE_GEMINI_BASE_URL\",\"$BASE\"],[\"prune\",[$T3_AGY,\"config\"]]]" || return 1
+  json_edit "$f" "[[\"del\",[$T3_AGY,\"config\",\"authMethod\"],\"gemini-api-key\"],[\"del\",[$T3_AGY,\"config\",\"apiKey\"]],[\"delentry\",[$T3_AGY,\"environment\"],\"GOOGLE_GEMINI_BASE_URL\",\"$BASE\"],[\"prune\",[$T3_AGY,\"config\"]]$(t3_hide_ops "")]" || return 1
   say "  T3 Code: removed from $f"
 }
 
@@ -546,11 +591,12 @@ case "$code" in
   *) die "could not reach $BASE (HTTP $code). Check the address, and that this computer can reach the proxy (VPN or tailnet)." ;;
 esac
 choose_agy_model
+if [ -d "$(dirname "$T3_FILE")" ]; then t3_unserved; fi
 
 mkdir -p "$DIR"
 chmod 700 "$DIR"
 ( umask 077; printf '%s' "$KEY" > "$KEYFILE" )
-( umask 077; printf 'base=%s\nagy_model=%s\n' "$BASE" "$AGY_MODEL" > "$STATE" )
+( umask 077; printf 'base=%s\nagy_model=%s\nt3_hidden=%s\n' "$BASE" "$AGY_MODEL" "$T3_HIDE" > "$STATE" )
 
 say "Setting up the team proxy at $BASE:"
 found=0

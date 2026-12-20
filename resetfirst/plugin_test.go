@@ -62,7 +62,7 @@ func TestRegistration(t *testing.T) {
 	if reg.SchemaVersion != 14 || !reg.Capabilities["session_binding_advisor"] || !reg.Capabilities["management_api"] || reg.Capabilities["scheduler"] {
 		t.Errorf("registration: %+v", reg)
 	}
-	if reg.Metadata.Name != "Reset First" || reg.Metadata.Logo != logoURL {
+	if reg.Metadata.Name != "Resets Next" || reg.Metadata.Logo != logoURL {
 		t.Errorf("metadata: %+v", reg.Metadata)
 	}
 	if _, err := safeHandle("plugin.reconfigure", []byte(`{"schema_version": 16, "config_yaml": "Z2F0ZV81aDogMjAw"}`)); err == nil {
@@ -110,7 +110,7 @@ func pick(t *testing.T, ids ...string) (authID string, handled bool) {
 	for _, id := range ids {
 		cs = append(cs, map[string]any{"ID": id, "Provider": "claude", "Priority": 0})
 	}
-	e := call(t, "scheduler.pick", map[string]any{"Plugin": map[string]any{"Name": "Reset First"}, "Candidates": cs, "host_callback_id": "cb-1"})
+	e := call(t, "scheduler.pick", map[string]any{"Plugin": map[string]any{"Name": "Resets Next"}, "Candidates": cs, "host_callback_id": "cb-1"})
 	if !e.OK {
 		t.Fatalf("pick failed: %+v", e.Error)
 	}
@@ -169,7 +169,7 @@ func TestAdvise(t *testing.T) {
 	st.Lock()
 	d := append([]decision{}, st.decisions...)
 	st.Unlock()
-	if len(d) != 5 || !strings.Contains(d[0].Reason, "old") || d[2].Label != "a@example.com" || d[3].Chosen != "b" || !strings.HasPrefix(d[3].Reason, "ready: ") || d[4].Chosen != "" || strings.Join(d[3].Candidates, " ") != "a b c" {
+	if len(d) != 5 || !strings.Contains(d[0].Reason, "old") || d[2].Label != "a@example.com" || d[3].Chosen != "b" || d[3].Group != groupReady || d[4].Chosen != "" || strings.Join(d[3].Candidates, " ") != "a b c" {
 		t.Errorf("decisions, newest first: %+v", d)
 	}
 }
@@ -177,7 +177,7 @@ func TestAdvise(t *testing.T) {
 func TestManagement(t *testing.T) {
 	register(t, testConfig)
 	e := call(t, "management.register", struct{}{})
-	if !strings.Contains(string(e.Result), `"resetfirst/ranking"`) || !strings.Contains(string(e.Result), `"Menu":"Reset First"`) {
+	if !strings.Contains(string(e.Result), `"resetfirst/ranking"`) || !strings.Contains(string(e.Result), `"Menu":"Resets Next"`) {
 		t.Errorf("management.register: %s", e.Result)
 	}
 
@@ -213,7 +213,7 @@ func TestManagement(t *testing.T) {
 	if strings.Join(names, " ") != "claude codex antigravity" {
 		t.Errorf("providers: %v", names)
 	}
-	if c := s.Providers[0]; len(c.Places) != 1 || c.Places[0].ID != "a" || len(c.NotOffered) != 1 || c.NotOffered[0].Why != "Cooling down in the core" {
+	if c := s.Providers[0]; len(c.Places) != 1 || c.Places[0].ID != "a" || len(c.NotOffered) != 1 || c.NotOffered[0].Why != "Cooling down" {
 		t.Errorf("claude: %+v", c)
 	}
 	if x := s.Providers[1]; len(x.Places) != 0 || x.NotOffered[0].Why != "Disabled" {
@@ -222,9 +222,12 @@ func TestManagement(t *testing.T) {
 	if s.KeySource != "management_key" || s.Rules["gate_5h"] != 90.0 || s.Stale {
 		t.Errorf("status: %+v", s)
 	}
+	if c, g := s.Providers[0], s.Providers[2]; !c.QuotaSupported || c.Next != "a" || g.QuotaSupported || g.Next != "" {
+		t.Errorf("quota support and next account: claude %+v, antigravity %+v", c, g)
+	}
 
 	code, h, body := resp("/v0/resource/plugins/resetfirst/status")
-	if code != 200 || !strings.Contains(string(body), "<title>Reset First</title>") || !strings.Contains(h.Get("Content-Security-Policy"), "default-src 'none'") {
+	if code != 200 || !strings.Contains(string(body), "<title>Resets Next</title>") || !strings.Contains(h.Get("Content-Security-Policy"), "default-src 'none'") {
 		t.Errorf("status page: %d %v", code, h)
 	}
 	if code, _, _ := resp("/v0/resource/plugins/resetfirst/nope"); code != 404 {

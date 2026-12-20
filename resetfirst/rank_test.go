@@ -74,7 +74,7 @@ func TestRankYourClaudeAccounts(t *testing.T) {
 	if got := order(ps); got != "claude-1 claude-2" {
 		t.Fatalf("order = %s", got)
 	}
-	if p := find(ps, "claude-2"); p.Group != groupHeldBack || !strings.Contains(p.Reason, "5-hour window 99% used, gate 90%") {
+	if p := find(ps, "claude-2"); p.Group != groupHeldBack || !strings.Contains(p.Reason, "5-hour window 99% used, limit 90%") {
 		t.Errorf("claude-2 should be held back by its 5-hour window: %+v", p)
 	}
 	if p, ok := choose(ps); !ok || p.ID != "claude-1" {
@@ -189,9 +189,9 @@ func TestGates(t *testing.T) {
 		a    account
 		held string
 	}{
-		"5-hour at the gate":     {acct("x", 10, "Dec 22 10:00", 90, "Dec 19 22:00"), "5-hour window 90% used, gate 90%"},
+		"5-hour at the gate":     {acct("x", 10, "Dec 22 10:00", 90, "Dec 19 22:00"), "5-hour window 90% used, limit 90%"},
 		"5-hour under the gate":  {acct("x", 10, "Dec 22 10:00", 89.9, "Dec 19 22:00"), ""},
-		"weekly over the gate":   {acct("x", 98.5, "Dec 22 10:00", 10, "Dec 19 22:00"), "weekly window 98.5% used, gate 98%"},
+		"weekly over the gate":   {acct("x", 98.5, "Dec 22 10:00", 10, "Dec 19 22:00"), "Weekly window 98.5% used, limit 98%"},
 		"5-hour over but ended":  {acct("x", 10, "Dec 22 10:00", 100, "Dec 19 19:00"), ""},
 		"weekly over but ended":  {acct("x", 100, "Dec 19 10:00", 10, "Dec 19 22:00"), ""},
 		"5-hour without a reset": {account{id: "x", short: window{known: true, used: 95}}, "5-hour window 95% used"},
@@ -213,7 +213,7 @@ func TestRefusedAccounts(t *testing.T) {
 	now := at("Dec 19 20:00")
 	rejected := acct("x", 10, "Dec 22 10:00", 30, "Dec 19 22:00")
 	rejected.short.blocked = true
-	if p := rank(cands("x"), accounts(rejected), now, defaults)[0]; p.Group != groupHeldBack || !strings.Contains(p.Reason, "5-hour window refused requests") {
+	if p := rank(cands("x"), accounts(rejected), now, defaults)[0]; p.Group != groupHeldBack || !strings.Contains(p.Reason, "5-hour window refused requests") || p.FiveHour == nil || !p.FiveHour.Blocked {
 		t.Errorf("a refused 5-hour window holds the account back: %+v", p)
 	}
 	ended := acct("x", 10, "Dec 22 10:00", 30, "Dec 19 19:00")
@@ -223,7 +223,7 @@ func TestRefusedAccounts(t *testing.T) {
 	}
 	limit := acct("x", 10, "Dec 22 10:00", 30, "Dec 19 22:00")
 	limit.blocked = true
-	if p := rank(cands("x"), accounts(limit), now, defaults)[0]; p.Group != groupHeldBack || !strings.Contains(p.Reason, "the provider refused requests") {
+	if p := rank(cands("x"), accounts(limit), now, defaults)[0]; p.Group != groupHeldBack || !strings.Contains(p.Reason, "The provider refused requests") {
 		t.Errorf("an account-wide refusal holds the account back: %+v", p)
 	}
 	// The 5-hour window reset since the refusal was seen, so it no longer

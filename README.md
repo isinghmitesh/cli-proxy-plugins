@@ -5,7 +5,7 @@ Plugins for [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) and Easy
 | Plugin | What it does |
 | --- | --- |
 | [Fair Share](fairshare) | Gives each teammate their own API key, with dollar, running-request, per-minute and model limits on top of the pooled accounts. Includes a usage page and one-command agent setup. |
-| [Reset First](resetfirst) | Binds each new session to the Claude or Codex account whose weekly quota resets soonest. The 5-hour window breaks ties and holds back accounts near their limit. Running sessions keep their account. |
+| [Resets Next](resetfirst) | Binds each new session to the Claude or Codex account whose weekly quota resets soonest. The 5-hour window breaks ties and holds back accounts near their limit. Running sessions keep their account. |
 
 ## Install from the plugin store
 

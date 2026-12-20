@@ -1266,6 +1266,9 @@ function setupBlock(base, k, agyModel, agyModels) {
     "Antigravity CLI (agy):", "  export GOOGLE_GEMINI_BASE_URL=" + base, "  export GEMINI_API_KEY=" + k,
     "  in ~/.gemini/antigravity-cli/settings.json set \"modelProvider\": \"gemini\"" +
       (label ? " and \"model\": \"" + label + "\"" : ", then pick a model with /model"), "",
+    "agy in T3 Code:", "  set the Antigravity provider's sign-in method to \"Gemini API key\" and its API key to " + k,
+    "  T3 Code also needs GOOGLE_GEMINI_BASE_URL=" + base + " in its own environment. The one-step setup adds it.",
+    "  Restart T3 Code afterwards. On Linux, log out and back in first.", "",
     "Usage page: " + base + "/v0/resource/plugins/fairshare/usage",
   ].join("\n");
   return el("div", { className: "setup" },

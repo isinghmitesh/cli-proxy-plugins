@@ -16,6 +16,8 @@
 #                Codex reads the key from the FAIRSHARE_KEY environment variable.
 #   agy          %USERPROFILE%\.gemini\antigravity-cli\settings.json: modelProvider "gemini", a default
 #                model and team models, plus the GOOGLE_GEMINI_BASE_URL and GEMINI_API_KEY variables.
+# Without -AgyModel, agy's default model is the first one in $AgyDefaults below that the
+# proxy's model list has. agy's own default may not be in the pool.
 # Environment variables are set for your Windows user, so new terminals get them. -Undo puts back
 # any value they replaced. Each file is copied to <file>.fairshare-<time> before it changes.
 # Run it again to change the key. With -NoInstall, the only network request is the key check against the team proxy.
@@ -50,6 +52,13 @@ $CodexDir = [IO.Path]::Combine($H, ".codex")
 if ($env:CODEX_HOME) { $CodexDir = $env:CODEX_HOME }
 $AgyDir = [IO.Path]::Combine($H, ".gemini", "antigravity-cli")
 $EnvNames = @("FAIRSHARE_KEY", "GOOGLE_GEMINI_BASE_URL", "GEMINI_API_KEY")
+# agy model ID and the label agy's settings take for it, best first. Same list as setup.sh.
+$AgyDefaults = @(
+  @("gemini-4-hydrogen", "Gemini 4 Hydrogen (High)"),
+  @("gemini-4-neon", "Gemini 4 Neon (High)"),
+  @("gemini-4-carbon", "Gemini 4 Carbon (High)"),
+  @("gemini-3.8-flash", "Gemini 3.8 Flash (High)")
+)
 # Tests point this at a file instead of the Windows user environment.
 $EnvFile = $env:FAIRSHARE_USER_ENV_FILE
 $Utf8 = New-Object System.Text.UTF8Encoding $false
@@ -468,6 +477,13 @@ function Test-AgyInstalled {
     [IO.File]::Exists([IO.Path]::Combine($H, ".local", "bin", "agy.exe"))
 }
 function Install-AgyCli { return Invoke-RemoteInstaller $AgyInstallUrl }
+# The first of $AgyDefaults whose model ID is in the proxy's model list, or "".
+function Select-AgyModel([string]$json) {
+  $ids = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
+  foreach ($m in [regex]::Matches($json, '"id"\s*:\s*"([^"]*)"')) { [void]$ids.Add($m.Groups[1].Value) }
+  foreach ($p in $AgyDefaults) { if ($ids.Contains($p[0])) { return $p[1] } }
+  return ""
+}
 function Install-Agy {
   $f = [IO.Path]::Combine($AgyDir, "settings.json")
   [void][IO.Directory]::CreateDirectory($AgyDir)
@@ -486,7 +502,13 @@ function Install-Agy {
   [void]$ops.Add(@("prune", @("customModelsConfig")))
   Backup $f
   Edit-JsonFile $f $ops
-  Say ("  agy: " + $f)
+  if ($AgyModel) {
+    Say ("  agy: " + $f + " (model: " + $AgyModel + ")")
+  } else {
+    Say ("  agy: " + $f)
+    Say "  agy: the team proxy has none of the Gemini models agy knows, so pick one with /model"
+  }
+  $script:agyDone = $true
   Set-TeamEnv "GOOGLE_GEMINI_BASE_URL" $Base
   Set-TeamEnv "GEMINI_API_KEY" $Key
   Say "  agy: GOOGLE_GEMINI_BASE_URL and GEMINI_API_KEY set for your Windows user"
@@ -592,17 +614,22 @@ function Invoke-Setup {
   if ($Key -notmatch '^[A-Za-z0-9._-]+$') { throw "that does not look like a team key" }
 
   $code = 0
+  $modelList = ""
   # Windows PowerShell 5.1 may not offer TLS 1.2 by default. PowerShell 7 ignores this.
   try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch { }
+  # Any API request checks the key. The model list is the cheapest one, and it
+  # tells which of agy's Gemini models the proxy has.
   try {
     $r = Invoke-WebRequest -UseBasicParsing -TimeoutSec 20 -Uri ($Base + "/v1/models") -Headers @{ Authorization = ("Bearer " + $Key) }
     $code = [int]$r.StatusCode
+    $modelList = [string]$r.Content
   } catch {
     $resp = $_.Exception.Response
     if ($null -ne $resp) { $code = [int]$resp.StatusCode }
   }
   if ($code -eq 401) { throw "the team proxy did not accept that key" }
   if ($code -ne 200) { throw ("could not reach " + $Base + " (HTTP " + $code + "). Check the address, and that this computer can reach the proxy (VPN or tailnet).") }
+  if (-not $AgyModel) { $AgyModel = Select-AgyModel $modelList }
 
   $State = [ordered]@{ base = $Base; agy_model = $AgyModel }
   foreach ($n in $EnvNames) {
@@ -613,6 +640,7 @@ function Invoke-Setup {
   Say ("Setting up the team proxy at " + $Base + ":")
   $script:found = $false
   $script:installedAny = $false
+  $script:agyDone = $false
   Setup-Agent "Claude Code" { Test-ClaudeInstalled } $ClaudeDir { Install-ClaudeCli } { Install-Claude } "settings" "they"
   Setup-Agent "Codex" { Test-CodexInstalled } $CodexDir { Install-CodexCli } { Install-Codex } "config" "it"
   Setup-Agent "agy" { Test-AgyInstalled } $AgyDir { Install-AgyCli } { Install-Agy } "settings" "they"
@@ -623,6 +651,9 @@ function Invoke-Setup {
     Say "Done. Close and reopen your terminal app, and restart editors such as VS Code, so they get the new tools and variables."
   } else {
     Say "Done. This window is ready. Close and reopen your terminal app, and restart editors such as VS Code, so they get the new variables."
+  }
+  if ($script:agyDone) {
+    Say "For agy in T3 Code, set the Antigravity provider's sign-in method to `"Gemini API key`" and paste your team key. Then restart T3 Code."
   }
   Say ("Backups end in .fairshare-" + $Stamp + ". To undo:")
   Say "  & ([scriptblock]::Create((irm https://raw.githubusercontent.com/isinghmitesh/cli-proxy-plugins/main/fairshare/setup.ps1))) -Undo"

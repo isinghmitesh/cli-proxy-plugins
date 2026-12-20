@@ -94,7 +94,7 @@ By default, both [setup.sh](setup.sh) and [setup.ps1](setup.ps1) check whether C
 | --- | --- |
 | Claude Code | `~/.claude/settings.json`: `env.ANTHROPIC_BASE_URL` and `env.ANTHROPIC_AUTH_TOKEN`. The file is set to mode 600. |
 | Codex | `~/.codex/config.toml`: a `fairshare` model provider that reads the key file, made the default. A previous `model_provider` line is kept as a comment and restored on undo. |
-| Antigravity CLI (`agy`) | `~/.gemini/antigravity-cli/settings.json`: `modelProvider: "gemini"`, `model` from `agy_model`, and one custom model per `agy_models` entry. `~/.zshrc` or `~/.bashrc` gets `GOOGLE_GEMINI_BASE_URL` and a `GEMINI_API_KEY` read from the key file. |
+| Antigravity CLI (`agy`) | `~/.gemini/antigravity-cli/settings.json`: `modelProvider: "gemini"`, a default `model`, and one custom model per `agy_models` entry. `~/.zshrc` or `~/.bashrc` gets `GOOGLE_GEMINI_BASE_URL` and a `GEMINI_API_KEY` read from the key file. Desktop apps don't read those files, so they get `GOOGLE_GEMINI_BASE_URL` (not the key) from `~/.config/environment.d/fairshare.conf` on Linux, after the next login, or from the launchd agent `~/Library/LaunchAgents/fairshare.env.plist` on a Mac, which runs `launchctl setenv` at each login and once during setup. |
 
 It copies each file to `<file>.fairshare-<time>` before changing it and leaves everything else in the file alone. Running it again gives the same result. Undo removes only what it added. Installing missing Claude or `agy` CLIs needs `bash` (and Codex's standalone installer needs `tar`); with `--no-install`, the only network request is the key check. It edits JSON with `osascript` on macOS, or with `node` or `python3`. Every Mac has `osascript`. A Linux machine with neither `node` nor `python3` gets an error that asks for `python3`, and nothing changes.
 
@@ -117,7 +117,9 @@ It has its own small JSON reader and writer, so it needs nothing installed. For 
 
 Neither script restores a JSON value it replaced. Undo removes `model` in `agy`'s settings and `ANTHROPIC_BASE_URL` in Claude's, even if they held something before.
 
-`agy` needs a default model that the pool has. Its own default may not be in the pool. Set `agy_model` to a label from `agy`'s `/model` list, such as `Gemini 4 Hydrogen (High)`. `agy_models` adds pool models such as `claude-opus-5-5` to `agy`, labelled "claude-opus-5-5 (team)". The proxy translates the requests.
+`agy` needs a default model that the pool has. Its own default, `gemini-3.1-pro-preview`, may not be in the pool, and the proxy then answers every request with "unknown provider for model". `agy_model` sets the default to a label from `agy`'s `/model` list, such as `Gemini 4 Hydrogen (High)`. Without it, the scripts read the proxy's model list during the key check and use the first of `Gemini 4 Hydrogen (High)`, `Gemini 4 Neon (High)`, `Gemini 4 Carbon (High)` and `Gemini 3.8 Flash (High)` whose model (`gemini-4-hydrogen` and so on) the list has. If none is there, `agy` keeps its own default and the script says to pick one with `/model`. `agy` only takes labels in `model`, not model IDs or `gemini-api://` addresses. `agy_models` adds pool models such as `claude-opus-5-5` to `agy`, labelled "claude-opus-5-5 (team)". The proxy translates the requests.
+
+T3 Code runs `agy` with its own settings folder, so it ignores `~/.gemini/antigravity-cli/settings.json` and `GEMINI_API_KEY` from the environment. To send its `agy` requests through the proxy, set its Antigravity provider's sign-in method to "Gemini API key", paste the team key, and pick a model the pool has. It still reads `GOOGLE_GEMINI_BASE_URL` from its own environment, which the desktop-app step above (or the Windows user variable) provides. The scripts print this at the end.
 
 ## Configuration
 

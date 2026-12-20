@@ -176,7 +176,7 @@ func registration(schema uint32) map[string]any {
 				field("app_prices_db", "string", "", "EasyCLIProxyAPI's usage.db, read (never written) for prices set or synced in the app. Empty means the app's usual folder. off skips it."),
 				field("data_file", "string", "~/.config/fairshare/usage.jsonl", "Where the last 7 days of team usage are kept."),
 				field("public_url", "string", "", "Address teammates use to reach the proxy, for example https://proxy.example.com. Used in the setup lines for a new person."),
-				field("agy_model", "string", "", "Default model label setup.sh gives the Antigravity CLI (agy), for example \"Gemini 4 Hydrogen (High)\". Empty keeps agy's own default."),
+				field("agy_model", "string", "", "Default model label setup.sh gives the Antigravity CLI (agy), for example \"Gemini 4 Hydrogen (High)\". Empty picks the first of Gemini 4 Hydrogen, Neon, Carbon or 3.8 Flash (High) that the proxy lists."),
 				field("agy_models", "array", []any{}, "Pool model IDs setup.sh adds to agy as extra models, for example claude-opus-5-5 or gpt-6.1-sol."),
 			},
 		},

@@ -243,12 +243,13 @@ env -i PATH="$CLEANPATH" HOME="$I6" USERPROFILE="$I6" LOCALAPPDATA="$I6/AppData/
 
 echo "== agy default model from the proxy's model list"
 AGYF=.gemini/antigravity-cli/settings.json
-defsh() { # home list
+defsh() { # home list [configured agy model]
   env -i PATH="$T/bin:$PATH" HOME="$1" SHELL=/bin/zsh FAIRSHARE_OS=Linux FAIRSHARE_URL="$MURL/$2" FAIRSHARE_KEY="$KEY" \
-    FAIRSHARE_JSON_TOOL=node sh "$P/setup.sh" 2>&1
+    FAIRSHARE_AGY_MODEL="${3:-}" FAIRSHARE_JSON_TOOL=node sh "$P/setup.sh" 2>&1
 }
-defps() { # home list
+defps() { # home list [configured agy model]
   env -i PATH="$T/bin:$PATH" HOME="$1" USERPROFILE="$1" TERM=dumb FAIRSHARE_USER_ENV_FILE="$1.userenv" FAIRSHARE_URL="$MURL/$2" \
+    FAIRSHARE_AGY_MODEL="${3:-}" \
     "$PW" -NoProfile -NonInteractive -Command "& ([scriptblock]::Create([IO.File]::ReadAllText('$P/setup.ps1'))) -Key '$KEY'" 2>&1
 }
 for d in d1 d2 d3 d4; do sh "$P/setuptest/fixture.sh" "$T/$d"; done
@@ -263,6 +264,24 @@ grep -q '"model": "Gemini 3 Pro"' "$T/d3/$AGYF" && grep -q 'none of the Gemini m
 same "$T/d3/$AGYF" "$T/d4/$AGYF" "both scripts agree when no model matches"
 env -i PATH="$T/bin:$PATH" HOME="$T/d1" SHELL=/bin/zsh FAIRSHARE_OS=Linux FAIRSHARE_JSON_TOOL=node sh "$P/setup.sh" --undo >/dev/null 2>&1
 ! grep -q '"model"' "$T/d1/$AGYF" && ok "undo removes the picked model" || { bad "picked model left after undo"; cat "$T/d1/$AGYF"; }
+
+echo "== a configured agy model is checked against the proxy's model list"
+for d in d5 d6 d7 d8 d9 d10; do sh "$P/setuptest/fixture.sh" "$T/$d"; done
+defsh "$T/d5" models-a "Gemini 4 Hydrogen (High)" > "$T/d5.txt"
+defps "$T/d6" models-a "Gemini 4 Hydrogen (High)" > "$T/d6.txt"
+grep -q '"model": "Gemini 4 Carbon (High)"' "$T/d5/$AGYF" && ok "a configured model the proxy doesn't serve falls back to one it does" || { bad "unserved fallback"; cat "$T/d5.txt" "$T/d5/$AGYF"; }
+same "$T/d5/$AGYF" "$T/d6/$AGYF" "setup.ps1 falls back to the same model"
+msg="agy: the team proxy doesn't serve the configured model Gemini 4 Hydrogen (High) (gemini-4-hydrogen)"
+grep -qF "$msg" "$T/d5.txt" && grep -qF "$msg" "$T/d6.txt" && ok "both scripts say the configured model isn't served" || { bad "unserved message"; cat "$T/d5.txt" "$T/d6.txt"; }
+grep -qx 'agy_model=Gemini 4 Carbon (High)' "$T/d5/.config/fairshare/setup-state" && ok "the fallback model is saved for undo" || bad "fallback not in state"
+defsh "$T/d7" models-a "Gemini 3.8 Flash (Low)" > "$T/d7.txt"
+defps "$T/d8" models-a "Gemini 3.8 Flash (Low)" > "$T/d8.txt"
+grep -q '"model": "Gemini 3.8 Flash (Low)"' "$T/d7/$AGYF" && ! grep -q "doesn't serve" "$T/d7.txt" && ok "a configured model the proxy serves is kept" || { bad "served model replaced"; cat "$T/d7.txt" "$T/d7/$AGYF"; }
+same "$T/d7/$AGYF" "$T/d8/$AGYF" "setup.ps1 keeps the same served model"
+defsh "$T/d9" models-a "Orchestrator" > "$T/d9.txt"
+defps "$T/d10" models-a "Orchestrator" > "$T/d10.txt"
+grep -q '"model": "Orchestrator"' "$T/d9/$AGYF" && ! grep -q "doesn't serve" "$T/d9.txt" && ok "a label with no model ID is kept as configured" || { bad "unmapped label"; cat "$T/d9.txt" "$T/d9/$AGYF"; }
+same "$T/d9/$AGYF" "$T/d10/$AGYF" "setup.ps1 keeps the same unmapped label"
 
 echo "== Mac: a launchd agent gives desktop apps the base URL"
 M="$T/mac"; sh "$P/setuptest/fixture.sh" "$M"

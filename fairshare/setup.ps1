@@ -16,8 +16,8 @@
 #                Codex reads the key from the FAIRSHARE_KEY environment variable.
 #   agy          %USERPROFILE%\.gemini\antigravity-cli\settings.json: modelProvider "gemini", a default
 #                model and team models, plus the GOOGLE_GEMINI_BASE_URL and GEMINI_API_KEY variables.
-# Without -AgyModel, agy's default model is the first one in $AgyDefaults below that the
-# proxy's model list has. agy's own default may not be in the pool.
+# agy's default model is -AgyModel if the proxy's model list has it, else the first one in
+# $AgyDefaults below that the list has. agy's own default may not be in the pool.
 # Environment variables are set for your Windows user, so new terminals get them. -Undo puts back
 # any value they replaced. Each file is copied to <file>.fairshare-<time> before it changes.
 # Run it again to change the key. With -NoInstall, the only network request is the key check against the team proxy.
@@ -477,10 +477,25 @@ function Test-AgyInstalled {
     [IO.File]::Exists([IO.Path]::Combine($H, ".local", "bin", "agy.exe"))
 }
 function Install-AgyCli { return Invoke-RemoteInstaller $AgyInstallUrl }
-# The first of $AgyDefaults whose model ID is in the proxy's model list, or "".
-function Select-AgyModel([string]$json) {
+# agy sends a label such as "Gemini 4 Hydrogen (High)" as its base model ID,
+# gemini-4-hydrogen. Returns "" for a label it can't map.
+function Get-AgyModelId([string]$label) {
+  $m = [regex]::Match($label, '^(Gemini .*) \(.*\)$')
+  if (-not $m.Success) { return "" }
+  return $m.Groups[1].Value.ToLowerInvariant().Replace(" ", "-")
+}
+# Returns $current if the proxy's model list has it. When $current is empty, or the
+# proxy doesn't serve it, returns the first of $AgyDefaults that the proxy serves, or "".
+# A list with no models, as from a proxy with no accounts yet, returns $current.
+function Select-AgyModel([string]$json, [string]$current) {
   $ids = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
   foreach ($m in [regex]::Matches($json, '"id"\s*:\s*"([^"]*)"')) { [void]$ids.Add($m.Groups[1].Value) }
+  if ($ids.Count -eq 0) { return $current }
+  if ($current) {
+    $id = Get-AgyModelId $current
+    if (-not $id -or $ids.Contains($id)) { return $current }
+    $script:agyUnserved = $current + " (" + $id + ")"
+  }
   foreach ($p in $AgyDefaults) { if ($ids.Contains($p[0])) { return $p[1] } }
   return ""
 }
@@ -502,6 +517,7 @@ function Install-Agy {
   [void]$ops.Add(@("prune", @("customModelsConfig")))
   Backup $f
   Edit-JsonFile $f $ops
+  if ($script:agyUnserved) { Say ("  agy: the team proxy doesn't serve the configured model " + $script:agyUnserved) }
   if ($AgyModel) {
     Say ("  agy: " + $f + " (model: " + $AgyModel + ")")
   } else {
@@ -629,7 +645,8 @@ function Invoke-Setup {
   }
   if ($code -eq 401) { throw "the team proxy did not accept that key" }
   if ($code -ne 200) { throw ("could not reach " + $Base + " (HTTP " + $code + "). Check the address, and that this computer can reach the proxy (VPN or tailnet).") }
-  if (-not $AgyModel) { $AgyModel = Select-AgyModel $modelList }
+  $script:agyUnserved = ""
+  $AgyModel = Select-AgyModel $modelList $AgyModel
 
   $State = [ordered]@{ base = $Base; agy_model = $AgyModel }
   foreach ($n in $EnvNames) {

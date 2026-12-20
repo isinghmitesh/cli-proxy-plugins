@@ -26,8 +26,9 @@ type Config struct {
 	// The usage page puts it in the setup lines for a new person.
 	PublicURL string `yaml:"public_url"`
 	// AgyModel is the default model label setup.sh gives the Antigravity CLI,
-	// for example "Gemini 4 Hydrogen (High)". Empty makes the setup scripts pick
-	// the first of their default labels whose model the proxy's model list has.
+	// for example "Gemini 4 Hydrogen (High)". When it's empty, or the proxy's model
+	// list doesn't have its model, the setup scripts pick the first of their
+	// default labels whose model the list has.
 	AgyModel string `yaml:"agy_model"`
 	// AgyModels are pool model IDs setup.sh adds to agy as custom models.
 	AgyModels []string `yaml:"agy_models"`

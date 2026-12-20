@@ -18,8 +18,8 @@
 #                and team models. Your shell profile gets GOOGLE_GEMINI_BASE_URL and GEMINI_API_KEY.
 #                Desktop apps such as T3 Code get GOOGLE_GEMINI_BASE_URL from
 #                ~/.config/environment.d/fairshare.conf on Linux, or from a launchd agent on a Mac.
-# Without FAIRSHARE_AGY_MODEL, agy's default model is the first one in AGY_DEFAULTS below
-# that the proxy's model list has. agy's own default may not be in the pool.
+# agy's default model is FAIRSHARE_AGY_MODEL if the proxy's model list has it, else the
+# first one in AGY_DEFAULTS below that the list has. agy's own default may not be in the pool.
 # The key is saved once in ~/.config/fairshare/key, readable only by you. Each file is copied to
 # <file>.fairshare-<time> before it changes. Run it again to change the key; --undo removes it all.
 # With --no-install, the only network request is the key check against the team proxy.
@@ -69,6 +69,7 @@ gemini-4-neon|Gemini 4 Neon (High)
 gemini-4-carbon|Gemini 4 Carbon (High)
 gemini-3.8-flash|Gemini 3.8 Flash (High)'
 MODELS=""
+AGY_UNSERVED=""
 GUI_ENV=0
 
 trap 'rm -f "$DIR/.install.$$" ${MODELS:+"$MODELS"} 2>/dev/null || true' EXIT
@@ -312,6 +313,7 @@ agy_install() {
     ops="$ops,[\"set\",[\"customModelsConfig\",\"customModels\",\"team-$m\"],{\"modelName\":\"gemini-api://$m\",\"label\":\"$m (team)\"}]"
   done
   json_edit "$f" "$ops,[\"prune\",[\"customModelsConfig\",\"customModels\"]],[\"prune\",[\"customModelsConfig\"]]]" || return 1
+  [ -z "$AGY_UNSERVED" ] || say "  agy: the team proxy doesn't serve the configured model $AGY_UNSERVED"
   if [ -n "$AGY_MODEL" ]; then
     say "  agy: $f (model: $AGY_MODEL)"
   else
@@ -386,10 +388,29 @@ gui_env_undo() {
     say "  agy: removed $AGENT_FILE"
   fi
 }
-# Sets AGY_MODEL to the first of AGY_DEFAULTS whose model ID is in the model list in $MODELS.
-pick_agy_model() {
-  [ -s "$MODELS" ] || return 0
-  ids=$(grep -o '"id"[[:space:]]*:[[:space:]]*"[^"]*"' "$MODELS" | sed 's/.*"\([^"]*\)"$/\1/')
+# agy sends a label such as "Gemini 4 Hydrogen (High)" as its base model ID,
+# gemini-4-hydrogen. Prints nothing for a label it can't map.
+agy_model_id() {
+  case "$1" in
+    "Gemini "*" ("*")") printf '%s' "${1% (*}" | tr '[:upper:]' '[:lower:]' | tr ' ' '-' ;;
+  esac
+}
+# Checks AGY_MODEL against the proxy's model list in $MODELS. When it's empty, or the
+# proxy doesn't serve it, sets it to the first of AGY_DEFAULTS that the proxy serves.
+# A list with no models, as from a proxy with no accounts yet, leaves AGY_MODEL alone.
+choose_agy_model() {
+  ids=""
+  if [ -s "$MODELS" ]; then
+    ids=$(grep -o '"id"[[:space:]]*:[[:space:]]*"[^"]*"' "$MODELS" | sed 's/.*"\([^"]*\)"$/\1/' || true)
+  fi
+  [ -n "$ids" ] || return 0
+  if [ -n "$AGY_MODEL" ]; then
+    id=$(agy_model_id "$AGY_MODEL")
+    [ -n "$id" ] || return 0
+    if printf '%s\n' "$ids" | grep -qxF "$id"; then return 0; fi
+    AGY_UNSERVED="$AGY_MODEL ($id)"
+    AGY_MODEL=""
+  fi
   while IFS='|' read -r id label; do
     if printf '%s\n' "$ids" | grep -qxF "$id"; then
       AGY_MODEL="$label"
@@ -475,7 +496,7 @@ case "$code" in
   401) die "the team proxy did not accept that key" ;;
   *) die "could not reach $BASE (HTTP $code). Check the address, and that this computer can reach the proxy (VPN or tailnet)." ;;
 esac
-[ -n "$AGY_MODEL" ] || pick_agy_model
+choose_agy_model
 
 mkdir -p "$DIR"
 chmod 700 "$DIR"

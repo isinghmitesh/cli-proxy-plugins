@@ -36,6 +36,7 @@ type decision struct {
 	Chosen     string    `json:"chosen,omitempty"`
 	Label      string    `json:"label,omitempty"`
 	Group      string    `json:"group,omitempty"` // the chosen account's group; empty when the core chooses
+	Tier       int       `json:"tier,omitempty"`  // the chosen account's Routing page tier
 	Reason     string    `json:"reason"`
 }
 
@@ -193,6 +194,7 @@ func advise(body []byte, now time.Time) ([]byte, error) {
 		return decline("No offered account has quota data")
 	}
 	d.Chosen, d.Label, d.Group, d.Reason = p.ID, p.Label, p.Group, p.Reason
+	d.Tier = tierOf(tierList(st.snap), p.Priority)
 	record(d)
 	return okEnvelope(map[string]any{"AuthID": p.ID, "Handled": true})
 }
@@ -235,7 +237,17 @@ type mgmtRequest struct {
 type notOffered struct {
 	ID    string `json:"id"`
 	Label string `json:"label"`
+	Tier  int    `json:"tier,omitempty"`
 	Why   string `json:"why"`
+}
+
+// routingView is the core's routing as the status page shows it.
+type routingView struct {
+	Read            bool   `json:"read"`
+	Error           string `json:"error,omitempty"`
+	SessionAffinity bool   `json:"session_affinity"` // the core asks the plugin only while this is on
+	Strategy        string `json:"strategy,omitempty"`
+	Tiers           []int  `json:"tiers"` // credential priorities, highest first; tier 1 is the first
 }
 
 type providerRanking struct {
@@ -256,6 +268,7 @@ type status struct {
 	ManagementURL string            `json:"management_url"`
 	KeySource     string            `json:"key_source"`
 	Rules         map[string]any    `json:"rules"`
+	Routing       routingView       `json:"routing"`
 	Providers     []providerRanking `json:"providers"`
 	Decisions     []decision        `json:"decisions"`
 }
@@ -278,6 +291,7 @@ func report(now time.Time) status {
 			"tie_hours":       st.cfg.rules.tie.Hours(),
 			"refresh_seconds": st.cfg.refresh.Seconds(),
 		},
+		Routing:   routingView{Tiers: []int{}},
 		Providers: []providerRanking{},
 		Decisions: append([]decision{}, st.decisions...),
 	}
@@ -289,6 +303,9 @@ func report(now time.Time) status {
 	}
 	out.FetchedAt = st.snap.fetchedAt
 	out.Stale = now.Sub(st.snap.fetchedAt) > staleAfter(st.cfg)
+	rc := st.snap.routing
+	tiers := tierList(st.snap)
+	out.Routing = routingView{Read: rc.read, Error: rc.err, SessionAffinity: rc.sessionAffinity, Strategy: rc.strategy, Tiers: tiers}
 	byProvider := map[string]*providerRanking{}
 	cands := map[string][]candidate{}
 	var names []string
@@ -302,9 +319,9 @@ func report(now time.Time) status {
 		}
 		switch {
 		case a.disabled:
-			pr.NotOffered = append(pr.NotOffered, notOffered{ID: id, Label: a.label, Why: "Disabled"})
+			pr.NotOffered = append(pr.NotOffered, notOffered{ID: id, Label: a.label, Tier: tierOf(tiers, a.priority), Why: "Disabled"})
 		case a.unavailable:
-			pr.NotOffered = append(pr.NotOffered, notOffered{ID: id, Label: a.label, Why: "Cooling down"})
+			pr.NotOffered = append(pr.NotOffered, notOffered{ID: id, Label: a.label, Tier: tierOf(tiers, a.priority), Why: "Cooling down"})
 		default:
 			cands[a.provider] = append(cands[a.provider], candidate{ID: id, Provider: a.provider, Priority: a.priority})
 		}
@@ -313,6 +330,7 @@ func report(now time.Time) status {
 	for _, name := range names {
 		pr := byProvider[name]
 		pr.Places = append(pr.Places, rank(cands[name], st.snap.accounts, now, st.cfg.rules)...)
+		markTiers(pr.Places, tiers)
 		for i := range pr.Places {
 			pr.Places[i].History = historyOf(pr.Places[i].ID)
 		}

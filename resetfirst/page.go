@@ -125,10 +125,24 @@ const statusPage = `<!doctype html>
   .other h2 { display: inline; }
   .other > summary::after { margin-top: 8px; color: var(--muted); }
   .choices .columns { grid-template-columns: 84px minmax(0, .8fr) minmax(0, 1.3fr) minmax(0, 2.2fr); }
+  /* Tier chips name the tier an account sits in on the Routing page. */
+  .tier { font-size: 11px; font-weight: 550; line-height: 17px; color: var(--muted); border: 1px solid var(--edge); border-radius: 999px; padding: 0 7px; white-space: nowrap; }
+  .tier.ahead { color: var(--warn); border-color: currentColor; }
+  .line .tier { margin-left: 8px; }
+  .pill { margin-left: auto; font-size: 12px; font-weight: 550; line-height: 20px; border-radius: 999px; padding: 0 9px; background: var(--soft); white-space: nowrap; }
+  .pill.on { color: var(--ok); } .pill.off { color: var(--bad); }
+  .routing .body { display: grid; gap: 8px; padding: 0 18px 14px; }
+  .routing .off { color: var(--bad); }
+  .split { display: flex; height: 10px; border-radius: 5px; overflow: hidden; background: var(--line); }
+  .split i { display: block; height: 100%; }
+  .mine { background: var(--ink); } .tiers { background: var(--muted); opacity: .45; }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; }
+  .legend .sw { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+  .legend .sub { margin-left: auto; }
 
   @media (max-width: 880px) {
     .columns, .choices .columns { gap: 12px; padding-inline: 12px; }
-    .head, .empty, .note, .line, .more > summary, .other > summary, .chart { padding-inline: 12px; }
+    .head, .empty, .note, .line, .more > summary, .other > summary, .chart, .routing .body { padding-inline: 12px; }
   }
   @media (max-width: 740px) {
     .provider .labels { display: none; }
@@ -300,6 +314,20 @@ function usage(w, gate, label, now, week) {
     p && p.text ? el("div", { class: "sub" }, p.text) : "");
 }
 
+// tierChip names the Routing page tier an account sits in. The tiers pick
+// the account whenever Resets Next doesn't.
+function tierChip(tier, priority) {
+  if (!tier) return "";
+  return el("span", { class: "tier", title: priority === undefined ? "Tier " + tier + " on the Routing page" : "Priority " + priority + " on the Routing page" }, "Tier " + tier);
+}
+
+// aheadChip marks an account that new sessions get before an account in a
+// better tier, which the tiers alone would try first.
+function aheadChip(x) {
+  if (!x.ahead_of_tier) return "";
+  return el("span", { class: "tier ahead", title: "The tiers alone would give new sessions to a tier " + x.ahead_of_tier + " account first" }, "Ahead of tier " + x.ahead_of_tier);
+}
+
 // chart draws each account's use over the last day, one line per account,
 // so the account taking new sessions is the one whose line climbs.
 let chartWindow = "week";
@@ -385,15 +413,16 @@ function accountRow(x, i, p, firstReady, r, now, colors) {
     p.places.length > 1 ? el("span", { class: "rank" }, String(i + 1)) : "",
     x.history ? el("i", { class: "key k" + colors[x.id], title: "Line color in the chart" }) : "",
     el("span", { class: "name", title: x.id }, x.label),
-    next ? el("span", { class: "badge" }, "Next") : "");
+    next ? el("span", { class: "badge" }, "Next") : "",
+    tierChip(x.tier, x.priority), aheadChip(x));
   const windows = x.group === "no data"
     ? [el("div", { class: "wide sub" }, "No quota data yet")]
     : [usage(x.week, r.gate_7d, "Weekly", now, true), usage(x.five_hour, r.gate_5h, "5-hour", now, false)];
   return el("div", { class: "columns acct" + (next ? " next" : "") }, who, ...windows, stateCell(x, i === firstReady));
 }
 
-function line(label, id, right, provider) {
-  return el("div", { class: "line" }, el("span", { title: id }, provider ? el("span", { class: "prov" }, provider) : "", label), el("span", { class: "sub" }, right));
+function line(x, right, provider) {
+  return el("div", { class: "line" }, el("span", { title: x.id }, provider ? el("span", { class: "prov" }, provider) : "", x.label, tierChip(x.tier, x.priority)), el("span", { class: "sub" }, right));
 }
 
 function providerCard(p, d, now) {
@@ -404,9 +433,9 @@ function providerCard(p, d, now) {
   if (!p.places.length) {
     card.append(el("p", { class: "empty muted" }, "No account can take new sessions."));
   } else if (!measured) {
-    if (!d.stale) head.append(el("span", { class: "tag" }, "Proxy picks"));
-    card.append(el("p", { class: "empty muted" }, "No quota data yet. It shows up after an account answers a request through the proxy. Until then the proxy picks the account."),
-      disclose("accounts " + p.provider, "more", "Show " + count(p.places.length, "account", "accounts"), false, ...p.places.map(x => line(x.label, x.id, "Available"))));
+    if (!d.stale) head.append(el("span", { class: "tag" }, "Tiers pick"));
+    card.append(el("p", { class: "empty muted" }, "No quota data yet. It shows up after an account answers a request through the proxy. Until then the tiers on the Routing page pick the account."),
+      disclose("accounts " + p.provider, "more", "Show " + count(p.places.length, "account", "accounts"), false, ...p.places.map(x => line(x, "Available"))));
   } else {
     // Colors follow account IDs, so an account keeps its color when the order changes.
     const colors = {};
@@ -419,7 +448,7 @@ function providerCard(p, d, now) {
     if (next && next.group === "held back") card.append(el("p", { class: "note muted" }, "Every account is held back. The one that frees up first is next."));
   }
   if (off.length) {
-    card.append(disclose("unavailable " + p.provider, "more", count(off.length, "unavailable account", "unavailable accounts"), !p.places.length, ...off.map(x => line(x.label, x.id, x.why))));
+    card.append(disclose("unavailable " + p.provider, "more", count(off.length, "unavailable account", "unavailable accounts"), !p.places.length, ...off.map(x => line(x, x.why))));
   }
   return card;
 }
@@ -428,12 +457,12 @@ function otherCard(ps, openByDefault) {
   const names = ps.map(p => providerName(p.provider));
   const lines = [];
   for (const p of ps) {
-    for (const x of p.places) lines.push(line(x.label, x.id, "Available", providerName(p.provider)));
-    for (const x of p.not_offered || []) lines.push(line(x.label, x.id, x.why, providerName(p.provider)));
+    for (const x of p.places) lines.push(line(x, "Available", providerName(p.provider)));
+    for (const x of p.not_offered || []) lines.push(line(x, x.why, providerName(p.provider)));
   }
   return disclose("other", "card other", el("div", {},
     el("div", {}, el("h2", {}, "Other providers"), " ", el("span", { class: "count" }, count(lines.length, "account", "accounts"))),
-    el("p", { class: "muted" }, listed(names) + (names.length === 1 ? " doesn't" : " don't") + " send quota data, so the proxy picks their accounts.")),
+    el("p", { class: "muted" }, listed(names) + (names.length === 1 ? " doesn't" : " don't") + " send quota data, so the tiers on the Routing page pick their accounts.")),
   openByDefault, ...lines);
 }
 
@@ -443,8 +472,10 @@ function intro(d) {
     "Quota left on an account is lost when its week resets. So each new session goes to the account whose weekly quota resets soonest.",
     r.tie_hours > 0 ? "Weekly resets less than " + hours(r.tie_hours) + " apart count as a tie. The account whose 5-hour window resets first wins the tie." : "",
     "An account takes no new sessions once it has used " + r.gate_5h + "% of its 5-hour window or " + r.gate_7d + "% of its weekly window, or after the provider refuses its requests. It is back in line when that window resets.",
-    "Accounts with no quota data yet come after the ready ones. If no account has quota data, the proxy picks with its own routing.",
-    "Sessions already running keep their account. The proxy offers only accounts that serve the requested model, so a session can skip accounts on this list.",
+    "Accounts with no quota data yet come after the ready ones. If no account has quota data, the tiers on the Routing page pick.",
+    "Resets Next can pick an account from any tier. Each account shows its tier from Access & Routing > Routing. \"Ahead of tier 1\" marks an account that new sessions get before a tier 1 account, which the tiers alone would try first.",
+    "The tiers still pick for requests without a session, and while a session's account cools down for a moment. Sessions already running keep their account.",
+    "The core offers only accounts that serve the requested model, so a session can skip accounts on this list.",
     "The tick on each bar marks how much of that window has passed. A bar filled past its tick is being used faster than an even pace. The rate under it is the average since the window started.",
   ].filter(Boolean).map(t => el("p", {}, t));
   rules.push(el("p", { class: "sub" }, "Quota is read from " + d.management_url + " every " + count(r.refresh_seconds, "second", "seconds") + "."));
@@ -456,17 +487,52 @@ function intro(d) {
 
 function notices(d, now) {
   const err = d.error ? " Error: " + d.error : "";
-  if (!d.fetched_at) return el("p", { class: "alert", role: "alert" }, "Waiting for the first quota read. Until it works, the proxy picks accounts for new sessions." + err);
-  if (d.stale) return el("p", { class: "alert", role: "alert" }, "The last good quota read was " + ago(d.fetched_at, now) + ", which is too old. The proxy picks accounts for new sessions until a read works again." + err);
+  if (!d.fetched_at) return el("p", { class: "alert", role: "alert" }, "Waiting for the first quota read. Until it works, the tiers on the Routing page pick accounts for new sessions." + err);
+  if (d.stale) return el("p", { class: "alert", role: "alert" }, "The last good quota read was " + ago(d.fetched_at, now) + ", which is too old. The tiers on the Routing page pick accounts for new sessions until a read works again." + err);
   if (d.error) return el("p", { class: "alert", role: "alert" }, "The last quota read failed, so this order uses the one before it." + err);
   return "";
+}
+
+// The Routing page's names for the core's strategies.
+const strategies = { "round-robin": "Round robin", "weighted-round-robin": "Weighted round robin", "fill-first": "Fill first" };
+
+// routingStrip says whether the core asks Resets Next at all, and splits
+// recent new sessions by who picked their account: Resets Next or the tiers.
+function routingStrip(d) {
+  const r = d.routing || {};
+  const head = el("div", { class: "head" }, el("h2", {}, "Routing"));
+  const body = el("div", { class: "body" });
+  const card = el("section", { class: "card routing" }, head, body);
+  if (r.read) head.append(el("span", { class: "pill " + (r.session_affinity ? "on" : "off") }, r.session_affinity ? "Session affinity on" : "Session affinity off"));
+  if (r.read && !r.session_affinity) {
+    body.append(el("p", { class: "off" }, "Session affinity is off, so the core never asks Resets Next. Every request follows the tiers on Access & Routing > Routing. Turn on session affinity there to use this order."));
+    return card;
+  }
+  const n = d.decisions.length, mine = d.decisions.filter(x => x.chosen).length;
+  if (n) {
+    const pct = k => (k / n * 100).toFixed(1) + "%";
+    body.append(
+      el("div", { class: "split", title: mine + " of " + n + " new sessions went where Resets Next said" },
+        mine ? el("i", { class: "mine", style: "width:" + pct(mine) }) : "",
+        n - mine ? el("i", { class: "tiers", style: "width:" + pct(n - mine) }) : ""),
+      el("div", { class: "legend" },
+        el("span", {}, el("i", { class: "sw mine" }), "Resets Next picked " + mine),
+        el("span", {}, el("i", { class: "sw tiers" }), "Tiers picked " + (n - mine)),
+        el("span", { class: "sub" }, n >= 40 ? "Last 40 new sessions" : count(n, "new session", "new sessions") + " since the plugin started")));
+  } else {
+    body.append(el("p", { class: "muted" }, "No new sessions since the plugin started."));
+  }
+  const how = strategies[r.strategy] ? " with the " + strategies[r.strategy] + " strategy" : "";
+  body.append(el("p", { class: "sub" }, "Resets Next picks the account for each new session, from any tier. When it steps aside, and for requests without a session, the tiers on Access & Routing > Routing pick" + how + "."));
+  if (r.error) body.append(el("p", { class: "sub" }, "Couldn't read the core's routing settings, so tier numbers may not match the Routing page. Error: " + r.error));
+  return card;
 }
 
 function choices(d, now) {
   const head = el("div", { class: "head" }, el("h2", {}, "Recent choices"));
   const card = el("section", { class: "card choices" }, head);
   if (!d.decisions.length) {
-    card.append(el("p", { class: "empty muted" }, "None yet. The proxy asks only when a new session needs an account and more than one account could serve it."));
+    card.append(el("p", { class: "empty muted" }, "None yet. The core asks Resets Next only when a new session needs an account and more than one account could serve it."));
     return card;
   }
   head.append(el("span", { class: "count" }, String(d.decisions.length)));
@@ -474,7 +540,7 @@ function choices(d, now) {
   const rows = d.decisions.map(x => el("div", { class: "columns choice" },
     el("div", { class: "sub", title: clock(x.at) }, ago(x.at, now)),
     el("div", {}, x.providers.split(", ").filter(Boolean).map(providerName).join(", ")),
-    x.chosen ? el("div", { class: "name", title: x.chosen }, x.label || x.chosen) : el("div", { class: "muted" }, "Left to the proxy"),
+    x.chosen ? el("div", { class: "who" }, el("span", { class: "name", title: x.chosen }, x.label || x.chosen), tierChip(x.tier)) : el("div", { class: "muted" }, "Left to the tiers"),
     el("div", { class: "muted" }, x.reason)));
   card.append(...rows.slice(0, 5));
   if (rows.length > 5) card.append(disclose("choices", "more", "Show " + (rows.length - 5) + " more", false, ...rows.slice(5)));
@@ -485,7 +551,7 @@ function render(d) {
   const now = new Date(d.now);
   $("#updated").textContent = d.fetched_at ? "Quota read " + ago(d.fetched_at, now) : "No quota read yet";
   const out = $("#out");
-  out.replaceChildren(intro(d), notices(d, now));
+  out.replaceChildren(intro(d), notices(d, now), routingStrip(d));
   const ranked = d.providers.filter(p => p.quota_supported);
   const other = d.providers.filter(p => !p.quota_supported);
   for (const p of ranked) out.append(providerCard(p, d, now));

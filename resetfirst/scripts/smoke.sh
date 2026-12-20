@@ -176,6 +176,8 @@ quota '[
   {"id": "'"${IDS[1]}"'", "used_5h": 0.10, "reset_5h": 10800, "used_7d": 0.50, "reset_7d": 172800},
   {"id": "'"${IDS[2]}"'", "used_5h": 0.95, "reset_5h": 3600, "used_7d": 0.20, "reset_7d": 86400}]'
 ranked_first "${IDS[1]}"
+[ "$(js 'String(!!d.routing.read && !!d.routing.session_affinity && d.routing.strategy === "round-robin")')" = true ] \
+  || fail "routing settings not read: ${BODY:0:400}"
 echo "ok: the plugin ranks the soonest weekly reset first and holds back the account over its 5-hour gate"
 
 ask s1

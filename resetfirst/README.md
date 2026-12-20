@@ -26,7 +26,7 @@ If no offered account has quota data, or the last quota read is too old, the plu
 
 - A core with plugin schema 14 or newer, which added the session binding advisor. It has been tested with CLIProxyAPI 8.1.31.
 - `routing.session-affinity: true` in `config.yaml`. Without session affinity the core never asks the plugin.
-- The management key. The core tells the plugin only the account IDs, so the plugin reads each account's quota from the core's `/v0/management/auth-files` route, about every 30 seconds.
+- The management key. The core tells the plugin only the account IDs, so the plugin reads each account's quota from the core's `/v0/management/auth-files` route and its routing settings from `/v0/management/config`, about every 30 seconds.
 
 Quota comes from the rate-limit headers on Claude and Codex responses, which the core keeps for each OAuth account: `anthropic-ratelimit-unified-5h-*` and `-7d-*` for Claude, and `x-codex-primary-*` and `x-codex-secondary-*` for Codex. API keys from `config.yaml` aren't listed by that route. They are pay-as-you-go and have no 5-hour or weekly windows anyway.
 
@@ -81,13 +81,14 @@ If the plugin has no key, or the key is refused, it leaves every new session to 
 
 ## Status page
 
-The Management Center lists the plugin as Resets Next. Its page shows, for each provider:
+The Management Center lists the plugin as Resets Next. Its page shows:
 
-- A chart of each account's weekly or 5-hour use over the last 24 hours, one line per account. The account taking new sessions is the one whose line climbs. The plugin keeps this history in memory, so it starts over when the core restarts.
-- The accounts in the order new sessions get them, with the next one marked. Each account has a bar for its weekly and 5-hour windows. A tick on the bar marks how much of the window has passed, and the line under it gives the average rate of use since the window started and where that rate leads before the reset.
-- Why an account is held back, and which accounts are disabled or cooling down.
+- **Routing:** whether `routing.session-affinity` is on (with a warning when it is off, since the core never asks Resets Next then), how many of the last 40 new sessions Resets Next picked versus left to the tiers on `Access & Routing > Routing`, and the fallback routing strategy.
+- **Per-provider chart and order:** for each provider that sends quota headers, a chart of each account's weekly or 5-hour use over the last 24 hours, one line per account. The account taking new sessions is the one whose line climbs. The plugin keeps this history in memory, so it starts over when the core restarts.
+- **Accounts and tiers:** the accounts in the order new sessions get them, with the next one marked, each account's tier from `Access & Routing > Routing`, and an `Ahead of tier N` mark when Resets Next places it before a higher tier. Each account has a bar for its weekly and 5-hour windows, with a tick for how much of the window has passed and a line with the average rate of use and where it leads before the reset.
+- **Held-back and unavailable accounts:** why an account is held back, and which accounts are disabled or cooling down.
 
-Providers that send no quota headers, such as Antigravity, MiniMax and xAI, are listed together, since the core picks their accounts. The page also lists the plugin's last 40 answers to the core. It signs in with the management key, which it takes from the Management Center when "Remember password" is on.
+Providers that send no quota headers, such as Antigravity, MiniMax and xAI, are listed together, since the core's tiers pick their accounts. The page also lists the plugin's last 40 answers to the core. It signs in with the management key, which it takes from the Management Center when "Remember password" is on.
 
 The same data is JSON at `GET /v0/management/resetfirst/ranking`, which needs the management key.
 
@@ -104,7 +105,7 @@ The plugin's ID is still `resetfirst`, from its first name, Reset First. The ID 
 
 The plugin registers a session binding advisor (plugin schema 14). The core calls it with `scheduler.pick` when it creates or replaces a session binding, and passes the IDs, providers and priorities of every available account across all priority tiers. The plugin returns one ID, and the core binds the session to it. The plugin can't move an existing binding.
 
-A background loop reads `/v0/management/auth-files` every `refresh_seconds`. Answering the core uses the last read and makes no network call. The loop stops when the core shuts the plugin down.
+A background loop reads `/v0/management/auth-files` and `/v0/management/config` every `refresh_seconds`. Answering the core uses the last read and makes no network call. The loop stops when the core shuts the plugin down.
 
 The plugin uses the Go standard library plus `gopkg.in/yaml.v3`. Its only network connection is the quota read from the address in `management_url`. The status page loads nothing from other sites. The C interface follows CLIProxyAPI's `examples/plugin`, ABI version 1.
 

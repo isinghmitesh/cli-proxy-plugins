@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -169,7 +170,7 @@ func TestAdvise(t *testing.T) {
 	st.Lock()
 	d := append([]decision{}, st.decisions...)
 	st.Unlock()
-	if len(d) != 5 || !strings.Contains(d[0].Reason, "old") || d[2].Label != "a@example.com" || d[3].Chosen != "b" || d[3].Group != groupReady || d[4].Chosen != "" || strings.Join(d[3].Candidates, " ") != "a b c" {
+	if len(d) != 5 || !strings.Contains(d[0].Reason, "old") || d[2].Label != "a@example.com" || d[3].Chosen != "b" || d[3].Group != groupReady || d[3].Tier != 1 || d[4].Chosen != "" || d[4].Tier != 0 || strings.Join(d[3].Candidates, " ") != "a b c" {
 		t.Errorf("decisions, newest first: %+v", d)
 	}
 }
@@ -183,11 +184,15 @@ func TestManagement(t *testing.T) {
 
 	now := time.Now()
 	setSnapshot(now,
-		account{id: "a", provider: "claude", label: "a", week: window{known: true, used: 10, resetAt: now.Add(48 * time.Hour)}},
-		account{id: "b", provider: "claude", label: "b", unavailable: true},
+		account{id: "a", provider: "claude", label: "a", priority: 20, week: window{known: true, used: 10, resetAt: now.Add(48 * time.Hour)}},
+		account{id: "b", provider: "claude", label: "b", priority: 30, unavailable: true},
+		account{id: "c", provider: "claude", label: "c", priority: 30},
 		account{id: "g", provider: "antigravity", label: "g"},
 		account{id: "x", provider: "codex", label: "x", disabled: true},
 	)
+	st.Lock()
+	st.snap.routing = routingConfig{read: true, sessionAffinity: true, strategy: "fill-first", keyPriorities: []int{5}}
+	st.Unlock()
 	resp := func(path string) (int, http.Header, []byte) {
 		e := call(t, "management.handle", map[string]any{"Method": "GET", "Path": path})
 		var r struct {
@@ -213,8 +218,13 @@ func TestManagement(t *testing.T) {
 	if strings.Join(names, " ") != "claude codex antigravity" {
 		t.Errorf("providers: %v", names)
 	}
-	if c := s.Providers[0]; len(c.Places) != 1 || c.Places[0].ID != "a" || len(c.NotOffered) != 1 || c.NotOffered[0].Why != "Cooling down" {
+	// a has quota data and goes first, ahead of c in tier 1.
+	if c := s.Providers[0]; len(c.Places) != 2 || c.Places[0].ID != "a" || c.Places[0].Tier != 2 || c.Places[0].AheadOf != 1 ||
+		c.Places[1].Tier != 1 || c.Places[1].AheadOf != 0 || len(c.NotOffered) != 1 || c.NotOffered[0].Why != "Cooling down" || c.NotOffered[0].Tier != 1 {
 		t.Errorf("claude: %+v", c)
+	}
+	if r := s.Routing; !r.Read || !r.SessionAffinity || r.Strategy != "fill-first" || fmt.Sprint(r.Tiers) != "[30 20 5 0]" {
+		t.Errorf("routing: %+v", r)
 	}
 	if x := s.Providers[1]; len(x.Places) != 0 || x.NotOffered[0].Why != "Disabled" {
 		t.Errorf("codex: %+v", x)

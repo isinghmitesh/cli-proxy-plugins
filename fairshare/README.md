@@ -86,7 +86,9 @@ curl -fsSL https://raw.githubusercontent.com/isinghmitesh/cli-proxy-plugins/main
 
 The two `AGY` variables are left out when `agy_model` and `agy_models` are empty. On a Linux machine without curl, `wget -qO- <same URL> | <same variables> sh` does the same. The script checks the key with curl, or with wget when curl is missing.
 
-[setup.sh](setup.sh) checks the key against the proxy's `/v1/models`, saves it in `~/.config/fairshare/key` (mode 600), and configures each agent it finds:
+By default, both [setup.sh](setup.sh) and [setup.ps1](setup.ps1) check whether Claude Code (`claude`), Codex (`codex`) and Antigravity CLI (`agy`) are already installed (`PATH` and standard per-user install locations). Already-installed CLIs are skipped, missing CLIs are installed using each vendor's official installer, and all present agents are configured. To skip installing missing CLIs (configuring only existing installs or config folders), replace `sh` with `sh -s -- --no-install` (`setup.sh`), add `-NoInstall` before the closing quote (`setup.ps1`), or set `FAIRSHARE_NO_INSTALL=1`. If one installer fails, that agent is skipped and setup continues for the rest. `--undo` / `-Undo` removes the proxy configuration and leaves installed agent CLIs alone.
+
+[setup.sh](setup.sh) checks the key against the proxy's `/v1/models`, saves it in `~/.config/fairshare/key` (mode 600), installs missing CLIs (Claude Code from `claude.ai/install.sh` via `bash`, Codex from `chatgpt.com/codex/install.sh` with `CODEX_NON_INTERACTIVE=1`, `agy` from `antigravity.google/cli/install.sh` via `bash`), and configures each agent:
 
 | Agent | What changes |
 | --- | --- |
@@ -94,7 +96,7 @@ The two `AGY` variables are left out when `agy_model` and `agy_models` are empty
 | Codex | `~/.codex/config.toml`: a `fairshare` model provider that reads the key file, made the default. A previous `model_provider` line is kept as a comment and restored on undo. |
 | Antigravity CLI (`agy`) | `~/.gemini/antigravity-cli/settings.json`: `modelProvider: "gemini"`, `model` from `agy_model`, and one custom model per `agy_models` entry. `~/.zshrc` or `~/.bashrc` gets `GOOGLE_GEMINI_BASE_URL` and a `GEMINI_API_KEY` read from the key file. |
 
-It copies each file to `<file>.fairshare-<time>` before changing it and leaves everything else in the file alone. Running it again gives the same result. Undo removes only what it added. Its only network request is the key check. It edits JSON with `osascript` on macOS, or with `node` or `python3`. Every Mac has `osascript`. A Linux machine with neither `node` nor `python3` gets an error that asks for `python3`, and nothing changes.
+It copies each file to `<file>.fairshare-<time>` before changing it and leaves everything else in the file alone. Running it again gives the same result. Undo removes only what it added. Installing missing Claude or `agy` CLIs needs `bash` (and Codex's standalone installer needs `tar`); with `--no-install`, the only network request is the key check. It edits JSON with `osascript` on macOS, or with `node` or `python3`. Every Mac has `osascript`. A Linux machine with neither `node` nor `python3` gets an error that asks for `python3`, and nothing changes.
 
 On Windows, a teammate pastes this into PowerShell, Command Prompt or Git Bash. It starts Windows PowerShell 5.1, which every Windows 10 and 11 machine has, so it needs nothing installed:
 
@@ -105,7 +107,7 @@ powershell -NoProfile -Command "[Net.ServicePointManager]::SecurityProtocol = [N
 
 The first part turns on TLS 1.2 (3072), which Windows PowerShell 5.1 may leave off for https downloads. The line has no `$`, `%` or inner double quotes, so neither shell changes it. The `agy` values in single quotes have no quotes of their own, because the plugin's config rejects them. Execution policy doesn't apply, because no script file runs. Inside PowerShell 5.1 or 7 the part after `-Command` also works on its own.
 
-[setup.ps1](setup.ps1) makes the same changes in `%USERPROFILE%\.claude`, `%USERPROFILE%\.codex` and `%USERPROFILE%\.gemini\antigravity-cli`, with three differences:
+[setup.ps1](setup.ps1) checks `PATH` and standard per-user install locations (`%USERPROFILE%\.local\bin\claude.exe`, `%LOCALAPPDATA%\Programs\OpenAI\Codex\bin\codex.exe`, `%LOCALAPPDATA%\agy\bin\agy.exe`), runs any missing vendor `.ps1` installers (`claude.ai/install.ps1`, `chatgpt.com/codex/install.ps1` with `CODEX_NON_INTERACTIVE=1`, `antigravity.google/cli/install.ps1`) in isolated 64-bit PowerShell child processes, and makes the same changes in `%USERPROFILE%\.claude`, `%USERPROFILE%\.codex` and `%USERPROFILE%\.gemini\antigravity-cli`, with three differences:
 
 - The key and the `agy` variables are Windows user environment variables: `FAIRSHARE_KEY`, `GEMINI_API_KEY` and `GOOGLE_GEMINI_BASE_URL`. New terminals get them after the terminal app restarts.
 - Codex reads the key from `FAIRSHARE_KEY` (`env_key`), not from a key file.

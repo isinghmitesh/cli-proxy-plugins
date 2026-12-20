@@ -1193,7 +1193,9 @@ const codeBox = (title, value, aria) => el("div", { className: "code" },
 // repository, at the tag of the running version. The plugin doesn't serve them:
 // its resource routes are public, and the plugin store allows only static
 // pages there. The line passes the proxy address, the key and the agy models.
-// They configure whichever of Claude Code, Codex and agy the person has installed.
+// They check for Claude Code, Codex and agy, install any missing ones with each
+// vendor's official installer (--no-install / -NoInstall skips installing), and
+// configure all three.
 // The Windows line starts Windows PowerShell itself, so it works when pasted into
 // PowerShell, Command Prompt or Git Bash. It has no $, " or % inside the quotes,
 // and the values in single quotes have no quotes of their own.
@@ -1213,7 +1215,7 @@ function setupBlock(base, k, agyModel, agyModels) {
     (label ? " -AgyModel '" + label + "'" : "") + (pool ? " -AgyModels '" + pool + "'" : ""));
   const text = [
     "Key: " + k, "",
-    "One-step setup. It configures Claude Code, Codex and agy, whichever are installed.",
+    "One-step setup. It checks for Claude Code, Codex and agy, installs any missing ones, and sets them up.",
     "Mac or Linux, in a terminal:",
     "  " + oneLine,
     "  Without curl: wget -qO- " + script + " | " + shVars + " sh",
@@ -1232,7 +1234,7 @@ function setupBlock(base, k, agyModel, agyModels) {
   return el("div", { className: "setup" },
     codeBox("Mac or Linux, in a terminal", oneLine, "Copy Mac or Linux command"),
     codeBox("Windows, in PowerShell or Command Prompt", psLine, "Copy Windows command"),
-    el("p", { className: "hint" }, "Each one sets up Claude Code, Codex and agy, whichever are installed. Open a new terminal afterwards."),
+    el("p", { className: "hint" }, "Each one checks for Claude Code, Codex and agy, installs any missing ones, and configures them. To skip installing, replace sh with sh -s -- --no-install (Mac or Linux) or add -NoInstall before the closing quote (Windows). Open a new terminal afterwards."),
     el("details", { className: "more" }, el("summary", {}, "Key, undo and manual setup"),
       el("div", { className: "btns" }, copyButton("Copy all", text, "Copy all")), el("pre", {}, text)));
 }

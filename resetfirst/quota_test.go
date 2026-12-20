@@ -112,9 +112,11 @@ func TestReadCodexFallbacks(t *testing.T) {
 }
 
 func TestFetch(t *testing.T) {
-	var gotAuth, gotPath string
+	var gotAuth string
+	var gotPaths []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotAuth, gotPath = r.Header.Get("Authorization"), r.URL.Path
+		gotAuth = r.Header.Get("Authorization")
+		gotPaths = append(gotPaths, r.URL.Path)
 		if gotAuth != "Bearer right" {
 			http.Error(w, `{"error":"invalid management key"}`, http.StatusUnauthorized)
 			return
@@ -132,8 +134,9 @@ func TestFetch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if gotPath != "/v0/management/auth-files" || len(snap.accounts) != 4 {
-		t.Errorf("path %s, %d accounts", gotPath, len(snap.accounts))
+	// The auth-files body has no routing key, so the config read finds the defaults.
+	if strings.Join(gotPaths, " ") != "/v0/management/auth-files /v0/management/config" || len(snap.accounts) != 4 || !snap.routing.read {
+		t.Errorf("paths %v, %d accounts, routing %+v", gotPaths, len(snap.accounts), snap.routing)
 	}
 
 	s = settings{url: srv.URL, key: "wrong"}

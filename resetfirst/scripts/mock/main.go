@@ -81,6 +81,15 @@ func main() {
 		fmt.Fprintln(w, "ok")
 	})
 
+	http.HandleFunc("/v0/management/config", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+*key {
+			http.Error(w, `{"error":"invalid management key"}`, http.StatusUnauthorized)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"routing":{"strategy":"round-robin","session-affinity":true}}`)
+	})
+
 	http.HandleFunc("/v0/management/auth-files", func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer "+*key {
 			http.Error(w, `{"error":"invalid management key"}`, http.StatusUnauthorized)

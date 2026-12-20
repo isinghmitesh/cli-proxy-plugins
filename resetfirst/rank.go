@@ -28,6 +28,8 @@ type place struct {
 	Provider string      `json:"provider"`
 	Label    string      `json:"label"`
 	Priority int         `json:"priority"`
+	Tier     int         `json:"tier,omitempty"`          // the Routing page tier that holds this priority, from 1
+	AheadOf  int         `json:"ahead_of_tier,omitempty"` // the best tier this account goes ahead of in the order
 	Group    string      `json:"group"`
 	TieGroup int         `json:"tie_group,omitempty"` // ready accounts whose weekly resets count as a tie share a number
 	Reason   string      `json:"reason"`

@@ -63,14 +63,15 @@ const ranking = {
   version: "0.2.0", now, fetched_at: "2026-12-19T20:14:50+05:30", stale: false,
   management_url: "http://127.0.0.1:8317", key_source: "management_key_file",
   rules: { gate_5h: 90, gate_7d: 98, tie_hours: 12, refresh_seconds: 30 },
+  routing: { read: true, session_affinity: true, strategy: "fill-first", tiers: [30, 20, 0] },
   providers: [
     { provider: "claude", quota_supported: true, next: "claude-1.json", places: [
-      { id: "claude-1.json", provider: "claude", label: "one@example.com", group: "ready", reason: "Ordered by weekly reset",
+      { id: "claude-1.json", provider: "claude", label: "one@example.com", priority: 20, tier: 2, ahead_of_tier: 1, group: "ready", reason: "Ordered by weekly reset",
         week: win(4, "2026-12-26T08:30:00+05:30"), five_hour: win(4, "2026-12-19T23:50:00+05:30") },
-      { id: "claude-2.json", provider: "claude", label: "two@example.com", group: "held back", reason: "5-hour window 99% used, limit 90%",
+      { id: "claude-2.json", provider: "claude", label: "two@example.com", priority: 30, tier: 1, group: "held back", reason: "5-hour window 99% used, limit 90%",
         week: win(40, "2026-12-21T16:30:00+05:30"), five_hour: win(99, "2026-12-20T00:10:00+05:30") },
       { id: "claude-3.json", provider: "claude", label: "three@example.com", group: "no data", reason: "No quota headers seen yet" },
-    ], not_offered: [{ id: "claude-4.json", label: "four@example.com", why: "Cooling down" }] },
+    ], not_offered: [{ id: "claude-4.json", label: "four@example.com", tier: 3, why: "Cooling down" }] },
     { provider: "codex", quota_supported: true, next: "codex-1.json", places: [
       { id: "codex-1.json", provider: "codex", label: "Codex Plus", group: "ready", reason: "No weekly window running",
         week: { used_percent: 0, running: false }, five_hour: { used_percent: 0, running: false } },
@@ -80,7 +81,7 @@ const ranking = {
     ] },
   ],
   decisions: [
-    { at: "2026-12-19T20:14:00+05:30", providers: "claude", candidates: ["claude-1.json", "claude-2.json"], chosen: "claude-1.json", label: "one@example.com", group: "ready", reason: "Ordered by weekly reset" },
+    { at: "2026-12-19T20:14:00+05:30", providers: "claude", candidates: ["claude-1.json", "claude-2.json"], chosen: "claude-1.json", label: "one@example.com", group: "ready", tier: 2, reason: "Ordered by weekly reset" },
     { at: "2026-12-19T20:10:00+05:30", providers: "antigravity", candidates: ["a", "b"], reason: "No offered account has quota data" },
   ],
 };
@@ -93,7 +94,7 @@ await test("renders each provider's ranking", async () => {
   const out = els["#out"];
   const t = out.textContent;
   const heads = out.findAll(n => n.tagName === "h1" || n.tagName === "h2").map(n => n.textContent);
-  assert(heads.join("|") === "Account order|Claude|Codex|Other providers|Recent choices", "headings: " + heads);
+  assert(heads.join("|") === "Account order|Routing|Claude|Codex|Other providers|Recent choices", "headings: " + heads);
   assert(t.includes("less than 12 hours apart") && t.includes("90% of its 5-hour window or 98% of its weekly window") && t.includes("every 30 seconds"), "rules: " + t.slice(0, 900));
   const rows = out.findAll(n => n.has("acct"));
   assert(rows.length === 4, "account rows: " + rows.length);
@@ -103,13 +104,13 @@ await test("renders each provider's ranking", async () => {
   assert(fills(rows[1]) === ",full", "row 2 bars: " + fills(rows[1]));
   assert(three.includes("No quota data yet") && three.includes("Waiting for quota") && !three.includes("Next"), "row 3: " + three);
   assert(codex.includes("Not started") && codex.includes("Starts on the next request") && codex.includes("No weekly window running"), "codex: " + codex);
-  assert(t.includes("1 unavailable account") && t.includes("four@example.com Cooling down"), "unavailable accounts");
+  assert(t.includes("1 unavailable account") && t.includes("four@example.com Tier 3 Cooling down"), "unavailable accounts");
   assert(t.includes("xAI doesn't send quota data") && t.includes("xAI grok@example.com Available"), "other providers");
-  assert(t.includes("Left to the proxy") && t.includes("No offered account has quota data") && t.includes("Antigravity"), "declined decision");
+  assert(t.includes("Left to the tiers") && t.includes("No offered account has quota data") && t.includes("Antigravity"), "declined decision");
   assert(t.includes("60 s ago") && t.includes("5 min ago"), "decision times");
 });
 
-await test("a provider without quota data yet is left to the proxy", async () => {
+await test("a provider without quota data yet is left to the tiers", async () => {
   const body = { ...ranking, providers: [{ provider: "codex", quota_supported: true, places: [
     { id: "c1", provider: "codex", label: "a@example.com", group: "no data", reason: "No quota headers seen yet" },
     { id: "c2", provider: "codex", label: "b@example.com", group: "no data", reason: "No quota headers seen yet" },
@@ -118,8 +119,54 @@ await test("a provider without quota data yet is left to the proxy", async () =>
   const out = els["#out"];
   assert(out.findAll(n => n.has("acct")).length === 0, "no account grid");
   const t = out.textContent;
-  assert(t.includes("Proxy picks") && t.includes("Show 2 accounts") && t.includes("a@example.com Available"), "waiting card: " + t);
+  assert(t.includes("Tiers pick") && t.includes("Show 2 accounts") && t.includes("a@example.com Available"), "waiting card: " + t);
   assert(!t.includes("Other providers"), "no other providers card");
+});
+
+await test("shows who picked the account for recent new sessions", async () => {
+  let { els } = await loaded(ranking);
+  let strip = els["#out"].find(n => n.has("routing"));
+  let t = strip.textContent;
+  assert(strip.find(n => n.has("pill")).textContent === "Session affinity on" && strip.find(n => n.has("pill")).has("on"), "pill: " + t);
+  const widths = strip.find(n => n.has("split")).children.map(c => c.className + " " + c.attrs.style).join(", ");
+  assert(widths === "mine width:50.0%, tiers width:50.0%", "split: " + widths);
+  assert(t.includes("Resets Next picked 1") && t.includes("Tiers picked 1") && t.includes("2 new sessions since the plugin started"), "legend: " + t);
+  assert(t.includes("the tiers on Access & Routing > Routing pick with the Fill first strategy.") && !t.includes("Couldn't read"), "explanation: " + t);
+
+  ({ els } = await loaded({ ...ranking, decisions: Array.from({ length: 40 }, () => ranking.decisions[0]) }));
+  t = els["#out"].find(n => n.has("routing")).textContent;
+  assert(t.includes("Resets Next picked 40") && t.includes("Tiers picked 0") && t.includes("Last 40 new sessions"), "40 sessions: " + t);
+
+  ({ els } = await loaded({ ...ranking, decisions: [] }));
+  t = els["#out"].find(n => n.has("routing")).textContent;
+  assert(t.includes("No new sessions since the plugin started.") && !els["#out"].find(n => n.has("split")), "no sessions: " + t);
+});
+
+await test("warns when session affinity is off", async () => {
+  const { els } = await loaded({ ...ranking, routing: { ...ranking.routing, session_affinity: false } });
+  const strip = els["#out"].find(n => n.has("routing"));
+  assert(strip.find(n => n.has("pill")).has("off") && strip.textContent.includes("Session affinity off"), "pill: " + strip.textContent);
+  assert(strip.textContent.includes("the core never asks Resets Next") && !strip.find(n => n.has("split")), "off: " + strip.textContent);
+});
+
+await test("says when the routing settings couldn't be read", async () => {
+  const { els } = await loaded({ ...ranking, routing: { read: false, error: "management API answered HTTP 404: not found", tiers: [] } });
+  const strip = els["#out"].find(n => n.has("routing"));
+  assert(!strip.find(n => n.has("pill")), "no pill without the settings");
+  assert(strip.textContent.includes("Couldn't read the core's routing settings, so tier numbers may not match the Routing page. Error: management API answered HTTP 404: not found"), "error: " + strip.textContent);
+  assert(strip.find(n => n.has("split")) && !strip.textContent.includes(" strategy."), "bar without a strategy: " + strip.textContent);
+});
+
+await test("marks each account's tier and accounts ahead of a better tier", async () => {
+  const { els } = await loaded(ranking);
+  const rows = els["#out"].findAll(n => n.has("acct"));
+  const chips = rows.map(r => r.findAll(n => n.has("tier")).map(n => n.textContent).join("+"));
+  assert(chips.join(" | ") === "Tier 2+Ahead of tier 1 | Tier 1 |  | ", "chips: " + chips.join(" | "));
+  const ahead = rows[0].find(n => n.has("ahead"));
+  assert(ahead.attrs.title === "The tiers alone would give new sessions to a tier 1 account first", "ahead title: " + ahead.attrs.title);
+  assert(rows[0].find(n => n.has("tier")).attrs.title === "Priority 20 on the Routing page", "tier title");
+  const choice = els["#out"].find(n => n.has("choice"));
+  assert(choice.textContent.includes("one@example.com Tier 2"), "choice tier: " + choice.textContent);
 });
 
 await test("marks when every account is held back", async () => {

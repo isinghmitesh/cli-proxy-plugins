@@ -48,6 +48,7 @@ type snapshot struct {
 	fetchedAt time.Time
 	accounts  map[string]account
 	order     []string // ids in the order the core listed them
+	routing   routingConfig
 }
 
 // authFile is the part of a /v0/management/auth-files entry the plugin reads.
@@ -214,13 +215,37 @@ func firstNonEmpty(vals ...string) string {
 
 var httpClient = &http.Client{Timeout: 10 * time.Second}
 
-// fetch reads every credential's quota from the core's management API.
+// fetch reads every credential's quota from the core's management API, and
+// the routing settings. A failed config read leaves the quota usable.
 func fetch(ctx context.Context, s settings, now time.Time) (*snapshot, error) {
 	key, err := s.managementKey()
 	if err != nil {
 		return nil, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.url+"/v0/management/auth-files", nil)
+	body, err := get(ctx, s.url+"/v0/management/auth-files", key)
+	if err != nil {
+		return nil, err
+	}
+	snap, err := parseAuthFiles(body, now)
+	if err != nil {
+		return nil, err
+	}
+	body, err = get(ctx, s.url+"/v0/management/config", key)
+	if err == nil {
+		snap.routing, err = parseRouting(body)
+	}
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		snap.routing = routingConfig{err: err.Error()}
+	}
+	return snap, nil
+}
+
+// get reads one management API path with the key.
+func get(ctx context.Context, url, key string) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -245,7 +270,7 @@ func fetch(ctx context.Context, s settings, now time.Time) (*snapshot, error) {
 		}
 		return nil, fmt.Errorf("management API answered HTTP %d: %s", resp.StatusCode, msg)
 	}
-	return parseAuthFiles(body, now)
+	return body, nil
 }
 
 var poller struct {

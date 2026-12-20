@@ -18,8 +18,14 @@ type window struct {
 	known   bool
 	used    float64 // percent, 0 to 100
 	resetAt time.Time
-	blocked bool // the provider refused requests in this window
+	length  time.Duration // how long the window runs, ending at resetAt
+	blocked bool          // the provider refused requests in this window
 }
+
+const (
+	shortLength = 5 * time.Hour
+	weekLength  = 7 * 24 * time.Hour
+)
 
 // account is one credential with the quota the core last observed for it.
 type account struct {
@@ -81,6 +87,9 @@ func parseAuthFiles(body []byte, now time.Time) (*snapshot, error) {
 	return snap, nil
 }
 
+// readsQuota reports whether the plugin reads quota headers for a provider.
+func readsQuota(provider string) bool { return provider == "claude" || provider == "codex" }
+
 func accountFrom(f authFile) account {
 	provider := strings.ToLower(strings.TrimSpace(f.Provider))
 	if provider == "" {
@@ -114,9 +123,9 @@ func accountFrom(f authFile) account {
 // -5h-reset is a Unix time in seconds, -5h-status is allowed,
 // allowed_warning or rejected. The 7d headers are the weekly window.
 func readClaude(a *account, sig map[string]string) {
-	read := func(name string) window {
+	read := func(name string, length time.Duration) window {
 		p := "anthropic-ratelimit-unified-" + name + "-"
-		var w window
+		w := window{length: length}
 		if u, ok := number(sig[p+"utilization"]); ok {
 			w.known, w.used = true, u*100
 		}
@@ -128,8 +137,8 @@ func readClaude(a *account, sig map[string]string) {
 		}
 		return w
 	}
-	a.short = read("5h")
-	a.week = read("7d")
+	a.short = read("5h", shortLength)
+	a.week = read("7d", weekLength)
 	if strings.EqualFold(sig["anthropic-ratelimit-unified-status"], "rejected") {
 		a.blocked = true
 	}
@@ -154,14 +163,17 @@ func readCodex(a *account, sig map[string]string) {
 			continue
 		}
 		minutes, _ := number(sig[p+"window-minutes"])
+		w.length = time.Duration(minutes * float64(time.Minute))
 		switch {
 		case minutes > 0 && minutes <= 24*60:
 			a.short = w
 		case minutes >= 6*24*60:
 			a.week = w
 		case minutes == 0 && i == 0:
+			w.length = shortLength
 			a.short = w
 		case minutes == 0 && i == 1:
+			w.length = weekLength
 			a.week = w
 		}
 	}
@@ -314,6 +326,7 @@ func pollOnce(ctx context.Context, s settings) bool {
 	}
 	st.snap = snap
 	st.lastErr = ""
+	recordHistory(snap)
 	return true
 }
 

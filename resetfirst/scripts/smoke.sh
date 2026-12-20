@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Starts a real CLIProxyAPI core with a built Reset First library and checks,
+# Starts a real CLIProxyAPI core with a built Resets Next library and checks,
 # through the core's HTTP API, that new sessions bind to the account the plugin
 # ranks first and that a running session keeps its account. CI runs it on Mac,
 # Linux and Windows.
@@ -155,7 +155,7 @@ get /v0/management/plugin-store
 echo "ok: the core accepts the repository's registry.json and lists resetfirst from it"
 
 CODE=$(curl -sS -o "$W/body" -w '%{http_code}' "$URL/v0/resource/plugins/resetfirst/status") || fail "curl status page"
-grep -q '<title>Reset First</title>' "$W/body" && [ "$CODE" = 200 ] || fail "status page: HTTP $CODE"
+grep -q '<title>Resets Next</title>' "$W/body" && [ "$CODE" = 200 ] || fail "status page: HTTP $CODE"
 echo "ok: the status page is served"
 
 # With no quota data the plugin leaves the binding to the core, and the

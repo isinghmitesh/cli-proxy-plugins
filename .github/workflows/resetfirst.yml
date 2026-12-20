@@ -1,6 +1,6 @@
-name: Reset First
+name: Resets Next
 
-# Every push and pull request that touches Reset First: unit tests, then a
+# Every push and pull request that touches Resets Next: unit tests, then a
 # build on each platform that is loaded into a real CLIProxyAPI core, where
 # scripts/smoke.sh checks that new sessions bind to the account the plugin
 # ranks first. A resetfirst-v* tag also publishes a release and records it in

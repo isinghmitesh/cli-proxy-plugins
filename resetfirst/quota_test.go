@@ -48,7 +48,7 @@ func TestParseAuthFiles(t *testing.T) {
 	if !c.short.resetAt.Equal(at("Dec 20 00:10")) || c.short.used != 99 || c.short.blocked {
 		t.Errorf("claude 5-hour window: %+v", c.short)
 	}
-	if !c.week.resetAt.Equal(at("Dec 21 16:30")) || c.week.used != 40 {
+	if !c.week.resetAt.Equal(at("Dec 21 16:30")) || c.week.used != 40 || c.week.length != weekLength || c.short.length != shortLength {
 		t.Errorf("claude weekly window: %+v", c.week)
 	}
 
@@ -56,10 +56,10 @@ func TestParseAuthFiles(t *testing.T) {
 	if x.provider != "codex" || x.label != "Codex Plus" {
 		t.Errorf("codex provider falls back to type, label to label: %+v", x)
 	}
-	if x.short.used != 5 || x.short.resetAt.Unix() != 1797706242 {
+	if x.short.used != 5 || x.short.resetAt.Unix() != 1797706242 || x.short.length != 300*time.Minute {
 		t.Errorf("codex 300-minute window is the 5-hour one: %+v", x.short)
 	}
-	if x.week.used != 25 || x.week.resetAt.Unix() != 1798057038 {
+	if x.week.used != 25 || x.week.resetAt.Unix() != 1798057038 || x.week.length != 10080*time.Minute {
 		t.Errorf("codex 10080-minute window is the weekly one: %+v", x.week)
 	}
 
@@ -100,10 +100,10 @@ func TestReadCodexFallbacks(t *testing.T) {
 		"X-Codex-Limit-Reached":                 "true",
 	}
 	a := accountFrom(f)
-	if !a.short.resetAt.Equal(at("Dec 19 21:00")) || a.short.used != 40 {
+	if !a.short.resetAt.Equal(at("Dec 19 21:00")) || a.short.used != 40 || a.short.length != shortLength {
 		t.Errorf("primary from reset-after-seconds: %+v", a.short)
 	}
-	if !a.week.resetAt.Equal(at("Dec 20 20:00")) || a.week.used != 10 {
+	if !a.week.resetAt.Equal(at("Dec 20 20:00")) || a.week.used != 10 || a.week.length != weekLength {
 		t.Errorf("secondary from reset-after-seconds: %+v", a.week)
 	}
 	if !a.blocked {

@@ -35,6 +35,7 @@ type decision struct {
 	Candidates []string  `json:"candidates"`
 	Chosen     string    `json:"chosen,omitempty"`
 	Label      string    `json:"label,omitempty"`
+	Group      string    `json:"group,omitempty"` // the chosen account's group; empty when the core chooses
 	Reason     string    `json:"reason"`
 }
 
@@ -45,7 +46,8 @@ var st = struct {
 	snap       *snapshot
 	lastErr    string
 	lastErrAt  time.Time
-	decisions  []decision // newest first
+	decisions  []decision          // newest first
+	history    map[string][]sample // by account ID, oldest first
 }{}
 
 func handleMethod(method string, body []byte) ([]byte, error) {
@@ -107,7 +109,7 @@ func registration() map[string]any {
 	return map[string]any{
 		"schema_version": pluginSchema,
 		"metadata": map[string]any{
-			"Name":             "Reset First",
+			"Name":             "Resets Next",
 			"Version":          pluginVersion,
 			"Author":           "isinghmitesh",
 			"Logo":             logoURL,
@@ -176,21 +178,21 @@ func advise(body []byte, now time.Time) ([]byte, error) {
 	}
 	switch {
 	case !st.configured:
-		return decline("Left to the core: the plugin has no config yet")
+		return decline("The plugin has no config yet")
 	case st.snap == nil:
-		why := "Left to the core: no quota read yet"
+		why := "No quota read yet"
 		if st.lastErr != "" {
 			why += " (" + st.lastErr + ")"
 		}
 		return decline(why)
 	case now.Sub(st.snap.fetchedAt) > staleAfter(st.cfg):
-		return decline(fmt.Sprintf("Left to the core: the last quota read is %s old", now.Sub(st.snap.fetchedAt).Round(time.Second)))
+		return decline(fmt.Sprintf("The last quota read is %s old", now.Sub(st.snap.fetchedAt).Round(time.Second)))
 	}
 	p, ok := choose(rank(cands, st.snap.accounts, now, st.cfg.rules))
 	if !ok {
-		return decline("Left to the core: no candidate has quota data")
+		return decline("No offered account has quota data")
 	}
-	d.Chosen, d.Label, d.Reason = p.ID, p.Label, p.Group+": "+p.Reason
+	d.Chosen, d.Label, d.Group, d.Reason = p.ID, p.Label, p.Group, p.Reason
 	record(d)
 	return okEnvelope(map[string]any{"AuthID": p.ID, "Handled": true})
 }
@@ -220,7 +222,7 @@ func registerManagement() ([]byte, error) {
 			{"Method": "GET", "Path": "resetfirst/ranking", "Description": "Each provider's accounts in the order new sessions get them, with the reasons."},
 		},
 		"resources": []map[string]string{
-			{"Path": "status", "Menu": "Reset First", "Description": "Ranking page. Signs in with the management key."},
+			{"Path": "status", "Menu": "Resets Next", "Description": "Account order page. Signs in with the management key."},
 		},
 	})
 }
@@ -237,9 +239,11 @@ type notOffered struct {
 }
 
 type providerRanking struct {
-	Provider   string       `json:"provider"`
-	Places     []place      `json:"places"`
-	NotOffered []notOffered `json:"not_offered,omitempty"`
+	Provider       string       `json:"provider"`
+	QuotaSupported bool         `json:"quota_supported"` // the provider sends quota headers the plugin reads
+	Next           string       `json:"next,omitempty"`  // the account a new session gets; empty when the core chooses
+	Places         []place      `json:"places"`
+	NotOffered     []notOffered `json:"not_offered,omitempty"`
 }
 
 type status struct {
@@ -292,7 +296,7 @@ func report(now time.Time) status {
 		a := st.snap.accounts[id]
 		pr := byProvider[a.provider]
 		if pr == nil {
-			pr = &providerRanking{Provider: a.provider, Places: []place{}}
+			pr = &providerRanking{Provider: a.provider, QuotaSupported: readsQuota(a.provider), Places: []place{}}
 			byProvider[a.provider] = pr
 			names = append(names, a.provider)
 		}
@@ -300,7 +304,7 @@ func report(now time.Time) status {
 		case a.disabled:
 			pr.NotOffered = append(pr.NotOffered, notOffered{ID: id, Label: a.label, Why: "Disabled"})
 		case a.unavailable:
-			pr.NotOffered = append(pr.NotOffered, notOffered{ID: id, Label: a.label, Why: "Cooling down in the core"})
+			pr.NotOffered = append(pr.NotOffered, notOffered{ID: id, Label: a.label, Why: "Cooling down"})
 		default:
 			cands[a.provider] = append(cands[a.provider], candidate{ID: id, Provider: a.provider, Priority: a.priority})
 		}
@@ -309,6 +313,12 @@ func report(now time.Time) status {
 	for _, name := range names {
 		pr := byProvider[name]
 		pr.Places = append(pr.Places, rank(cands[name], st.snap.accounts, now, st.cfg.rules)...)
+		for i := range pr.Places {
+			pr.Places[i].History = historyOf(pr.Places[i].ID)
+		}
+		if p, ok := choose(pr.Places); ok && !out.Stale {
+			pr.Next = p.ID
+		}
 		out.Providers = append(out.Providers, *pr)
 	}
 	return out

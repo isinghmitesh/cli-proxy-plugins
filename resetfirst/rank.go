@@ -33,12 +33,15 @@ type place struct {
 	Reason   string      `json:"reason"`
 	Week     *windowView `json:"week,omitempty"`
 	FiveHour *windowView `json:"five_hour,omitempty"`
+	History  [][]any     `json:"history,omitempty"` // [unix seconds, weekly %, 5-hour %] samples, oldest first; null when unknown
 }
 
 type windowView struct {
 	UsedPercent float64   `json:"used_percent"`
 	Running     bool      `json:"running"`
 	ResetsAt    time.Time `json:"resets_at,omitzero"`
+	StartsAt    time.Time `json:"starts_at,omitzero"` // when the running window began, if its length is known
+	Blocked     bool      `json:"blocked,omitempty"`  // the provider refused requests in this window
 }
 
 type ranked struct {
@@ -146,7 +149,7 @@ func holdBack(e *ranked, r rules, now time.Time) (string, time.Time) {
 		case w.blocked:
 			why = append(why, name+" window refused requests")
 		case w.used >= gate:
-			why = append(why, fmt.Sprintf("%s window %s used, gate %s", name, pct(w.used), pct(gate)))
+			why = append(why, fmt.Sprintf("%s window %s used, limit %s", name, pct(w.used), pct(gate)))
 		default:
 			return
 		}
@@ -179,7 +182,8 @@ func holdBack(e *ranked, r rules, now time.Time) (string, time.Time) {
 	if len(why) == 0 {
 		return "", time.Time{}
 	}
-	return "Held back: " + strings.Join(why, "; "), until
+	s := strings.Join(why, "; ")
+	return strings.ToUpper(s[:1]) + s[1:], until
 }
 
 // orderReady sorts ready accounts by weekly reset with tie groups, and gives
@@ -242,7 +246,7 @@ func orderReady(ready []*ranked, tie time.Duration) {
 				e.Reason = "No weekly window running"
 			case len(g) > 1:
 				e.TieGroup = gi + 1
-				e.Reason = fmt.Sprintf("Weekly reset within %s of the others in tie group %d, ordered by 5-hour reset", hours(tie), gi+1)
+				e.Reason = fmt.Sprintf("Weekly reset within %s of another account, so the 5-hour reset decides", hours(tie))
 			default:
 				e.Reason = "Ordered by weekly reset"
 			}
@@ -265,9 +269,12 @@ func view(w window, running bool) *windowView {
 	if !w.known {
 		return nil
 	}
-	v := &windowView{UsedPercent: math.Round(w.used*10) / 10, Running: running}
+	v := &windowView{UsedPercent: math.Round(w.used*10) / 10, Running: running, Blocked: w.blocked}
 	if running {
 		v.ResetsAt = w.resetAt
+		if w.length > 0 {
+			v.StartsAt = w.resetAt.Add(-w.length)
+		}
 	}
 	return v
 }

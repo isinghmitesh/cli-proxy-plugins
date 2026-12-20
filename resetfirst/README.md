@@ -1,6 +1,6 @@
-# Reset First
+# Resets Next
 
-Reset First is a [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) plugin for a pool of Claude and Codex subscriptions. It decides which account a new session gets: the one whose weekly quota resets soonest. Quota left on an account is lost when its week resets, so that account should be used first. The 5-hour window breaks ties and holds back accounts close to their limit.
+Resets Next is a [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) plugin for a pool of Claude and Codex subscriptions. It decides which account a new session gets: the one whose weekly quota resets soonest. Quota left on an account is lost when its week resets, so that account should be used first. The 5-hour window breaks ties and holds back accounts close to their limit.
 
 Running sessions keep their account. The core's session affinity stays in charge of existing sessions, and the core asks the plugin only when a session needs an account: its first request, or when the core replaces its binding because the account can no longer serve it.
 
@@ -46,7 +46,7 @@ The plugin runs on the same platforms as Fair Share: Linux (amd64, arm64), macOS
        - "https://raw.githubusercontent.com/isinghmitesh/cli-proxy-plugins/main/registry.json"
    ```
 
-3. Open the plugin store in the Management Center, find Reset First and install it.
+3. Open the plugin store in the Management Center, find Resets Next and install it.
 4. Give it the management key, as the next section shows.
 
 ### By hand
@@ -81,9 +81,17 @@ If the plugin has no key, or the key is refused, it leaves every new session to 
 
 ## Status page
 
-The Management Center lists the plugin as Reset First. The page shows each provider's accounts in the order new sessions get them, with each account's weekly and 5-hour use, when they reset and why the account is in its place. It also lists the plugin's last 40 answers to the core. The page signs in with the management key, which it takes from the Management Center when "Remember password" is on.
+The Management Center lists the plugin as Resets Next. Its page shows, for each provider:
+
+- A chart of each account's weekly or 5-hour use over the last 24 hours, one line per account. The account taking new sessions is the one whose line climbs. The plugin keeps this history in memory, so it starts over when the core restarts.
+- The accounts in the order new sessions get them, with the next one marked. Each account has a bar for its weekly and 5-hour windows. A tick on the bar marks how much of the window has passed, and the line under it gives the average rate of use since the window started and where that rate leads before the reset.
+- Why an account is held back, and which accounts are disabled or cooling down.
+
+Providers that send no quota headers, such as Antigravity, MiniMax and xAI, are listed together, since the core picks their accounts. The page also lists the plugin's last 40 answers to the core. It signs in with the management key, which it takes from the Management Center when "Remember password" is on.
 
 The same data is JSON at `GET /v0/management/resetfirst/ranking`, which needs the management key.
+
+The plugin's ID is still `resetfirst`, from its first name, Reset First. The ID is what `config.yaml`, the routes and the release tags use.
 
 ## Limits
 

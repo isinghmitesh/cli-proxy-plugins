@@ -9,26 +9,39 @@
 # the agy models (FAIRSHARE_AGY_MODEL, FAIRSHARE_AGY_MODELS) filled in. It downloads
 # this file from GitHub at the tag of the plugin version the proxy runs.
 #
-# For each agent it finds in your home folder:
+# By default, it checks for Claude Code, Codex and agy, installs any missing ones
+# using each vendor's official installer (--no-install skips installing), and sets
+# up whichever are present:
 #   Claude Code  ~/.claude/settings.json: ANTHROPIC_BASE_URL and ANTHROPIC_AUTH_TOKEN under "env".
 #   Codex        ~/.codex/config.toml: a "fairshare" model provider, made the default.
 #   agy          ~/.gemini/antigravity-cli/settings.json: modelProvider "gemini", a default model
 #                and team models. Your shell profile gets GOOGLE_GEMINI_BASE_URL and GEMINI_API_KEY.
 # The key is saved once in ~/.config/fairshare/key, readable only by you. Each file is copied to
 # <file>.fairshare-<time> before it changes. Run it again to change the key; --undo removes it all.
-# The only network request is the key check against the team proxy.
+# With --no-install, the only network request is the key check against the team proxy.
 set -eu
 
 BASE="${FAIRSHARE_URL:-}"
 AGY_MODEL="${FAIRSHARE_AGY_MODEL:-}"
 AGY_MODELS="${FAIRSHARE_AGY_MODELS:-}"
+CLAUDE_INSTALL_URL="${FAIRSHARE_CLAUDE_INSTALL_URL:-https://claude.ai/install.sh}"
+CODEX_INSTALL_URL="${FAIRSHARE_CODEX_INSTALL_URL:-https://chatgpt.com/codex/install.sh}"
+AGY_INSTALL_URL="${FAIRSHARE_AGY_INSTALL_URL:-https://antigravity.google/cli/install.sh}"
 
 MODE=install
-case "${1:-}" in
-  --undo|undo) MODE=undo ;;
-  "") ;;
-  *) echo "usage: setup.sh [--undo]" >&2; exit 2 ;;
+NO_INSTALL=0
+case "${FAIRSHARE_NO_INSTALL:-0}" in
+  1|true|TRUE|yes|YES) NO_INSTALL=1 ;;
 esac
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --undo|undo) MODE=undo ;;
+    --no-install) NO_INSTALL=1 ;;
+    "") ;;
+    *) echo "usage: setup.sh [--undo] [--no-install]" >&2; exit 2 ;;
+  esac
+  shift
+done
 
 DIR="$HOME/.config/fairshare"
 KEYFILE="$DIR/key"
@@ -39,6 +52,10 @@ END="# <<< fairshare <<<"
 CLAUDE_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 CODEX_DIR="${CODEX_HOME:-$HOME/.codex}"
 AGY_DIR="$HOME/.gemini/antigravity-cli"
+
+trap 'rm -f "$DIR/.install.$$" 2>/dev/null || true' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'fairshare setup: %s\n' "$*" >&2; exit 1; }
@@ -155,8 +172,34 @@ strip_block() {
   replace_with "$1" "$1.tg.$$"
 }
 
+# ---- Installing missing agents ----
+run_installer() { # shell url
+  inst_sh="$1"; inst_url="$2"
+  if ! command -v "$inst_sh" >/dev/null 2>&1; then
+    say "  needs $inst_sh to run the installer"
+    return 1
+  fi
+  tmp_inst="$DIR/.install.$$"
+  rm -f "$tmp_inst"
+  if command -v curl >/dev/null 2>&1; then
+    curl -fsSL --connect-timeout 20 -m 60 -o "$tmp_inst" "$inst_url" || { rm -f "$tmp_inst"; return 1; }
+  elif command -v wget >/dev/null 2>&1; then
+    tries=""
+    wget --help 2>&1 | grep -q -e '--tries' && tries="--tries=1"
+    wget -q -T 20 $tries -O "$tmp_inst" "$inst_url" || { rm -f "$tmp_inst"; return 1; }
+  else
+    say "  needs curl or wget to download the installer"
+    return 1
+  fi
+  rc=0
+  "$inst_sh" "$tmp_inst" < /dev/null || rc=$?
+  rm -f "$tmp_inst"
+  return "$rc"
+}
+
 # ---- Claude Code ----
-claude_found() { command -v claude >/dev/null 2>&1 || [ -d "$CLAUDE_DIR" ]; }
+claude_installed() { command -v claude >/dev/null 2>&1 || [ -x "$HOME/.local/bin/claude" ]; }
+claude_cli_install() { run_installer bash "$CLAUDE_INSTALL_URL"; }
 claude_install() {
   f="$CLAUDE_DIR/settings.json"
   mkdir -p "$CLAUDE_DIR"
@@ -177,7 +220,8 @@ claude_undo() {
 }
 
 # ---- Codex ----
-codex_found() { command -v codex >/dev/null 2>&1 || [ -d "$CODEX_DIR" ]; }
+codex_installed() { command -v codex >/dev/null 2>&1 || [ -x "$HOME/.local/bin/codex" ] || { [ -n "${CODEX_INSTALL_DIR:-}" ] && [ -x "$CODEX_INSTALL_DIR/codex" ]; }; }
+codex_cli_install() { ( export CODEX_NON_INTERACTIVE=1; run_installer sh "$CODEX_INSTALL_URL" ); }
 codex_clean() {
   f="$1"
   [ -f "$f" ] || return 0
@@ -229,7 +273,8 @@ codex_undo() {
 }
 
 # ---- Antigravity CLI (agy) ----
-agy_found() { command -v agy >/dev/null 2>&1 || [ -x "$HOME/.local/bin/agy" ] || [ -d "$AGY_DIR" ]; }
+agy_installed() { command -v agy >/dev/null 2>&1 || [ -x "$HOME/.local/bin/agy" ]; }
+agy_cli_install() { run_installer bash "$AGY_INSTALL_URL"; }
 want_profile() {
   sh_name=$(basename "${SHELL:-sh}")
   case "$1" in
@@ -293,9 +338,9 @@ agy_undo() {
 if [ "$MODE" = undo ]; then
   KEY=$( [ -f "$KEYFILE" ] && cat "$KEYFILE" || true )
   say "Removing the team proxy setup:"
-  claude_found && { claude_undo || say "  Claude Code: could not edit its settings, left as they were"; }
-  codex_found && { codex_undo || say "  Codex: could not edit its config, left as it was"; }
-  agy_found && { agy_undo || say "  agy: could not edit its settings, left as they were"; }
+  claude_undo || say "  Claude Code: could not edit its settings, left as they were"
+  codex_undo || say "  Codex: could not edit its config, left as it was"
+  agy_undo || say "  agy: could not edit its settings, left as they were"
   rm -f "$KEYFILE" "$STATE"
   rmdir "$DIR" 2>/dev/null || true
   say "Done. Open a new terminal. Backups end in .fairshare-$STAMP"
@@ -350,9 +395,44 @@ chmod 700 "$DIR"
 
 say "Setting up the team proxy at $BASE:"
 found=0
-if claude_found; then found=1; claude_install || say "  Claude Code: could not edit its settings, left as they were"; else say "  Claude Code: not found, skipped"; fi
-if codex_found; then found=1; codex_install || say "  Codex: could not edit its config, left as it was"; else say "  Codex: not found, skipped"; fi
-if agy_found; then found=1; agy_install || say "  agy: could not edit its settings, left as they were"; else say "  agy: not found, skipped"; fi
-[ "$found" = 1 ] || say "  No supported agents found. Install one and run this again."
-say "Done. Open a new terminal so agy picks up the new variables."
+installed_any=0
+setup_agent() { # label check_fn dir_path cli_install_fn cfg_install_fn fail_msg
+  ag_label="$1"; ag_check="$2"; ag_dir="$3"; ag_cli="$4"; ag_cfg="$5"; ag_fail="$6"
+  if ! "$ag_check"; then
+    if [ "$NO_INSTALL" = 1 ]; then
+      if [ -d "$ag_dir" ]; then
+        found=1
+        "$ag_cfg" || say "  $ag_label: could not edit its $ag_fail"
+      else
+        say "  $ag_label: not found, skipped"
+      fi
+      return 0
+    fi
+    say "  $ag_label: not found, installing..."
+    if "$ag_cli" && "$ag_check"; then
+      installed_any=1
+    else
+      say "  $ag_label: install failed, skipped"
+      return 0
+    fi
+  fi
+  found=1
+  "$ag_cfg" || say "  $ag_label: could not edit its $ag_fail"
+}
+
+setup_agent "Claude Code" claude_installed "$CLAUDE_DIR" claude_cli_install claude_install "settings, left as they were"
+setup_agent "Codex" codex_installed "$CODEX_DIR" codex_cli_install codex_install "config, left as it was"
+setup_agent "agy" agy_installed "$AGY_DIR" agy_cli_install agy_install "settings, left as they were"
+
+if [ "$found" != 1 ]; then
+  if [ "$NO_INSTALL" = 1 ]; then
+    say "  No supported agents found. Install one and run this again."
+  else
+    say "  No supported agents could be set up. Install one by hand and run this again."
+  fi
+elif [ "$installed_any" = 1 ]; then
+  say "Done. Open a new terminal so the new commands and variables are on your PATH."
+else
+  say "Done. Open a new terminal so agy picks up the new variables."
+fi
 say "Backups end in .fairshare-$STAMP. To undo: curl -fsSL https://raw.githubusercontent.com/isinghmitesh/cli-proxy-plugins/main/fairshare/setup.sh | sh -s -- --undo"

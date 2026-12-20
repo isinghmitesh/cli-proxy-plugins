@@ -108,6 +108,8 @@ await run("app key signs in as admin", { stored: MK, publicURL: "https://host.ex
   await api.addUser("carol");
   const t = ids.out.text;
   assert(t.includes("ANTHROPIC_BASE_URL=https://host.example.ts.net\n"), "base url not public_url: " + t.slice(t.indexOf("Claude"), t.indexOf("Claude") + 120));
+  assert(t.includes("checks for Claude Code, Codex and agy, installs any missing ones"), "setup install/skip text missing");
+  assert(t.includes("replace sh with sh -s -- --no-install") && t.includes("add -NoInstall before the closing quote"), "opt-out hint missing");
   assert(t.includes("Usage page: https://host.example.ts.net/v0/resource/plugins/fairshare/usage"), "usage link wrong");
   const vars = "FAIRSHARE_URL=https://host.example.ts.net FAIRSHARE_KEY=sk-team-" + "ab".repeat(24) +
     " FAIRSHARE_AGY_MODEL='Gemini 4 Hydrogen (High)' FAIRSHARE_AGY_MODELS='claude-opus-5-5 gpt-6.1-sol' sh";

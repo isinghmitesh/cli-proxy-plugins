@@ -8,7 +8,9 @@
 # the agy models (-AgyModel, -AgyModels) filled in. It downloads this file from
 # GitHub at the tag of the plugin version the proxy runs.
 #
-# For each agent it finds:
+# By default, it checks for Claude Code, Codex and agy, installs any missing ones
+# using each vendor's official installer (-NoInstall skips installing), and sets
+# up whichever are present:
 #   Claude Code  %USERPROFILE%\.claude\settings.json: ANTHROPIC_BASE_URL and ANTHROPIC_AUTH_TOKEN under "env".
 #   Codex        %USERPROFILE%\.codex\config.toml: a "fairshare" model provider, made the default.
 #                Codex reads the key from the FAIRSHARE_KEY environment variable.
@@ -16,8 +18,8 @@
 #                model and team models, plus the GOOGLE_GEMINI_BASE_URL and GEMINI_API_KEY variables.
 # Environment variables are set for your Windows user, so new terminals get them. -Undo puts back
 # any value they replaced. Each file is copied to <file>.fairshare-<time> before it changes.
-# Run it again to change the key. The only network request is the key check against the team proxy.
-param([string]$Key = "", [switch]$Undo, [string]$Url = "", [string]$AgyModel = "", [string]$AgyModels = "")
+# Run it again to change the key. With -NoInstall, the only network request is the key check against the team proxy.
+param([string]$Key = "", [switch]$Undo, [string]$Url = "", [string]$AgyModel = "", [string]$AgyModels = "", [switch]$NoInstall)
 
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
@@ -27,6 +29,11 @@ $Base = $Url
 if (-not $Base -and $env:FAIRSHARE_URL) { $Base = $env:FAIRSHARE_URL }
 if (-not $PSBoundParameters.ContainsKey("AgyModel") -and $env:FAIRSHARE_AGY_MODEL) { $AgyModel = $env:FAIRSHARE_AGY_MODEL }
 if (-not $PSBoundParameters.ContainsKey("AgyModels") -and $env:FAIRSHARE_AGY_MODELS) { $AgyModels = $env:FAIRSHARE_AGY_MODELS }
+$SkipInstall = $NoInstall.IsPresent -or ($env:FAIRSHARE_NO_INSTALL -match '^(?i:1|true|yes)$')
+$ClaudeInstallUrl = if ($env:FAIRSHARE_CLAUDE_INSTALL_URL) { $env:FAIRSHARE_CLAUDE_INSTALL_URL } else { "https://claude.ai/install.ps1" }
+$CodexInstallUrl = if ($env:FAIRSHARE_CODEX_INSTALL_URL) { $env:FAIRSHARE_CODEX_INSTALL_URL } else { "https://chatgpt.com/codex/install.ps1" }
+$AgyInstallUrl = if ($env:FAIRSHARE_AGY_INSTALL_URL) { $env:FAIRSHARE_AGY_INSTALL_URL } else { "https://antigravity.google/cli/install.ps1" }
+$LocalAppData = $env:LOCALAPPDATA
 
 $H = $env:USERPROFILE
 if (-not $H) { $H = $HOME }
@@ -337,8 +344,50 @@ function New-Ops { return , (New-Object System.Collections.ArrayList) }
 
 function Find-Command([string]$n) { return $null -ne (Get-Command $n -ErrorAction SilentlyContinue) }
 
+function Invoke-RemoteInstaller([string]$InstallerUrl, [hashtable]$ExtraEnv = @{}) {
+  $tmp = [IO.Path]::Combine([IO.Path]::GetTempPath(), ("fairshare-inst-" + [guid]::NewGuid().ToString("N") + ".ps1"))
+  $psExe = [Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
+  if (-not $psExe) {
+    $psExe = if ($PSVersionTable.PSVersion.Major -ge 6) { "pwsh" } else { "powershell.exe" }
+  }
+  if ([Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProcess -and $env:SystemRoot) {
+    $nativePs = [IO.Path]::Combine($env:SystemRoot, "Sysnative", "WindowsPowerShell", "v1.0", "powershell.exe")
+    if ([IO.File]::Exists($nativePs)) { $psExe = $nativePs }
+  }
+  $saved = @{}
+  foreach ($k in $ExtraEnv.Keys) {
+    $saved[$k] = [Environment]::GetEnvironmentVariable($k, "Process")
+    [Environment]::SetEnvironmentVariable($k, [string]$ExtraEnv[$k], "Process")
+  }
+  $savedScriptEnv = [Environment]::GetEnvironmentVariable("FAIRSHARE_INSTALLER_SCRIPT", "Process")
+  $prevPref = $ErrorActionPreference
+  try {
+    Invoke-WebRequest -UseBasicParsing -TimeoutSec 30 -Uri $InstallerUrl -OutFile $tmp -ErrorAction Stop
+    [Environment]::SetEnvironmentVariable("FAIRSHARE_INSTALLER_SCRIPT", $tmp, "Process")
+    $ErrorActionPreference = "Continue"
+    $global:LASTEXITCODE = 0
+    & $psExe -NoProfile -NonInteractive -Command 'try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072 } catch {}; & ([scriptblock]::Create([IO.File]::ReadAllText($env:FAIRSHARE_INSTALLER_SCRIPT, [Text.Encoding]::UTF8)))' | Out-Host
+    $ok = ($LASTEXITCODE -eq 0)
+    $global:LASTEXITCODE = 0
+    return $ok
+  } catch {
+    Say ("    " + $_.Exception.Message)
+    return $false
+  } finally {
+    $ErrorActionPreference = $prevPref
+    [Environment]::SetEnvironmentVariable("FAIRSHARE_INSTALLER_SCRIPT", $savedScriptEnv, "Process")
+    foreach ($k in $ExtraEnv.Keys) {
+      [Environment]::SetEnvironmentVariable($k, $saved[$k], "Process")
+    }
+    if ([IO.File]::Exists($tmp)) { [IO.File]::Delete($tmp) }
+  }
+}
+
 # ---- Claude Code ----
-function Test-Claude { return (Find-Command "claude") -or [IO.Directory]::Exists($ClaudeDir) }
+function Test-ClaudeInstalled {
+  return (Find-Command "claude") -or [IO.File]::Exists([IO.Path]::Combine($H, ".local", "bin", "claude.exe"))
+}
+function Install-ClaudeCli { return Invoke-RemoteInstaller $ClaudeInstallUrl }
 function Install-Claude {
   $f = [IO.Path]::Combine($ClaudeDir, "settings.json")
   [void][IO.Directory]::CreateDirectory($ClaudeDir)
@@ -362,7 +411,13 @@ function Undo-Claude([string]$oldKey) {
 }
 
 # ---- Codex ----
-function Test-Codex { return (Find-Command "codex") -or [IO.Directory]::Exists($CodexDir) }
+function Test-CodexInstalled {
+  return (Find-Command "codex") -or
+    ([bool]$env:CODEX_INSTALL_DIR -and [IO.File]::Exists([IO.Path]::Combine($env:CODEX_INSTALL_DIR, "codex.exe"))) -or
+    ([bool]$LocalAppData -and [IO.File]::Exists([IO.Path]::Combine($LocalAppData, "Programs", "OpenAI", "Codex", "bin", "codex.exe"))) -or
+    [IO.File]::Exists([IO.Path]::Combine($H, ".local", "bin", "codex.exe"))
+}
+function Install-CodexCli { return Invoke-RemoteInstaller $CodexInstallUrl @{ CODEX_NON_INTERACTIVE = "1" } }
 function Clear-Codex([string]$t) {
   $out = New-Object System.Collections.Generic.List[string]
   foreach ($l in (Split-Lines $t)) {
@@ -407,9 +462,12 @@ function Undo-Codex {
 }
 
 # ---- Antigravity CLI (agy) ----
-function Test-Agy {
-  return (Find-Command "agy") -or [IO.File]::Exists([IO.Path]::Combine($H, ".local", "bin", "agy.exe")) -or [IO.Directory]::Exists($AgyDir)
+function Test-AgyInstalled {
+  return (Find-Command "agy") -or
+    ([bool]$LocalAppData -and [IO.File]::Exists([IO.Path]::Combine($LocalAppData, "agy", "bin", "agy.exe"))) -or
+    [IO.File]::Exists([IO.Path]::Combine($H, ".local", "bin", "agy.exe"))
 }
+function Install-AgyCli { return Invoke-RemoteInstaller $AgyInstallUrl }
 function Install-Agy {
   $f = [IO.Path]::Combine($AgyDir, "settings.json")
   [void][IO.Directory]::CreateDirectory($AgyDir)
@@ -463,6 +521,30 @@ function Save-State {
   [IO.File]::WriteAllLines($StateFile, $lines.ToArray())
 }
 
+function Setup-Agent([string]$Label, [scriptblock]$Check, [string]$ConfigDir, [scriptblock]$InstallCli, [scriptblock]$Configure, [string]$Noun, [string]$Pronoun) {
+  if (-not (& $Check)) {
+    if ($SkipInstall) {
+      if (-not [IO.Directory]::Exists($ConfigDir)) {
+        Say ("  " + $Label + ": not found, skipped")
+        return
+      }
+    } else {
+      Say ("  " + $Label + ": not found, installing...")
+      if ((& $InstallCli) -and (& $Check)) {
+        $script:installedAny = $true
+      } else {
+        Say ("  " + $Label + ": install failed, skipped")
+        return
+      }
+    }
+  }
+  $script:found = $true
+  try { & $Configure } catch {
+    $verb = if ($Pronoun -ceq "it") { "was" } else { "were" }
+    Say ("  " + $Label + ": could not edit its " + $Noun + " (" + $_.Exception.Message + "), left as " + $Pronoun + " " + $verb)
+  }
+}
+
 function Invoke-Setup {
   if ($PSVersionTable.PSVersion.Major -ge 6 -and -not $IsWindows -and -not $EnvFile) {
     throw "this script is for Windows. On a Mac or Linux, use setup.sh instead."
@@ -473,9 +555,9 @@ function Invoke-Setup {
     if ($null -ne $old["agy_model"]) { $AgyModel = $old["agy_model"] }
     $oldKey = $old["set.FAIRSHARE_KEY"]
     Say "Removing the team proxy setup:"
-    if (Test-Claude) { try { Undo-Claude $oldKey } catch { Say ("  Claude Code: could not edit its settings (" + $_.Exception.Message + "), left as they were") } }
-    if (Test-Codex) { try { Undo-Codex } catch { Say ("  Codex: could not edit its config (" + $_.Exception.Message + "), left as it was") } }
-    if (Test-Agy) { try { Undo-Agy } catch { Say ("  agy: could not edit its settings (" + $_.Exception.Message + "), left as they were") } }
+    try { Undo-Claude $oldKey } catch { Say ("  Claude Code: could not edit its settings (" + $_.Exception.Message + "), left as they were") }
+    try { Undo-Codex } catch { Say ("  Codex: could not edit its config (" + $_.Exception.Message + "), left as it was") }
+    try { Undo-Agy } catch { Say ("  agy: could not edit its settings (" + $_.Exception.Message + "), left as they were") }
     foreach ($n in $EnvNames) {
       $was = $old["set." + $n]
       if ($null -eq $was -or (Get-UserEnv $n) -cne $was) { continue }
@@ -529,21 +611,19 @@ function Invoke-Setup {
   Set-TeamEnv "FAIRSHARE_KEY" $Key
 
   Say ("Setting up the team proxy at " + $Base + ":")
-  $found = $false
-  if (Test-Claude) {
-    $found = $true
-    try { Install-Claude } catch { Say ("  Claude Code: could not edit its settings (" + $_.Exception.Message + "), left as they were") }
-  } else { Say "  Claude Code: not found, skipped" }
-  if (Test-Codex) {
-    $found = $true
-    try { Install-Codex } catch { Say ("  Codex: could not edit its config (" + $_.Exception.Message + "), left as it was") }
-  } else { Say "  Codex: not found, skipped" }
-  if (Test-Agy) {
-    $found = $true
-    try { Install-Agy } catch { Say ("  agy: could not edit its settings (" + $_.Exception.Message + "), left as they were") }
-  } else { Say "  agy: not found, skipped" }
-  if (-not $found) { Say "  No supported agents found. Install one and run this again." }
-  Say "Done. This window is ready. Close and reopen your terminal app, and restart editors such as VS Code, so they get the new variables."
+  $script:found = $false
+  $script:installedAny = $false
+  Setup-Agent "Claude Code" { Test-ClaudeInstalled } $ClaudeDir { Install-ClaudeCli } { Install-Claude } "settings" "they"
+  Setup-Agent "Codex" { Test-CodexInstalled } $CodexDir { Install-CodexCli } { Install-Codex } "config" "it"
+  Setup-Agent "agy" { Test-AgyInstalled } $AgyDir { Install-AgyCli } { Install-Agy } "settings" "they"
+  if (-not $script:found) {
+    if ($SkipInstall) { Say "  No supported agents found. Install one and run this again." }
+    else { Say "  No supported agents could be set up. Install one by hand and run this again." }
+  } elseif ($script:installedAny) {
+    Say "Done. Close and reopen your terminal app, and restart editors such as VS Code, so they get the new tools and variables."
+  } else {
+    Say "Done. This window is ready. Close and reopen your terminal app, and restart editors such as VS Code, so they get the new variables."
+  }
   Say ("Backups end in .fairshare-" + $Stamp + ". To undo:")
   Say "  & ([scriptblock]::Create((irm https://raw.githubusercontent.com/isinghmitesh/cli-proxy-plugins/main/fairshare/setup.ps1))) -Undo"
 }

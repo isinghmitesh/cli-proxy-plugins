@@ -48,14 +48,28 @@ same "$T/a-codex" "$T/b-codex" "codex config matches apart from how the key is r
 grep -q '^env_key = "FAIRSHARE_KEY"$' "$B/.codex/config.toml" && ok "codex reads FAIRSHARE_KEY" || bad "codex env_key"
 grep -qx "FAIRSHARE_KEY=$KEY" "$T/userenv" && grep -qx "GEMINI_API_KEY=$KEY" "$T/userenv" && grep -qx "GOOGLE_GEMINI_BASE_URL=$URL" "$T/userenv" && ok "user variables set" || { bad "user variables"; cat "$T/userenv"; }
 grep -q '^prev.GEMINI_API_KEY=my-own-google-key$' "$B/.config/fairshare/setup-state" && ok "previous GEMINI_API_KEY remembered" || bad "prev not remembered"
+T3F=.t3/userdata/settings.json
+same "$A/$T3F" "$B/$T3F" "T3 Code settings match the Mac script"
+node -e '
+  const [f, url, key] = process.argv.slice(1);
+  const o = JSON.parse(require("fs").readFileSync(f)), a = o.providerInstances.antigravity;
+  const env = a.environment.filter(e => e && e.name === "GOOGLE_GEMINI_BASE_URL");
+  const ok = a.config.authMethod === "gemini-api-key" && a.config.apiKey === key && a.config.binaryPath === "/opt/agy" &&
+    a.enabled === true && env.length === 1 && env[0].value === url && env[0].sensitive === false &&
+    a.environment[0].name === "HTTPS_PROXY" && a.environment[1] === "odd" &&
+    o.providerInstances.codex.environment[0].value === "keep" && o.theme === "dark";
+  process.exit(ok ? 0 : 1)' "$A/$T3F" "$URL" "$KEY" && ok "T3 Code Antigravity signs in with the key and gets the base URL" || { bad "T3 Code settings"; cat "$A/$T3F"; }
+grep -q 'In T3 Code, pick Gemini 4 Hydrogen (High) as the Antigravity model.' "$T/ps-install.txt" && ok "setup.ps1 names the T3 Code model" || bad "setup.ps1 T3 Code hint"
 grep -qx "GOOGLE_GEMINI_BASE_URL=$URL" "$A/.config/environment.d/fairshare.conf" && ok "Linux desktop apps get GOOGLE_GEMINI_BASE_URL" || { bad "environment.d"; cat "$A/.config/environment.d/fairshare.conf"; }
 ! grep -q 'GEMINI_API_KEY' "$A/.config/environment.d/fairshare.conf" && ok "the key stays out of environment.d" || bad "key in environment.d"
 
 echo "== second install changes nothing"
-mkdir -p "$T/snap"; for f in .claude/settings.json .codex/config.toml .gemini/antigravity-cli/settings.json; do cp "$B/$f" "$T/snap/$(echo $f | tr / _)"; done
+mkdir -p "$T/snap"; for f in .claude/settings.json .codex/config.toml .gemini/antigravity-cli/settings.json $T3F; do cp "$B/$f" "$T/snap/$(echo $f | tr / _)"; done
 cp "$T/userenv" "$T/snap/userenv"; cp "$B/.config/fairshare/setup-state" "$T/snap/state"
 runps "$B" >/dev/null   # no -Key: uses the saved FAIRSHARE_KEY
-for f in .claude/settings.json .codex/config.toml .gemini/antigravity-cli/settings.json; do same "$T/snap/$(echo $f | tr / _)" "$B/$f" "rerun keeps $f"; done
+for f in .claude/settings.json .codex/config.toml .gemini/antigravity-cli/settings.json $T3F; do same "$T/snap/$(echo $f | tr / _)" "$B/$f" "rerun keeps $f"; done
+cp "$A/$T3F" "$T/a-t3"; runsh "$A" >/dev/null
+same "$T/a-t3" "$A/$T3F" "setup.sh rerun keeps $T3F"
 same "$T/snap/userenv" "$T/userenv" "rerun keeps user variables"
 same "$T/snap/state" "$B/.config/fairshare/setup-state" "rerun keeps state, including the previous GEMINI_API_KEY"
 
@@ -65,6 +79,11 @@ runps "$B" -Undo | tee "$T/ps-undo.txt"
 same "$A/.claude/settings.json" "$B/.claude/settings.json" "claude undo matches the Mac script"
 same "$A/.gemini/antigravity-cli/settings.json" "$B/.gemini/antigravity-cli/settings.json" "agy undo matches the Mac script"
 same "$O/.codex/config.toml" "$B/.codex/config.toml" "codex undo restores the file byte for byte"
+same "$A/$T3F" "$B/$T3F" "T3 Code undo matches the Mac script"
+node -e '
+  const fs = require("fs"), a = JSON.parse(fs.readFileSync(process.argv[1])), b = JSON.parse(fs.readFileSync(process.argv[2]));
+  delete a.providerInstances.antigravity.config.apiKey;
+  process.exit(JSON.stringify(a) === JSON.stringify(b) ? 0 : 1)' "$O/$T3F" "$B/$T3F" && ok "T3 Code undo equals the original, without the key" || { bad "T3 Code undo content"; cat "$B/$T3F"; }
 [ ! -e "$A/.config/environment.d/fairshare.conf" ] && ok "undo removes the environment.d file" || bad "environment.d left after undo"
 node -e 'const fs=require("fs");const a=JSON.parse(fs.readFileSync(process.argv[1]));const b=JSON.parse(fs.readFileSync(process.argv[2]));process.exit(JSON.stringify(a)===JSON.stringify(b)?0:1)' "$O/.claude/settings.json" "$B/.claude/settings.json" && ok "claude undo equals the original" || bad "claude undo content"
 [ "$(cat "$T/userenv")" = "GEMINI_API_KEY=my-own-google-key" ] && ok "undo put back GEMINI_API_KEY and removed the rest" || { bad "undo env"; cat "$T/userenv"; }
@@ -306,9 +325,27 @@ PL="$M/Library/LaunchAgents/fairshare.env.plist"
 grep -q "<string>$URL</string>" "$PL" && grep -q '<string>GOOGLE_GEMINI_BASE_URL</string>' "$PL" && ok "launchd agent written" || { bad "launchd agent"; cat "$T/mac.txt"; }
 [ "$(cat "$T/lc.val" 2>/dev/null)" = "$URL" ] && ok "launchctl setenv ran for this session" || { bad "launchctl setenv"; cat "$T/lc.log"; }
 [ ! -e "$M/.config/environment.d/fairshare.conf" ] && ok "no environment.d file on a Mac" || bad "environment.d on a Mac"
-grep -q 'Then restart T3 Code and pick Gemini 4 Hydrogen (High) as the model' "$T/mac.txt" && ok "T3 Code next step names the model" || { bad "T3 Code hint"; cat "$T/mac.txt"; }
+grep -q 'In T3 Code, pick Gemini 4 Hydrogen (High) as the Antigravity model.' "$T/mac.txt" && ok "T3 Code next step names the model" || { bad "T3 Code hint"; cat "$T/mac.txt"; }
 macsh --undo > "$T/mac-undo.txt"
 [ ! -e "$PL" ] && [ ! -e "$T/lc.val" ] && grep -q '^unsetenv GOOGLE_GEMINI_BASE_URL$' "$T/lc.log" && ok "undo removes the agent and the variable" || { bad "launchd undo"; cat "$T/lc.log" "$T/mac-undo.txt"; }
+
+echo "== T3 Code is set up only where it has run, and never turned on"
+for d in t1 t2 t3 t4; do mkdir -p "$T/$d"; done
+mkdir -p "$T/t3/.t3/userdata" "$T/t4/.t3/userdata"
+t3sh() { env -i PATH="$T/bin:$PATH" HOME="$1" SHELL=/bin/zsh FAIRSHARE_OS=Linux FAIRSHARE_URL="$URL" FAIRSHARE_KEY="$KEY" FAIRSHARE_JSON_TOOL=node sh "$P/setup.sh" "${2:-}" 2>&1; }
+t3ps() { env -i PATH="$T/bin:$PATH" HOME="$1" USERPROFILE="$1" TERM=dumb FAIRSHARE_USER_ENV_FILE="$1.userenv" FAIRSHARE_URL="$URL" \
+  "$PW" -NoProfile -NonInteractive -Command "& ([scriptblock]::Create([IO.File]::ReadAllText('$P/setup.ps1'))) -Key '$KEY'" 2>&1; }
+t3sh "$T/t1" > "$T/t1.txt"; t3ps "$T/t2" > "$T/t2.txt"
+[ ! -e "$T/t1/.t3" ] && [ ! -e "$T/t2/.t3" ] && ! grep -q 'T3 Code' "$T/t1.txt" "$T/t2.txt" && ok "no T3 Code folder: nothing written or said" || { bad "T3 Code without its folder"; cat "$T/t1.txt" "$T/t2.txt"; }
+t3sh "$T/t3" > "$T/t3.txt"; t3ps "$T/t4" > "$T/t4.txt"
+same "$T/t3/$T3F" "$T/t4/$T3F" "both scripts create the same T3 Code settings"
+node -e '
+  const a = JSON.parse(require("fs").readFileSync(process.argv[1])).providerInstances.antigravity;
+  process.exit(a.driver === "antigravity" && !("enabled" in a) && a.config.authMethod === "gemini-api-key" && a.environment.length === 1 ? 0 : 1)' "$T/t3/$T3F" \
+  && ok "a new Antigravity entry signs in with the key and stays off" || { bad "new T3 Code entry"; cat "$T/t3/$T3F"; }
+[ "$(ls -l "$T/t3/$T3F" | cut -c1-10)" = "-rw-------" ] && ok "setup.sh makes T3 Code settings mode 600" || { bad "T3 Code settings mode"; ls -l "$T/t3/$T3F"; }
+t3sh "$T/t3" --undo >/dev/null
+[ "$(tr -d ' \n' < "$T/t3/$T3F")" = '{"providerInstances":{"antigravity":{"driver":"antigravity"}}}' ] && ok "undo leaves only the driver" || { bad "T3 Code undo of a new entry"; cat "$T/t3/$T3F"; }
 
 echo "RESULT pass=$pass fail=$fail"
 if [ "$fail" = 0 ]; then rm -rf "$T"; else echo "files kept in $T"; exit 1; fi

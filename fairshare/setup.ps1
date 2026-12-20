@@ -16,6 +16,8 @@
 #                Codex reads the key from the FAIRSHARE_KEY environment variable.
 #   agy          %USERPROFILE%\.gemini\antigravity-cli\settings.json: modelProvider "gemini", a default
 #                model and team models, plus the GOOGLE_GEMINI_BASE_URL and GEMINI_API_KEY variables.
+#   T3 Code      %USERPROFILE%\.t3\userdata\settings.json, if T3 Code is set up on this computer: its
+#                Antigravity provider signs in with the team key and gets GOOGLE_GEMINI_BASE_URL.
 # agy's default model is -AgyModel if the proxy's model list has it, else the first one in
 # $AgyDefaults below that the list has. agy's own default may not be in the pool.
 # Environment variables are set for your Windows user, so new terminals get them. -Undo puts back
@@ -51,6 +53,11 @@ if ($env:CLAUDE_CONFIG_DIR) { $ClaudeDir = $env:CLAUDE_CONFIG_DIR }
 $CodexDir = [IO.Path]::Combine($H, ".codex")
 if ($env:CODEX_HOME) { $CodexDir = $env:CODEX_HOME }
 $AgyDir = [IO.Path]::Combine($H, ".gemini", "antigravity-cli")
+# T3 Code runs agy with its own settings folder, sign-in method and environment.
+$T3Home = [IO.Path]::Combine($H, ".t3")
+if ($env:T3CODE_HOME) { $T3Home = $env:T3CODE_HOME }
+$T3File = [IO.Path]::Combine($T3Home, "userdata", "settings.json")
+$T3Agy = @("providerInstances", "antigravity")
 $EnvNames = @("FAIRSHARE_KEY", "GOOGLE_GEMINI_BASE_URL", "GEMINI_API_KEY")
 # agy model ID and the label agy's settings take for it, best first. Same list as setup.sh.
 $AgyDefaults = @(
@@ -304,7 +311,9 @@ function Format-Json($v) {
 }
 # ops: lists of (op, path, value). set creates missing objects on the path; del removes a key,
 # only if it still holds the value when one is given; delprefix removes keys starting with
-# the value from an object; prune removes an object that is empty.
+# the value from an object; prune removes an object that is empty. setentry (op, path, name,
+# value) sets {name, value, sensitive: false} in a list, replacing an entry with that name;
+# delentry removes the entries with that name and value, and the list if it ends up empty.
 function Edit-JsonFile([string]$f, $ops) {
   $text = Read-Text $f
   if ($text.Length -gt 0 -and $text[0] -eq [char]0xFEFF) { $text = $text.Substring(1) }
@@ -326,7 +335,7 @@ function Edit-JsonFile([string]$f, $ops) {
       $nx = $null
       if ($cur.Contains($path[$j])) { $nx = $cur[$path[$j]] }
       if (-not ($nx -is [System.Collections.IDictionary])) {
-        if ($op -cne "set") { $ok = $false; break }
+        if ($op -cne "set" -and $op -cne "setentry") { $ok = $false; break }
         $nx = New-JsonObject
         $cur[$path[$j]] = $nx
       }
@@ -345,9 +354,30 @@ function Edit-JsonFile([string]$f, $ops) {
       }
     } elseif ($op -ceq "prune") {
       if ($cur.Contains($k) -and $cur[$k] -is [System.Collections.IDictionary] -and $cur[$k].get_Count() -eq 0) { $cur.Remove($k) }
+    } elseif ($op -ceq "setentry") {
+      if (-not ($cur.Contains($k) -and $cur[$k] -is [System.Collections.IList])) { $cur[$k] = New-Object System.Collections.ArrayList }
+      $a = $cur[$k]
+      $e = New-JsonObject
+      $e["name"] = $x[2]
+      $e["value"] = $x[3]
+      $e["sensitive"] = $false
+      $i = 0
+      while ($i -lt $a.Count -and -not (Test-JsonEntry $a[$i] $x[2])) { $i++ }
+      if ($i -lt $a.Count) { $a[$i] = $e } else { [void]$a.Add($e) }
+    } elseif ($op -ceq "delentry") {
+      if ($cur.Contains($k) -and $cur[$k] -is [System.Collections.IList]) {
+        $a = $cur[$k]
+        for ($i = $a.Count - 1; $i -ge 0; $i--) {
+          if ((Test-JsonEntry $a[$i] $x[2]) -and $a[$i]["value"] -is [string] -and $a[$i]["value"] -ceq $x[3]) { $a.RemoveAt($i) }
+        }
+        if ($a.Count -eq 0) { $cur.Remove($k) }
+      }
     }
   }
   Write-Text $f ((Format-Json $o) + "`n")
+}
+function Test-JsonEntry($e, [string]$name) {
+  return ($e -is [System.Collections.IDictionary]) -and $e.Contains("name") -and ($e["name"] -is [string]) -and ($e["name"] -ceq $name)
 }
 function New-Ops { return , (New-Object System.Collections.ArrayList) }
 
@@ -524,7 +554,6 @@ function Install-Agy {
     Say ("  agy: " + $f)
     Say "  agy: the team proxy has none of the Gemini models agy knows, so pick one with /model"
   }
-  $script:agyDone = $true
   Set-TeamEnv "GOOGLE_GEMINI_BASE_URL" $Base
   Set-TeamEnv "GEMINI_API_KEY" $Key
   Say "  agy: GOOGLE_GEMINI_BASE_URL and GEMINI_API_KEY set for your Windows user"
@@ -541,6 +570,35 @@ function Undo-Agy {
   Backup $f
   Edit-JsonFile $f $ops
   Say ("  agy: removed from " + $f)
+}
+
+# ---- T3 Code ----
+# T3 Code ignores agy's settings and the user variables. Its Antigravity provider signs in
+# with its own method and key, and adds its own environment variables to agy's. T3 Code
+# reloads this file while it runs, and moves the key into its secret store.
+# It leaves "enabled" alone, so it never turns Antigravity on in T3 Code.
+function Install-T3 {
+  $ops = New-Ops
+  [void]$ops.Add(@("set", ($T3Agy + "driver"), "antigravity"))
+  [void]$ops.Add(@("set", ($T3Agy + @("config", "authMethod")), "gemini-api-key"))
+  [void]$ops.Add(@("set", ($T3Agy + @("config", "apiKey")), $Key))
+  [void]$ops.Add(@("setentry", ($T3Agy + "environment"), "GOOGLE_GEMINI_BASE_URL", $Base))
+  Backup $T3File
+  Edit-JsonFile $T3File $ops
+  $script:t3Done = $true
+  Say ("  T3 Code: " + $T3File + " (Antigravity signs in with the team key)")
+}
+function Undo-T3 {
+  $t = Read-Text $T3File
+  if (-not $Base -or -not $t.Contains('"gemini-api-key"') -or -not $t.Contains('"' + $Base + '"')) { return }
+  $ops = New-Ops
+  [void]$ops.Add(@("del", ($T3Agy + @("config", "authMethod")), "gemini-api-key"))
+  [void]$ops.Add(@("del", ($T3Agy + @("config", "apiKey"))))
+  [void]$ops.Add(@("delentry", ($T3Agy + "environment"), "GOOGLE_GEMINI_BASE_URL", $Base))
+  [void]$ops.Add(@("prune", ($T3Agy + "config")))
+  Backup $T3File
+  Edit-JsonFile $T3File $ops
+  Say ("  T3 Code: removed from " + $T3File)
 }
 
 # Sets a user variable and remembers it in the state, with the value it replaced.
@@ -596,6 +654,7 @@ function Invoke-Setup {
     try { Undo-Claude $oldKey } catch { Say ("  Claude Code: could not edit its settings (" + $_.Exception.Message + "), left as they were") }
     try { Undo-Codex } catch { Say ("  Codex: could not edit its config (" + $_.Exception.Message + "), left as it was") }
     try { Undo-Agy } catch { Say ("  agy: could not edit its settings (" + $_.Exception.Message + "), left as they were") }
+    try { Undo-T3 } catch { Say ("  T3 Code: could not edit its settings (" + $_.Exception.Message + "), left as they were") }
     foreach ($n in $EnvNames) {
       $was = $old["set." + $n]
       if ($null -eq $was -or (Get-UserEnv $n) -cne $was) { continue }
@@ -657,10 +716,15 @@ function Invoke-Setup {
   Say ("Setting up the team proxy at " + $Base + ":")
   $script:found = $false
   $script:installedAny = $false
-  $script:agyDone = $false
+  $script:t3Done = $false
   Setup-Agent "Claude Code" { Test-ClaudeInstalled } $ClaudeDir { Install-ClaudeCli } { Install-Claude } "settings" "they"
   Setup-Agent "Codex" { Test-CodexInstalled } $CodexDir { Install-CodexCli } { Install-Codex } "config" "it"
   Setup-Agent "agy" { Test-AgyInstalled } $AgyDir { Install-AgyCli } { Install-Agy } "settings" "they"
+  # T3 Code isn't installed here. It's set up only if it has run on this computer.
+  if ([IO.Directory]::Exists([IO.Path]::GetDirectoryName($T3File))) {
+    $script:found = $true
+    try { Install-T3 } catch { Say ("  T3 Code: could not edit its settings (" + $_.Exception.Message + "), left as they were") }
+  }
   if (-not $script:found) {
     if ($SkipInstall) { Say "  No supported agents found. Install one and run this again." }
     else { Say "  No supported agents could be set up. Install one by hand and run this again." }
@@ -669,9 +733,9 @@ function Invoke-Setup {
   } else {
     Say "Done. This window is ready. Close and reopen your terminal app, and restart editors such as VS Code, so they get the new variables."
   }
-  if ($script:agyDone) {
+  if ($script:t3Done) {
     $pick = if ($AgyModel) { $AgyModel } else { "a Gemini model the team proxy serves" }
-    Say ("For agy in T3 Code, set the Antigravity provider's sign-in method to `"Gemini API key`" and paste your team key. Then restart T3 Code and pick " + $pick + " as the model.")
+    Say ("In T3 Code, pick " + $pick + " as the Antigravity model.")
   }
   Say ("Backups end in .fairshare-" + $Stamp + ". To undo:")
   Say "  & ([scriptblock]::Create((irm https://raw.githubusercontent.com/isinghmitesh/cli-proxy-plugins/main/fairshare/setup.ps1))) -Undo"

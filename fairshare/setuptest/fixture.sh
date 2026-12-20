@@ -1,7 +1,7 @@
 #!/bin/sh
 # fixture.sh <home>: realistic existing configs with awkward JSON content.
 H="$1"
-mkdir -p "$H/.claude" "$H/.codex" "$H/.gemini/antigravity-cli"
+mkdir -p "$H/.claude" "$H/.codex" "$H/.gemini/antigravity-cli" "$H/.t3/userdata"
 cat > "$H/.claude/settings.json" <<'EOF'
 {
   "env": {"FOO": "bar"},
@@ -31,5 +31,18 @@ cat > "$H/.gemini/antigravity-cli/settings.json" <<'EOF'
   "theme": "dark",
   "model": "Gemini 3 Pro",
   "customModelsConfig": {"customModels": {"mine": {"modelName": "gemini-api://x", "label": "Mine"}}}
+}
+EOF
+cat > "$H/.t3/userdata/settings.json" <<'EOF'
+{
+  "providerInstances": {
+    "antigravity": {
+      "driver": "antigravity", "enabled": true,
+      "config": {"apiKey": "", "binaryPath": "/opt/agy", "customModels": []},
+      "environment": [{"name": "HTTPS_PROXY", "value": "http://corp:3128", "sensitive": false}, "odd"]
+    },
+    "codex": {"driver": "codex", "environment": [{"name": "GOOGLE_GEMINI_BASE_URL", "value": "keep", "sensitive": false}]}
+  },
+  "theme": "dark"
 }
 EOF

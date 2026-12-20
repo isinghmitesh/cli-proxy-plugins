@@ -343,7 +343,7 @@ node -e '
   const a = JSON.parse(require("fs").readFileSync(process.argv[1])).providerInstances.antigravity;
   process.exit(a.driver === "antigravity" && !("enabled" in a) && a.config.authMethod === "gemini-api-key" && a.environment.length === 1 ? 0 : 1)' "$T/t3/$T3F" \
   && ok "a new Antigravity entry signs in with the key and stays off" || { bad "new T3 Code entry"; cat "$T/t3/$T3F"; }
-[ "$(stat -f %Lp "$T/t3/$T3F" 2>/dev/null || stat -c %a "$T/t3/$T3F")" = 600 ] && ok "setup.sh makes T3 Code settings mode 600" || bad "T3 Code settings mode"
+[ "$(ls -l "$T/t3/$T3F" | cut -c1-10)" = "-rw-------" ] && ok "setup.sh makes T3 Code settings mode 600" || { bad "T3 Code settings mode"; ls -l "$T/t3/$T3F"; }
 t3sh "$T/t3" --undo >/dev/null
 [ "$(tr -d ' \n' < "$T/t3/$T3F")" = '{"providerInstances":{"antigravity":{"driver":"antigravity"}}}' ] && ok "undo leaves only the driver" || { bad "T3 Code undo of a new entry"; cat "$T/t3/$T3F"; }
 

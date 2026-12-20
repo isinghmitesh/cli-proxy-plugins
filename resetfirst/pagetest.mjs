@@ -1,7 +1,6 @@
-// Runs the status page's script against a small fake DOM and checks what it
-// renders. Usage: node pagetest.mjs page.go
-// The fake DOM has no CSS, so check layout and hidden elements in a browser.
+// Runs the status page script against a fake DOM. Usage: node pagetest.mjs page.go
 import fs from "node:fs";
+import assert from "node:assert/strict";
 
 const src = fs.readFileSync(process.argv[2], "utf8");
 const js = src.slice(src.indexOf("<script>") + 8, src.indexOf("</script>"));
@@ -16,7 +15,7 @@ class Node_ {
   get textContent() { return [this.ownText, ...this.children.map(c => c.text !== undefined ? c.text : c.textContent)].filter(Boolean).join(" "); }
   has(cls) { return this.className.split(" ").includes(cls); }
   findAll(pred, out = []) { for (const c of this.children) { if (c.tagName) { if (pred(c)) out.push(c); c.findAll(pred, out); } } return out; }
-  find(pred) { return this.findAll(pred)[0]; }
+  find(cls) { return this.findAll(n=>n.has(cls))[0]; }
 }
 
 function page({ session = {}, local = {}, responses }) {
@@ -27,10 +26,7 @@ function page({ session = {}, local = {}, responses }) {
   const store = m => ({ getItem: k => (k in m ? m[k] : null), setItem: (k, v) => { m[k] = String(v); }, removeItem: k => { delete m[k]; } });
   const env = {
     document: { querySelector: s => els[s], createElement: t => new Node_(t), createElementNS: (ns, t) => new Node_(t), documentElement: new Node_("html"), hidden: false },
-    sessionStorage: store(session),
-    localStorage: store(local),
-    location: { host: "proxy.example:8317" },
-    navigator: { userAgent: "test-agent" },
+    sessionStorage: store(session), localStorage: store(local), location: { host: "proxy.example:8317" }, navigator: { userAgent: "test-agent" },
     setInterval: () => 0,
     fetch: async (url, opts) => {
       calls.push({ url, auth: opts.headers.Authorization });
@@ -39,271 +35,135 @@ function page({ session = {}, local = {}, responses }) {
       return { ok: r.status === 200, status: r.status, json: async () => r.body };
     },
   };
-  const fn = new Function(...Object.keys(env), js);
-  fn(...Object.values(env));
-  return { els, calls, root: env.document.documentElement };
+  new Function(...Object.keys(env), js)(...Object.values(env));
+  return { els, calls, out:els["#out"], root: env.document.documentElement };
 }
-
 const tick = () => new Promise(r => setTimeout(r, 0));
-let failed = 0;
-async function test(name, f) {
-  try { await f(); console.log("PASS " + name); } catch (e) { failed++; console.log("FAIL " + name + ": " + e.message); }
-}
-function assert(c, m) { if (!c) throw new Error(m); }
-const fills = r => r.findAll(n => n.has("fill")).map(n => n.className.replace("fill", "").trim()).join(",");
+async function test(name, f) { await f(); console.log("PASS " + name); }
 async function loaded(body, more = []) {
   const p = page({ session: { "resetfirst-key": "k1" }, responses: [{ status: 200, body }, ...more] });
-  await tick(); await tick();
+  await tick();
+  assert.equal(p.els["#msg"].textContent, "");
   return p;
 }
 
 const now = "2026-12-19T20:15:00+05:30";
-const win = (used, resets) => ({ used_percent: used, running: true, resets_at: resets });
+const at = minutes => new Date(Date.parse(now)+minutes*60000).toISOString();
+const win = (used,mins,unused,source="headers") => ({used_percent:used,running:true,resets_at:at(mins),starts_at:at(mins-(unused==null?300:10080)),projected_unused_percent:unused,source,observed_at:at(source==="headers"?-2/3:-3)});
 const ranking = {
-  version: "0.2.0", now, fetched_at: "2026-12-19T20:14:50+05:30", stale: false,
-  management_url: "http://127.0.0.1:8317", key_source: "management_key_file",
-  rules: { gate_5h: 90, gate_7d: 98, tie_hours: 12, refresh_seconds: 30 },
-  routing: { read: true, session_affinity: true, strategy: "fill-first", tiers: [30, 20, 0] },
-  providers: [
-    { provider: "claude", quota_supported: true, next: "claude-1.json", places: [
-      { id: "claude-1.json", provider: "claude", label: "one@example.com", priority: 20, tier: 2, ahead_of_tier: 1, group: "ready", reason: "Ordered by weekly reset",
-        week: win(4, "2026-12-26T08:30:00+05:30"), five_hour: win(4, "2026-12-19T23:50:00+05:30") },
-      { id: "claude-2.json", provider: "claude", label: "two@example.com", priority: 30, tier: 1, group: "held back", reason: "5-hour window 99% used, limit 90%",
-        week: win(40, "2026-12-21T16:30:00+05:30"), five_hour: win(99, "2026-12-20T00:10:00+05:30") },
-      { id: "claude-3.json", provider: "claude", label: "three@example.com", group: "no data", reason: "No quota headers seen yet" },
-    ], not_offered: [{ id: "claude-4.json", label: "four@example.com", tier: 3, why: "Cooling down" }] },
-    { provider: "codex", quota_supported: true, next: "codex-1.json", places: [
-      { id: "codex-1.json", provider: "codex", label: "Codex Plus", group: "ready", reason: "No weekly window running",
-        week: { used_percent: 0, running: false }, five_hour: { used_percent: 0, running: false } },
-    ] },
-    { provider: "xai", quota_supported: false, places: [
-      { id: "xai-1.json", provider: "xai", label: "grok@example.com", group: "no data", reason: "No quota headers seen yet" },
-    ] },
+  version:"dev",now,fetched_at:at(-1/6),stale:false,
+  rules:{gate_5h:90,gate_7d:98,tie_hours:12,refresh_seconds:30,usage_refresh_seconds:300},
+  routing:{read:true,session_affinity:true,strategy:"fill-first",tiers:[30,20,0]},
+  providers:[
+    {provider:"claude",quota_supported:true,next:"a",projected_switch:{at:at(34),to:"b",account:"a",window:"5-hour",gate:90},places:[
+      {id:"a",label:"alex@example.com",tier:2,ahead_of_tier:1,group:"ready",week:win(59,1335,32),five_hour:{...win(76,115),gate_at:at(34)}},
+      {id:"b",label:"work@example.com",tier:1,group:"ready",week:win(18,6930,42,"provider"),five_hour:win(12,138,null,"provider")}
+    ],not_offered:[{id:"c",label:"backup@example.com",tier:3,why:"Cooling down",usage_error:"The provider returned HTTP 429",retry_at:at(8)}]},
+    {provider:"codex",quota_supported:true,next:"d",projected_switch:{at:at(91),account:"e",window:"5-hour",to:"e"},places:[
+      {id:"d",label:"team@example.com",tier:1,group:"ready",week:win(31,5670,29),five_hour:win(19,180)},
+      {id:"e",label:"studio@example.com",tier:1,group:"held back",reason:"5-hour window 99% used, limit 90%",week:win(74,2480,2,"provider"),five_hour:win(99,91,null,"provider")}
+    ]},
+    ...["antigravity","minimax","xai"].map(provider=>({provider,quota_supported:false,places:[{label:provider+"@example.com",tier:1}]}))
   ],
-  decisions: [
-    { at: "2026-12-19T20:14:00+05:30", providers: "claude", candidates: ["claude-1.json", "claude-2.json"], chosen: "claude-1.json", label: "one@example.com", group: "ready", tier: 2, reason: "Ordered by weekly reset" },
-    { at: "2026-12-19T20:10:00+05:30", providers: "antigravity", candidates: ["a", "b"], reason: "No offered account has quota data" },
-  ],
+  decisions:[
+    {at:at(-1),providers:"claude",chosen:"a",label:"alex@example.com",tier:2,reason:"Ordered by weekly reset"},
+    {at:at(-5),providers:"antigravity",reason:"No offered account has quota data"},
+    {at:at(-8),providers:"codex",chosen:"d",label:"team@example.com",tier:1,reason:"Ordered by weekly reset"}
+  ]
 };
 
-await test("renders each provider's ranking", async () => {
-  const { els, calls } = await loaded(ranking);
-  assert(calls.length === 1 && calls[0].url === "/v0/management/resetfirst/ranking" && calls[0].auth === "Bearer k1", "fetch: " + JSON.stringify(calls));
-  assert(els["#signin"].hidden && !els["#refresh"].hidden, "sign-in hidden, refresh shown");
-  assert(els["#updated"].textContent === "Quota read 10 s ago", "updated: " + els["#updated"].textContent);
-  const out = els["#out"];
-  const t = out.textContent;
-  const heads = out.findAll(n => n.tagName === "h1" || n.tagName === "h2").map(n => n.textContent);
-  assert(heads.join("|") === "Account order|Routing|Claude|Codex|Other providers|Recent choices", "headings: " + heads);
-  assert(t.includes("less than 12 hours apart") && t.includes("90% of its 5-hour window or 98% of its weekly window") && t.includes("every 30 seconds"), "rules: " + t.slice(0, 900));
-  const rows = out.findAll(n => n.has("acct"));
-  assert(rows.length === 4, "account rows: " + rows.length);
-  const [one, two, three, codex] = rows.map(r => r.textContent);
-  assert(rows[0].has("next") && one.includes("Next") && one.includes("4% used") && one.includes("6d 12h left") && one.includes("Soonest weekly reset"), "row 1: " + one);
-  assert(!rows[1].has("next") && two.includes("Held back") && two.includes("3h 55m left") && two.includes("5-hour window 99% used, limit 90%"), "row 2: " + two);
-  assert(fills(rows[1]) === ",full", "row 2 bars: " + fills(rows[1]));
-  assert(three.includes("No quota data yet") && three.includes("Waiting for quota") && !three.includes("Next"), "row 3: " + three);
-  assert(codex.includes("Not started") && codex.includes("Starts on the next request") && codex.includes("No weekly window running"), "codex: " + codex);
-  assert(t.includes("1 unavailable account") && t.includes("four@example.com Tier 3 Cooling down"), "unavailable accounts");
-  assert(t.includes("xAI doesn't send quota data") && t.includes("xAI grok@example.com Available"), "other providers");
-  assert(t.includes("Left to the tiers") && t.includes("No offered account has quota data") && t.includes("Antigravity"), "declined decision");
-  assert(t.includes("60 s ago") && t.includes("5 min ago"), "decision times");
+await test("next accounts, gate forecast, reset forecast and local times",async()=>{
+  const {els,calls,out}=await loaded(ranking);
+  assert.deepEqual(calls,[{url:"/v0/management/resetfirst/ranking",auth:"Bearer k1"}]);
+  assert(els["#signin"].hidden && !els["#refresh"].hidden);
+  assert.match(els["#updated"].textContent,/10s ago/);
+  const [c,x]=out.findAll(n=>n.has("summary")).map(n=>n.textContent);
+  assert.match(c,/Claude alex@example.com.*22h 15m.*34m.*90% 5-hour gate.*work@example.com/);
+  assert(c.includes(new Date(at(34)).toLocaleString(undefined,{weekday:"short",hour:"2-digit",minute:"2-digit"})));
+  assert.match(x,/Codex team@example.com.*1h 31m.*5-hour window resets for studio@example.com/);
 });
-
-await test("a provider without quota data yet is left to the tiers", async () => {
-  const body = { ...ranking, providers: [{ provider: "codex", quota_supported: true, places: [
-    { id: "c1", provider: "codex", label: "a@example.com", group: "no data", reason: "No quota headers seen yet" },
-    { id: "c2", provider: "codex", label: "b@example.com", group: "no data", reason: "No quota headers seen yet" },
-  ] }] };
-  const { els } = await loaded(body);
-  const out = els["#out"];
-  assert(out.findAll(n => n.has("acct")).length === 0, "no account grid");
-  const t = out.textContent;
-  assert(t.includes("Tiers pick") && t.includes("Show 2 accounts") && t.includes("a@example.com Available"), "waiting card: " + t);
-  assert(!t.includes("Other providers"), "no other providers card");
+await test("timeline sorts by reset, not by routing order",async()=>{
+  const {out}=await loaded(ranking), chart=out.find("timeline");
+  assert.match(chart.textContent,/alex@.*32% unused.*studio@.*team@.*work@/);
+  assert.equal(chart.findAll(n=>n.tagName==="path").length,4);
+  assert.match(chart.find("plot").attrs["aria-label"],/5-hour reset/);
 });
-
-await test("shows who picked the account for recent new sessions", async () => {
-  let { els } = await loaded(ranking);
-  let strip = els["#out"].find(n => n.has("routing"));
-  let t = strip.textContent;
-  assert(strip.find(n => n.has("pill")).textContent === "Session affinity on" && strip.find(n => n.has("pill")).has("on"), "pill: " + t);
-  const widths = strip.find(n => n.has("split")).children.map(c => c.className + " " + c.attrs.style).join(", ");
-  assert(widths === "mine width:50.0%, tiers width:50.0%", "split: " + widths);
-  assert(t.includes("Resets Next picked 1") && t.includes("Tiers picked 1") && t.includes("2 new sessions since the plugin started"), "legend: " + t);
-  assert(t.includes("the tiers on Access & Routing > Routing pick with the Fill first strategy.") && !t.includes("Couldn't read"), "explanation: " + t);
-
-  ({ els } = await loaded({ ...ranking, decisions: Array.from({ length: 40 }, () => ranking.decisions[0]) }));
-  t = els["#out"].find(n => n.has("routing")).textContent;
-  assert(t.includes("Resets Next picked 40") && t.includes("Tiers picked 0") && t.includes("Last 40 new sessions"), "40 sessions: " + t);
-
-  ({ els } = await loaded({ ...ranking, decisions: [] }));
-  t = els["#out"].find(n => n.has("routing")).textContent;
-  assert(t.includes("No new sessions since the plugin started.") && !els["#out"].find(n => n.has("split")), "no sessions: " + t);
+await test("provider-only quota, response age, gates, tiers and failed check",async()=>{
+  const {out}=await loaded(ranking);
+  const [a,b,c,,e]=out.findAll(n=>n.has("acct"));
+  assert.match(a.textContent,/Next Tier 2 Ahead of tier 1.*59% used.*Last proxied response, 40s ago.*76% used/);
+  assert.match(a.find("plot").attrs["aria-label"],/gate at 98%.*87% of the window elapsed/);
+  assert.equal(a.find("plot").findAll(n=>n.tagName==="line").length,4);
+  assert.match(b.textContent,/18% used.*Provider, 3m ago.*12% used.*Provider, 3m ago/);
+  assert.match(c.textContent,/Cooling down.*HTTP 429.*8m/);
+  assert.match(e.textContent,/Held back.*5-hour window 99% used, limit 90%/);
 });
-
-await test("warns when session affinity is off", async () => {
-  const { els } = await loaded({ ...ranking, routing: { ...ranking.routing, session_affinity: false } });
-  const strip = els["#out"].find(n => n.has("routing"));
-  assert(strip.find(n => n.has("pill")).has("off") && strip.textContent.includes("Session affinity off"), "pill: " + strip.textContent);
-  assert(strip.textContent.includes("the core never asks Resets Next") && !strip.find(n => n.has("split")), "off: " + strip.textContent);
+await test("missing quota, disabled accounts and headers-only mode",async()=>{
+  const p={provider:"claude",quota_supported:true,places:[{id:"1",label:"First",group:"no data"},{id:"2",label:"Second",group:"no data",usage_error:"The core's api-call route returned HTTP 404"}],not_offered:[{label:"Third",why:"Disabled"}]};
+  const {out}=await loaded({...ranking,providers:[p]});
+  assert.match(out.textContent,/The core decides.*No account has a quota reading.*First.*background.*Second.*HTTP 404.*Third Disabled/);
+  assert(!out.find("timeline") && !out.find("next"));
+  const off=await loaded({...ranking,providers:[p],rules:{...ranking.rules,usage_refresh_seconds:0}});
+  assert.match(off.out.textContent,/Provider checks are off/);
 });
-
-await test("says when the routing settings couldn't be read", async () => {
-  const { els } = await loaded({ ...ranking, routing: { read: false, error: "management API answered HTTP 404: not found", tiers: [] } });
-  const strip = els["#out"].find(n => n.has("routing"));
-  assert(!strip.find(n => n.has("pill")), "no pill without the settings");
-  assert(strip.textContent.includes("Couldn't read the core's routing settings, so tier numbers may not match the Routing page. Error: management API answered HTTP 404: not found"), "error: " + strip.textContent);
-  assert(strip.find(n => n.has("split")) && !strip.textContent.includes(" strategy."), "bar without a strategy: " + strip.textContent);
+await test("no account list, stale data and disabled or unknown routing",async()=>{
+  const empty=await loaded({...ranking,fetched_at:null,providers:[],decisions:[]});
+  assert.match(empty.out.textContent,/Waiting for the first account list.*None yet/);
+  for(const body of [{stale:true,error:"timeout"},{routing:{read:true,session_affinity:false}}]) {
+    const {out}=await loaded({...ranking,...body});
+    assert.match(out.textContent,body.stale?/timeout.*too old/:/Session affinity is off/);
+    assert(!out.find("next") && !out.find("event"));
+  }
+  const unknown=await loaded({...ranking,routing:{read:false,error:"HTTP 404"}});
+  assert.match(unknown.out.textContent,/routing settings.*HTTP 404/);
 });
-
-await test("marks each account's tier and accounts ahead of a better tier", async () => {
-  const { els } = await loaded(ranking);
-  const rows = els["#out"].findAll(n => n.has("acct"));
-  const chips = rows.map(r => r.findAll(n => n.has("tier")).map(n => n.textContent).join("+"));
-  assert(chips.join(" | ") === "Tier 2+Ahead of tier 1 | Tier 1 |  | ", "chips: " + chips.join(" | "));
-  const ahead = rows[0].find(n => n.has("ahead"));
-  assert(ahead.attrs.title === "The tiers alone would give new sessions to a tier 1 account first", "ahead title: " + ahead.attrs.title);
-  assert(rows[0].find(n => n.has("tier")).attrs.title === "Priority 20 on the Routing page", "tier title");
-  const choice = els["#out"].find(n => n.has("choice"));
-  assert(choice.textContent.includes("one@example.com Tier 2"), "choice tier: " + choice.textContent);
+await test("no forecast, all held, one account, no reset and refusal",async()=>{
+  const held=ranking.providers[1].places[1];
+  const p={provider:"codex",quota_supported:true,next:held.id,places:[held,{...held,id:"f",week:{used_percent:99,running:false}}]};
+  const {out}=await loaded({...ranking,providers:[p]});
+  assert.match(out.textContent,/Every account is held back.*No switch.*Reset time unknown/);
+  const fresh=await loaded({...ranking,providers:[{...p,places:[{...held,group:"ready",week:null,five_hour:{used_percent:0,running:false}},{...held,id:"f"}]}]});
+  assert.match(fresh.out.textContent,/Not enough usage or reset data.*Starts on the next request/);
+  const one=await loaded({...ranking,providers:[{...p,places:[held]}]});
+  assert.match(one.out.textContent,/only one available account/);
 });
-
-await test("marks when every account is held back", async () => {
-  const held = ranking.providers[0].places[1];
-  const body = { ...ranking, providers: [{ provider: "claude", quota_supported: true, next: held.id, places: [held] }] };
-  const { els } = await loaded(body);
-  const t = els["#out"].textContent;
-  assert(t.includes("Every account is held back. The one that frees up first is next."), "all held back");
-  assert(els["#out"].find(n => n.has("acct")).has("next"), "held account is next");
+await test("routing totals and recent decisions",async()=>{
+  const {out}=await loaded(ranking);
+  assert.match(out.textContent,/Session affinity on/);
+  assert.match(out.find("routing").textContent,/fill-first.*Resets Next picked 2.*Core tiers picked 1/);
+  assert.match(out.find("choices").textContent,/Antigravity Left to the core No offered account has quota data/);
+  const full=await loaded({...ranking,decisions:Array(40).fill(ranking.decisions[0])});
+  assert.match(full.out.textContent,/Last 40 routing requests.*Show 35 more/);
 });
-
-await test("shows windows near the limit, refused and without a reset time", async () => {
-  const x = { id: "x", provider: "claude", label: "x", group: "held back", reason: "5-hour window refused requests",
-    week: { used_percent: 95, running: false }, five_hour: { ...win(85, "2026-12-19T22:00:00+05:30") } };
-  const y = { ...x, id: "y", label: "y", five_hour: { ...win(10, "2026-12-19T22:00:00+05:30"), blocked: true } };
-  const body = { ...ranking, providers: [{ provider: "claude", quota_supported: true, places: [x, y] }] };
-  const { els } = await loaded(body);
-  const rows = els["#out"].findAll(n => n.has("acct"));
-  assert(fills(rows[0]) === "warn,warn" && rows[0].textContent.includes("Reset time unknown"), "near the limit: " + fills(rows[0]) + " " + rows[0].textContent);
-  assert(fills(rows[1]) === "warn,full" && rows[1].textContent.includes("Refused by the provider"), "refused: " + fills(rows[1]) + " " + rows[1].textContent);
+await test("preserves other providers across refreshes and keeps last result on error",async()=>{
+  const {out,els}=await loaded(ranking,[{status:200,body:ranking},{throws:"Failed to fetch"}]);
+  const other=out.find("other");
+  assert.match(other.textContent,/3 accounts.*Antigravity.*MiniMax.*xAI/);
+  other.open=true; other.listeners.toggle();
+  await els["#refresh"].listeners.click();
+  assert(out.find("other")!==other && out.find("other").open);
+  await els["#refresh"].listeners.click();
+  assert.match(els["#msg"].textContent,/Failed to fetch/);
+  assert.match(out.textContent,/alex@example.com/);
 });
-
-await test("shows how fast each window is used", async () => {
-  // At 20:15 the week started 4 days ago, and the 5-hour window 2 hours ago.
-  const x = { id: "x", provider: "claude", label: "x", group: "ready", reason: "Ordered by weekly reset",
-    week: { ...win(40, "2026-12-22T20:15:00+05:30"), starts_at: "2026-12-15T20:15:00+05:30" },
-    five_hour: { ...win(60, "2026-12-19T23:15:00+05:30"), starts_at: "2026-12-19T18:15:00+05:30" } };
-  const body = { ...ranking, providers: [{ provider: "claude", quota_supported: true, next: "x", places: [x] }] };
-  const { els } = await loaded(body);
-  const row = els["#out"].find(n => n.has("acct"));
-  const t = row.textContent;
-  assert(t.includes("10%/day, on pace for 70%"), "weekly rate: " + t);
-  assert(t.includes("30%/h, reaches 90% in 1h 0m"), "5-hour rate: " + t);
-  const ticks = row.findAll(n => n.has("pace")).map(n => n.attrs.style);
-  assert(ticks.join(" ") === "left:57.1% left:40.0%", "pace ticks: " + ticks);
+await test("sign-in, typed key and 401 cleanup",async()=>{
+  const session={};
+  const {els,calls,out}=page({session,responses:[{status:200,body:ranking},{status:401}]});
+  assert(!els["#signin"].hidden && !calls.length);
+  els["#key"].value=" typed ";
+  els["#signin"].listeners.submit({preventDefault(){}}); await tick();
+  assert(calls[0].auth==="Bearer typed" && session["resetfirst-key"]==="typed" && els["#signin"].hidden && !els["#key"].value);
+  await els["#refresh"].listeners.click();
+  assert(!els["#signin"].hidden && els["#refresh"].hidden && !("resetfirst-key" in session) && !out.children.length);
 });
-
-await test("charts each account's use and switches windows", async () => {
-  const t0 = Date.parse(now) / 1000;
-  const history = [[t0 - 1800, 30, 10], [t0 - 1200, 35, 50], [t0 - 600, 38, null], [t0, 40, 5]];
-  const body = { ...ranking, providers: [{ ...ranking.providers[0], places: [{ ...ranking.providers[0].places[0], history }, ...ranking.providers[0].places.slice(1)] }] };
-  const { els } = await loaded(body);
-  let chart = els["#out"].find(n => n.has("chart"));
-  assert(chart.textContent.includes("Use since") && chart.textContent.includes("Now") && chart.textContent.includes("restart clears it"), "chart text: " + chart.textContent);
-  let lines = chart.findAll(n => n.tagName === "polyline");
-  assert(lines.length === 1 && lines[0].attrs.points.split(" ").length === 4 && lines[0].attrs.class === "s0", "weekly line: " + JSON.stringify(lines.map(l => l.attrs)));
-  assert(els["#out"].find(n => n.has("acct")).find(n => n.has("k0")), "row color key");
-  chart.findAll(n => n.tagName === "button")[1].listeners.click();
-  chart = els["#out"].find(n => n.has("chart"));
-  lines = chart.findAll(n => n.tagName === "polyline");
-  assert(lines.length === 2 && chart.findAll(n => n.tagName === "button")[1].attrs["aria-pressed"] === "true", "5-hour lines break at the gap: " + JSON.stringify(lines.map(l => l.attrs.points)));
-
-  const { els: empty } = await loaded(ranking);
-  assert(empty["#out"].find(n => n.has("chart")).textContent.includes("The chart fills in as the plugin reads quota."), "empty chart");
-});
-
-await test("shows stale data and read errors", async () => {
-  const stale = { ...ranking, stale: true, error: "the management API refused the key (HTTP 401): nope", providers: ranking.providers.map(p => ({ ...p, next: undefined })) };
-  let { els } = await loaded(stale);
-  let t = els["#out"].textContent;
-  assert(t.includes("Last known account order") && t.includes("which is too old") && t.includes("Error: the management API refused the key (HTTP 401): nope"), "stale: " + t.slice(0, 600));
-  assert(!els["#out"].find(n => n.has("next")), "no next account while stale");
-
-  ({ els } = await loaded({ ...ranking, error: "timeout" }));
-  t = els["#out"].textContent;
-  assert(t.includes("The last quota read failed, so this order uses the one before it. Error: timeout"), "failed read: " + t.slice(0, 600));
-
-  ({ els } = await loaded({ ...ranking, fetched_at: undefined, providers: [], decisions: [] }));
-  t = els["#out"].textContent;
-  assert(t.includes("Waiting for the first quota read") && els["#updated"].textContent === "No quota read yet", "no read: " + t.slice(0, 600));
-  assert(t.includes("None yet."), "no decisions");
-});
-
-await test("keeps the last update when a refresh fails", async () => {
-  const { els } = await loaded(ranking, [{ throws: "Failed to fetch" }]);
-  els["#refresh"].listeners.click();
-  await tick(); await tick();
-  assert(els["#msg"].textContent === "Couldn't refresh the account order: Failed to fetch. This is the last update." && els["#msg"].className === "err", "msg: " + els["#msg"].textContent);
-  assert(els["#out"].textContent.includes("one@example.com"), "last data kept");
-});
-
-await test("disclosures stay open across refreshes", async () => {
-  const { els } = await loaded(ranking, [{ status: 200, body: ranking }]);
-  const other = els["#out"].find(n => n.has("other"));
-  assert(!other.open, "other providers start closed");
-  other.open = true;
-  other.listeners.toggle();
-  els["#refresh"].listeners.click();
-  await tick(); await tick();
-  assert(els["#out"].find(n => n.has("other")) !== other && els["#out"].find(n => n.has("other")).open, "reopened after refresh");
-});
-
-await test("shows five recent choices and folds the rest", async () => {
-  const body = { ...ranking, decisions: Array.from({ length: 7 }, () => ranking.decisions[0]) };
-  const { els } = await loaded(body);
-  const card = els["#out"].find(n => n.has("choices"));
-  assert(card.findAll(n => n.has("choice")).length === 7 && card.textContent.includes("Show 2 more"), "choices: " + card.textContent.slice(0, 200));
-});
-
-await test("asks for the key when none is stored", async () => {
-  const { els, calls } = page({ responses: [] });
-  await tick();
-  assert(!els["#signin"].hidden && calls.length === 0, "sign-in form should show");
-});
-
-await test("a refused key brings back the sign-in form and clears the page", async () => {
-  const session = { "resetfirst-key": "bad" };
-  const { els } = page({ session, responses: [{ status: 200, body: ranking }, { status: 401, body: {} }] });
-  await tick(); await tick();
-  els["#refresh"].listeners.click();
-  await tick(); await tick();
-  assert(!els["#signin"].hidden && els["#refresh"].hidden && els["#msg"].textContent === "That management key was refused." && !("resetfirst-key" in session), "refused: " + els["#msg"].textContent);
-  assert(els["#out"].children.length === 0, "page cleared");
-});
-
-await test("signs in with a typed key", async () => {
-  const session = {};
-  const { els, calls } = page({ session, responses: [{ status: 200, body: ranking }] });
-  els["#key"].value = " typed ";
-  els["#signin"].listeners.submit({ preventDefault() {} });
-  await tick(); await tick();
-  assert(calls[0].auth === "Bearer typed" && session["resetfirst-key"] === "typed" && els["#signin"].hidden && els["#key"].value === "", "typed key: " + JSON.stringify(calls));
-});
-
-await test("uses the Management Center's remembered key", async () => {
+await test("Management Center remembered key and theme",async()=>{
   const seed = new TextEncoder().encode("cli-proxy-api-webui::secure-storage|proxy.example:8317");
   const plain = new TextEncoder().encode(JSON.stringify({ state: { managementKey: "panel-key" } }));
   const enc = "enc::v2::" + btoa(String.fromCharCode(...plain.map((b, i) => b ^ seed[i % seed.length])));
-  const { calls } = page({ local: { "cli-proxy-auth": enc }, responses: [{ status: 200, body: ranking }] });
-  await tick(); await tick();
-  assert(calls[0] && calls[0].auth === "Bearer panel-key", "panel key: " + JSON.stringify(calls));
+  for(const theme of ["dark","white"]) {
+    const {calls,root}=page({local:{"cli-proxy-auth":enc,"cli-proxy-theme":JSON.stringify({state:{theme}})},responses:[{status:200,body:ranking}]});
+    await tick();
+    assert.equal(calls[0].auth,"Bearer panel-key");
+    assert.equal(root.attrs["data-theme"],theme==="dark"?"dark":"light");
+  }
 });
-
-await test("follows the Management Center's theme", async () => {
-  const dark = page({ local: { "cli-proxy-theme": JSON.stringify({ state: { theme: "dark" } }) }, responses: [] });
-  const white = page({ local: { "cli-proxy-theme": JSON.stringify({ state: { theme: "white" } }) }, responses: [] });
-  assert(dark.root.attrs["data-theme"] === "dark" && white.root.attrs["data-theme"] === "light", "themes: " + dark.root.attrs["data-theme"] + " " + white.root.attrs["data-theme"]);
-});
-
-if (failed) process.exit(1);

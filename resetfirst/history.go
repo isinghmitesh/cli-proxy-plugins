@@ -5,9 +5,7 @@ import (
 	"time"
 )
 
-// The status page charts each account's quota use over the last day. The
-// plugin keeps one sample per historyStep in memory, so the chart starts
-// empty when the core restarts.
+// The ranking API keeps one sample per historyStep until the core restarts.
 const (
 	historySpan = 24 * time.Hour
 	historyStep = 10 * time.Minute
@@ -56,14 +54,13 @@ func recordHistory(snap *snapshot) {
 // reset time has passed is empty.
 func usedAt(w window, now time.Time) float64 {
 	w, _ = effective(w, now)
-	if !w.known {
+	if !w.known || w.missingUse {
 		return -1
 	}
 	return math.Round(w.used*10) / 10
 }
 
-// historyOf returns an account's samples for the status page. The caller
-// holds st.
+// The caller holds st.
 func historyOf(id string) [][]any {
 	h := st.history[id]
 	if len(h) == 0 {

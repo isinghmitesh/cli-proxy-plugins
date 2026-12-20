@@ -24,7 +24,8 @@ W=$(mktemp -d)
 native() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi; }
 
 mkdir -p "$W/plugins/$OS/$ARCH" "$W/auth"
-cp "$LIB" "$W/plugins/$OS/$ARCH/"
+# The core uses the library's basename as the plugin ID.
+cp "$LIB" "$W/plugins/$OS/$ARCH/resetfirst.${LIB##*.}"
 MGMT="smoke-$RANDOM-$RANDOM-$RANDOM"
 CLIENT="sk-client-$RANDOM-$RANDOM-$RANDOM"
 MOCK_BIN="$W/mock$(go env GOEXE)"
@@ -173,9 +174,10 @@ echo "ok: with no quota data the plugin left the session to the core"
 quota() { curl -fsS -o /dev/null -X POST "$MOCK/accounts" -d "$1" || fail "set quota"; }
 quota '[
   {"id": "'"${IDS[0]}"'", "used_5h": 0.10, "reset_5h": 7200, "used_7d": 0.30, "reset_7d": 518400},
-  {"id": "'"${IDS[1]}"'", "used_5h": 0.10, "reset_5h": 10800, "used_7d": 0.50, "reset_7d": 172800},
+  {"id": "'"${IDS[1]}"'", "usage_only": true, "used_5h": 0.10, "reset_5h": 10800, "used_7d": 0.50, "reset_7d": 172800},
   {"id": "'"${IDS[2]}"'", "used_5h": 0.95, "reset_5h": 3600, "used_7d": 0.20, "reset_7d": 86400}]'
 ranked_first "${IDS[1]}"
+[ "$(js 'd.providers[0].places[0].week.source')" = provider ] || fail "expected quota from api-call"
 [ "$(js 'String(!!d.routing.read && !!d.routing.session_affinity && d.routing.strategy === "round-robin")')" = true ] \
   || fail "routing settings not read: ${BODY:0:400}"
 echo "ok: the plugin ranks the soonest weekly reset first and holds back the account over its 5-hour gate"

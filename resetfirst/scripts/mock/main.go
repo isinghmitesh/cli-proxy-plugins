@@ -33,11 +33,13 @@ import (
 )
 
 type acct struct {
-	ID      string  `json:"id"`
-	Used5h  float64 `json:"used_5h"`
-	Reset5h float64 `json:"reset_5h"`
-	Used7d  float64 `json:"used_7d"`
-	Reset7d float64 `json:"reset_7d"`
+	ID        string  `json:"id"`
+	Provider  string  `json:"provider"`
+	UsageOnly bool    `json:"usage_only"`
+	Used5h    float64 `json:"used_5h"`
+	Reset5h   float64 `json:"reset_5h"`
+	Used7d    float64 `json:"used_7d"`
+	Reset7d   float64 `json:"reset_7d"`
 }
 
 var (
@@ -90,6 +92,41 @@ func main() {
 		fmt.Fprint(w, `{"routing":{"strategy":"round-robin","session-affinity":true}}`)
 	})
 
+	http.HandleFunc("/v0/management/api-call", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+*key {
+			http.Error(w, "invalid key", http.StatusUnauthorized)
+			return
+		}
+		var req struct {
+			Index string `json:"auth_index"`
+			URL   string
+		}
+		if json.NewDecoder(r.Body).Decode(&req) != nil {
+			w.WriteHeader(400)
+			return
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		for _, a := range accounts {
+			if a.ID != req.Index {
+				continue
+			}
+			reset := func(sec float64) time.Time { return setAt.Add(time.Duration(sec * float64(time.Second))) }
+			var body any
+			switch req.URL {
+			case "https://api.anthropic.com/api/oauth/usage":
+				body = map[string]any{"five_hour": map[string]any{"utilization": a.Used5h * 100, "resets_at": reset(a.Reset5h)}, "seven_day": map[string]any{"utilization": a.Used7d * 100, "resets_at": reset(a.Reset7d)}}
+			default:
+				w.WriteHeader(400)
+				return
+			}
+			raw, _ := json.Marshal(body)
+			json.NewEncoder(w).Encode(map[string]any{"status_code": 200, "body": string(raw)})
+			return
+		}
+		w.WriteHeader(404)
+	})
+
 	http.HandleFunc("/v0/management/auth-files", func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer "+*key {
 			http.Error(w, `{"error":"invalid management key"}`, http.StatusUnauthorized)
@@ -102,10 +139,18 @@ func main() {
 		}
 		files := []map[string]any{}
 		for _, a := range accounts {
+			if a.Provider == "" {
+				a.Provider = "claude"
+			}
+			if a.UsageOnly || a.Provider == "codex" {
+				files = append(files, map[string]any{"id": a.ID, "provider": a.Provider, "auth_index": a.ID})
+				continue
+			}
 			files = append(files, map[string]any{
-				"id":       a.ID,
-				"provider": "claude",
-				"label":    a.ID,
+				"id":         a.ID,
+				"auth_index": a.ID,
+				"provider":   a.Provider,
+				"label":      a.ID,
 				"quota": map[string]any{
 					"observed_at": setAt.Format(time.RFC3339Nano),
 					"signals": map[string]string{

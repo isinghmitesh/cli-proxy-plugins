@@ -18,27 +18,35 @@ type candidate struct {
 // Groups, in the order new sessions try them.
 const (
 	groupReady    = "ready"     // has quota data and is under both gates
-	groupNoData   = "no data"   // no quota headers seen yet
+	groupNoData   = "no data"   // neither source has a reading
 	groupHeldBack = "held back" // at or over a gate, or refused by the provider
 )
 
 // place is one account's position in the ranking, with the reason.
 type place struct {
-	ID       string      `json:"id"`
-	Provider string      `json:"provider"`
-	Label    string      `json:"label"`
-	Priority int         `json:"priority"`
-	Tier     int         `json:"tier,omitempty"`          // the Routing page tier that holds this priority, from 1
-	AheadOf  int         `json:"ahead_of_tier,omitempty"` // the best tier this account goes ahead of in the order
-	Group    string      `json:"group"`
-	TieGroup int         `json:"tie_group,omitempty"` // ready accounts whose weekly resets count as a tie share a number
-	Reason   string      `json:"reason"`
-	Week     *windowView `json:"week,omitempty"`
-	FiveHour *windowView `json:"five_hour,omitempty"`
-	History  [][]any     `json:"history,omitempty"` // [unix seconds, weekly %, 5-hour %] samples, oldest first; null when unknown
+	ID         string      `json:"id"`
+	Provider   string      `json:"provider"`
+	Label      string      `json:"label"`
+	Priority   int         `json:"priority"`
+	Tier       int         `json:"tier,omitempty"`          // the Routing page tier that holds this priority, from 1
+	AheadOf    int         `json:"ahead_of_tier,omitempty"` // the best tier this account goes ahead of in the order
+	Group      string      `json:"group"`
+	TieGroup   int         `json:"tie_group,omitempty"` // ready accounts whose weekly resets count as a tie share a number
+	Reason     string      `json:"reason"`
+	APIKey     bool        `json:"api_key,omitempty"` // the plugin doesn't check the provider for API keys
+	UsageError string      `json:"usage_error,omitempty"`
+	RetryAt    time.Time   `json:"retry_at,omitzero"`
+	Week       *windowView `json:"week,omitempty"`
+	FiveHour   *windowView `json:"five_hour,omitempty"`
+	History    [][]any     `json:"history,omitempty"` // [unix seconds, weekly %, 5-hour %] samples, oldest first; null when unknown
 }
 
 type windowView struct {
+	Source      string    `json:"source,omitempty"`
+	ObservedAt  time.Time `json:"observed_at,omitzero"`
+	MissingUse  bool      `json:"missing_use,omitempty"`
+	Unused      *float64  `json:"projected_unused_percent,omitempty"`
+	GateAt      time.Time `json:"gate_at,omitzero"`
 	UsedPercent float64   `json:"used_percent"`
 	Running     bool      `json:"running"`
 	ResetsAt    time.Time `json:"resets_at,omitzero"`
@@ -62,7 +70,7 @@ func effective(w window, now time.Time) (window, bool) {
 		return w, false
 	}
 	if !w.resetAt.IsZero() && !now.Before(w.resetAt) {
-		return window{known: true}, false
+		return window{known: true, source: w.source, observedAt: w.observedAt}, false
 	}
 	return w, !w.resetAt.IsZero()
 }
@@ -84,14 +92,17 @@ func rank(cands []candidate, accts map[string]account, now time.Time, r rules) [
 		e.ID, e.Provider, e.Priority = c.ID, c.Provider, c.Priority
 		e.Label = c.ID
 		if ok {
-			e.Label = a.label
+			e.Label, e.APIKey = a.label, a.apiKey
+			if a.usage.err != "" {
+				e.UsageError, e.RetryAt = a.usage.err, a.usage.next
+			}
 			if e.Provider == "" {
 				e.Provider = a.provider
 			}
 		}
 		if !ok || !a.hasData() {
 			e.Group = groupNoData
-			e.Reason = "No quota headers seen yet"
+			e.Reason = "No quota reading"
 			noData = append(noData, e)
 			continue
 		}
@@ -161,22 +172,18 @@ func holdBack(e *ranked, r rules, now time.Time) (string, time.Time) {
 	gated(e.week, e.running.week, r.gate7d, "weekly")
 	// A refusal that names no window lasts until the first window resets
 	// after it was seen. Once any window has reset, the next response says
-	// whether the account works again.
+	// whether the account works again. Provider readings move the windows on,
+	// so a refusal seen in headers uses the first reset those headers named.
 	if len(why) == 0 && e.acct.blocked {
-		var soonest time.Time
-		current := true
-		for _, w := range []window{e.acct.short, e.acct.week} {
-			if !w.known || w.resetAt.IsZero() {
-				continue
-			}
-			if !now.Before(w.resetAt) {
-				current = false
-			}
-			if soonest.IsZero() || w.resetAt.Before(soonest) {
-				soonest = w.resetAt
+		soonest := e.acct.blockedUntil
+		if soonest.IsZero() {
+			for _, w := range []window{e.acct.short, e.acct.week} {
+				if w.known && !w.resetAt.IsZero() && (soonest.IsZero() || w.resetAt.Before(soonest)) {
+					soonest = w.resetAt
+				}
 			}
 		}
-		if current && !soonest.IsZero() {
+		if now.Before(soonest) {
 			why = append(why, "the provider refused requests")
 			until = soonest
 		}
@@ -271,7 +278,7 @@ func view(w window, running bool) *windowView {
 	if !w.known {
 		return nil
 	}
-	v := &windowView{UsedPercent: math.Round(w.used*10) / 10, Running: running, Blocked: w.blocked}
+	v := &windowView{Source: w.source, ObservedAt: w.observedAt, MissingUse: w.missingUse, UsedPercent: math.Round(w.used*10) / 10, Running: running, Blocked: w.blocked}
 	if running {
 		v.ResetsAt = w.resetAt
 		if w.length > 0 {

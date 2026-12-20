@@ -58,6 +58,9 @@ $T3Home = [IO.Path]::Combine($H, ".t3")
 if ($env:T3CODE_HOME) { $T3Home = $env:T3CODE_HOME }
 $T3File = [IO.Path]::Combine($T3Home, "userdata", "settings.json")
 $T3Agy = @("providerInstances", "antigravity")
+# T3 Code's list of the Antigravity models agy offers, saved when it last checked them.
+$T3Cache = [IO.Path]::Combine($T3Home, "caches", "antigravity.json")
+$T3Hidden = @("providerModelPreferences", "antigravity", "hiddenModels")
 $EnvNames = @("FAIRSHARE_KEY", "GOOGLE_GEMINI_BASE_URL", "GEMINI_API_KEY")
 # agy model ID and the label agy's settings take for it, best first. Same list as setup.sh.
 $AgyDefaults = @(
@@ -314,6 +317,8 @@ function Format-Json($v) {
 # the value from an object; prune removes an object that is empty. setentry (op, path, name,
 # value) sets {name, value, sensitive: false} in a list, replacing an entry with that name;
 # delentry removes the entries with that name and value, and the list if it ends up empty.
+# hide (op, path, drop, add) removes the strings in drop from a list and appends those in add
+# that it lacks, creating the path when add has any. It removes the list if it ends up empty.
 function Edit-JsonFile([string]$f, $ops) {
   $text = Read-Text $f
   if ($text.Length -gt 0 -and $text[0] -eq [char]0xFEFF) { $text = $text.Substring(1) }
@@ -335,7 +340,7 @@ function Edit-JsonFile([string]$f, $ops) {
       $nx = $null
       if ($cur.Contains($path[$j])) { $nx = $cur[$path[$j]] }
       if (-not ($nx -is [System.Collections.IDictionary])) {
-        if ($op -cne "set" -and $op -cne "setentry") { $ok = $false; break }
+        if ($op -cne "set" -and $op -cne "setentry" -and -not ($op -ceq "hide" -and @($x[3]).Count -gt 0)) { $ok = $false; break }
         $nx = New-JsonObject
         $cur[$path[$j]] = $nx
       }
@@ -372,6 +377,13 @@ function Edit-JsonFile([string]$f, $ops) {
         }
         if ($a.Count -eq 0) { $cur.Remove($k) }
       }
+    } elseif ($op -ceq "hide") {
+      $h = New-Object System.Collections.ArrayList
+      if ($cur.Contains($k) -and $cur[$k] -is [System.Collections.IList]) {
+        foreach ($e in $cur[$k]) { if (-not ($e -is [string] -and @($x[2]) -ccontains $e)) { [void]$h.Add($e) } }
+      }
+      foreach ($e in @($x[3])) { if (-not ($h -ccontains $e)) { [void]$h.Add($e) } }
+      if ($h.Count -gt 0) { $cur[$k] = $h } elseif ($cur.Contains($k)) { $cur.Remove($k) }
     }
   }
   Write-Text $f ((Format-Json $o) + "`n")
@@ -573,6 +585,28 @@ function Undo-Agy {
 }
 
 # ---- T3 Code ----
+# T3 Code's Antigravity picker lists every Gemini model agy offers, and a model the
+# proxy doesn't serve fails every request. Returns the models from T3 Code's saved
+# list and $AgyDefaults that the proxy's model list doesn't have. A list with no
+# models hides none.
+function Get-T3Unserved([string]$json) {
+  $ids = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
+  foreach ($m in [regex]::Matches($json, '"id"\s*:\s*"([^"]*)"')) { [void]$ids.Add($m.Groups[1].Value) }
+  if ($ids.Count -eq 0) { return @() }
+  $all = New-Object 'System.Collections.Generic.SortedSet[string]' ([StringComparer]::Ordinal)
+  foreach ($m in [regex]::Matches((Read-Text $T3Cache), '"slug"\s*:\s*"(gemini-[A-Za-z0-9._-]*)"')) { [void]$all.Add($m.Groups[1].Value) }
+  foreach ($p in $AgyDefaults) { [void]$all.Add($p[0]) }
+  return @($all | Where-Object { -not $ids.Contains($_) })
+}
+# Hides $add in the picker, and shows again the models the last run hid that the
+# proxy serves now. Models hidden in T3 Code's settings stay hidden, unless this
+# script hid them too.
+function Add-T3HideOps($ops, $add) {
+  $drop = @($script:t3OldHide -split " " | Where-Object { $_ })
+  [void]$ops.Add(@("hide", $T3Hidden, $drop, @($add)))
+  [void]$ops.Add(@("prune", @("providerModelPreferences", "antigravity")))
+  [void]$ops.Add(@("prune", @("providerModelPreferences")))
+}
 # T3 Code ignores agy's settings and the user variables. Its Antigravity provider signs in
 # with its own method and key, and adds its own environment variables to agy's. T3 Code
 # reloads this file while it runs, and moves the key into its secret store.
@@ -583,10 +617,12 @@ function Install-T3 {
   [void]$ops.Add(@("set", ($T3Agy + @("config", "authMethod")), "gemini-api-key"))
   [void]$ops.Add(@("set", ($T3Agy + @("config", "apiKey")), $Key))
   [void]$ops.Add(@("setentry", ($T3Agy + "environment"), "GOOGLE_GEMINI_BASE_URL", $Base))
+  Add-T3HideOps $ops $script:t3Hide
   Backup $T3File
   Edit-JsonFile $T3File $ops
   $script:t3Done = $true
   Say ("  T3 Code: " + $T3File + " (Antigravity signs in with the team key)")
+  if ($script:t3Hide.Count -gt 0) { Say ("  T3 Code: hid the Antigravity models the team proxy doesn't serve: " + ($script:t3Hide -join " ")) }
 }
 function Undo-T3 {
   $t = Read-Text $T3File
@@ -596,6 +632,7 @@ function Undo-T3 {
   [void]$ops.Add(@("del", ($T3Agy + @("config", "apiKey"))))
   [void]$ops.Add(@("delentry", ($T3Agy + "environment"), "GOOGLE_GEMINI_BASE_URL", $Base))
   [void]$ops.Add(@("prune", ($T3Agy + "config")))
+  Add-T3HideOps $ops @()
   Backup $T3File
   Edit-JsonFile $T3File $ops
   Say ("  T3 Code: removed from " + $T3File)
@@ -646,6 +683,8 @@ function Invoke-Setup {
     throw "this script is for Windows. On a Mac or Linux, use setup.sh instead."
   }
   $old = Read-State
+  $script:t3OldHide = [string]$old["t3_hidden"]
+  $script:t3Hide = @()
   if ($Undo) {
     if ($old["base"]) { $Base = $old["base"] }
     if ($null -ne $old["agy_model"]) { $AgyModel = $old["agy_model"] }
@@ -707,7 +746,9 @@ function Invoke-Setup {
   $script:agyUnserved = ""
   $AgyModel = Select-AgyModel $modelList $AgyModel
 
-  $State = [ordered]@{ base = $Base; agy_model = $AgyModel }
+  if ([IO.Directory]::Exists([IO.Path]::GetDirectoryName($T3File))) { $script:t3Hide = @(Get-T3Unserved $modelList) }
+
+  $State = [ordered]@{ base = $Base; agy_model = $AgyModel; t3_hidden = ($script:t3Hide -join " ") }
   foreach ($n in $EnvNames) {
     foreach ($k in @(("prev." + $n), ("set." + $n))) { if ($old.ContainsKey($k)) { $State[$k] = $old[$k] } }
   }

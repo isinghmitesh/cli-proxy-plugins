@@ -190,6 +190,7 @@ node -e '
   const lists = {
     "/models-a/v1/models": ["gpt-6.1-sol", "gemini-3.8-flash", "gemini-4-carbon-high", "gemini-4-carbon"],
     "/models-none/v1/models": ["claude-opus-5-5", "gemini-4-carbon-high", "models/gemini-4-neon"],
+    "/models-b/v1/models": ["gemini-4-neon", "gemini-4-hydrogen-high", "gemini-4-hydrogen"],
   };
   const s = http.createServer((q, res) => {
     fs.appendFileSync(hitsFile, q.url + "\n");
@@ -295,11 +296,11 @@ grep -qF "$msg" "$T/d5.txt" && grep -qF "$msg" "$T/d6.txt" && ok "both scripts s
 grep -qx 'agy_model=Gemini 4 Carbon (High)' "$T/d5/.config/fairshare/setup-state" && ok "the fallback model is saved for undo" || bad "fallback not in state"
 defsh "$T/d7" models-a "Gemini 3.8 Flash (Low)" > "$T/d7.txt"
 defps "$T/d8" models-a "Gemini 3.8 Flash (Low)" > "$T/d8.txt"
-grep -q '"model": "Gemini 3.8 Flash (Low)"' "$T/d7/$AGYF" && ! grep -q "doesn't serve" "$T/d7.txt" && ok "a configured model the proxy serves is kept" || { bad "served model replaced"; cat "$T/d7.txt" "$T/d7/$AGYF"; }
+grep -q '"model": "Gemini 3.8 Flash (Low)"' "$T/d7/$AGYF" && ! grep -q "agy: the team proxy doesn't serve" "$T/d7.txt" && ok "a configured model the proxy serves is kept" || { bad "served model replaced"; cat "$T/d7.txt" "$T/d7/$AGYF"; }
 same "$T/d7/$AGYF" "$T/d8/$AGYF" "setup.ps1 keeps the same served model"
 defsh "$T/d9" models-a "Orchestrator" > "$T/d9.txt"
 defps "$T/d10" models-a "Orchestrator" > "$T/d10.txt"
-grep -q '"model": "Orchestrator"' "$T/d9/$AGYF" && ! grep -q "doesn't serve" "$T/d9.txt" && ok "a label with no model ID is kept as configured" || { bad "unmapped label"; cat "$T/d9.txt" "$T/d9/$AGYF"; }
+grep -q '"model": "Orchestrator"' "$T/d9/$AGYF" && ! grep -q "agy: the team proxy doesn't serve" "$T/d9.txt" && ok "a label with no model ID is kept as configured" || { bad "unmapped label"; cat "$T/d9.txt" "$T/d9/$AGYF"; }
 same "$T/d9/$AGYF" "$T/d10/$AGYF" "setup.ps1 keeps the same unmapped label"
 
 echo "== Mac: a launchd agent gives desktop apps the base URL"
@@ -346,6 +347,37 @@ node -e '
 [ "$(ls -l "$T/t3/$T3F" | cut -c1-10)" = "-rw-------" ] && ok "setup.sh makes T3 Code settings mode 600" || { bad "T3 Code settings mode"; ls -l "$T/t3/$T3F"; }
 t3sh "$T/t3" --undo >/dev/null
 [ "$(tr -d ' \n' < "$T/t3/$T3F")" = '{"providerInstances":{"antigravity":{"driver":"antigravity"}}}' ] && ok "undo leaves only the driver" || { bad "T3 Code undo of a new entry"; cat "$T/t3/$T3F"; }
+
+echo "== T3 Code hides the Antigravity models the proxy doesn't serve"
+hidesh() { env -i PATH="$T/bin:$PATH" HOME="$1" SHELL=/bin/zsh FAIRSHARE_OS=Linux FAIRSHARE_URL="$MURL/$2" FAIRSHARE_KEY="$KEY" FAIRSHARE_JSON_TOOL=node sh "$P/setup.sh" ${3:+"$3"} 2>&1; }
+hideps() { env -i PATH="$T/bin:$PATH" HOME="$1" USERPROFILE="$1" TERM=dumb FAIRSHARE_USER_ENV_FILE="$1.userenv" FAIRSHARE_URL="$MURL/$2" \
+  "$PW" -NoProfile -NonInteractive -Command "& ([scriptblock]::Create([IO.File]::ReadAllText('$P/setup.ps1'))) -Key '$KEY' $3" 2>&1; }
+hidden() { node -e 'const p = JSON.parse(require("fs").readFileSync(process.argv[1])).providerModelPreferences; console.log(JSON.stringify(p && p.antigravity))' "$1/$T3F"; }
+for d in h1 h2; do
+  sh "$P/setuptest/fixture.sh" "$T/$d"; mkdir -p "$T/$d/.t3/caches"
+  printf '{"models":[{"slug":"gemini-4-neon"},{"slug":"gemini-4-carbon"},{"slug":"gemini-4-hydrogen"},{"slug":"gemini-3.1-pro"},{"slug":"team-x","isCustom":true}]}\n' > "$T/$d/.t3/caches/antigravity.json"
+  node -e 'const fs = require("fs"), f = process.argv[1], o = JSON.parse(fs.readFileSync(f));
+    o.providerModelPreferences = { antigravity: { hiddenModels: ["gemini-3.1-pro", "my-model"], modelOrder: ["gemini-4-carbon"] } };
+    fs.writeFileSync(f, JSON.stringify(o, null, 2) + "\n")' "$T/$d/$T3F"
+done
+hidesh "$T/h1" models-a > "$T/h1.txt"; hideps "$T/h2" models-a > "$T/h2.txt"
+same "$T/h1/$T3F" "$T/h2/$T3F" "both scripts hide the same T3 Code models"
+[ "$(hidden "$T/h1")" = '{"hiddenModels":["gemini-3.1-pro","my-model","gemini-4-hydrogen","gemini-4-neon"],"modelOrder":["gemini-4-carbon"]}' ] \
+  && ok "unserved models from T3 Code's list and agy's defaults are hidden, yours kept" || { bad "T3 Code hidden models"; hidden "$T/h1"; cat "$T/h1.txt"; }
+grep -qx 't3_hidden=gemini-3.1-pro gemini-4-hydrogen gemini-4-neon' "$T/h1/.config/fairshare/setup-state" && grep -qx 't3_hidden=gemini-3.1-pro gemini-4-hydrogen gemini-4-neon' "$T/h2/.config/fairshare/setup-state" \
+  && ok "the hidden models are saved for the next run" || { bad "t3_hidden state"; cat "$T/h1/.config/fairshare/setup-state" "$T/h2/.config/fairshare/setup-state"; }
+grep -q "T3 Code: hid the Antigravity models the team proxy doesn't serve: gemini-3.1-pro gemini-4-hydrogen gemini-4-neon" "$T/h1.txt" && grep -q "T3 Code: hid the Antigravity models the team proxy doesn't serve: gemini-3.1-pro gemini-4-hydrogen gemini-4-neon" "$T/h2.txt" \
+  && ok "both scripts list the hidden models" || { bad "hidden models message"; cat "$T/h1.txt" "$T/h2.txt"; }
+hidesh "$T/h1" models-b > "$T/h1b.txt"; hideps "$T/h2" models-b > "$T/h2b.txt"
+same "$T/h1/$T3F" "$T/h2/$T3F" "both scripts agree after the pool changes"
+[ "$(hidden "$T/h1")" = '{"hiddenModels":["my-model","gemini-3.1-pro","gemini-3.8-flash","gemini-4-carbon"],"modelOrder":["gemini-4-carbon"]}' ] \
+  && ok "a rerun shows models the proxy now serves and hides ones it dropped" || { bad "T3 Code rerun"; hidden "$T/h1"; }
+hidesh "$T/h1" models-b --undo > /dev/null; hideps "$T/h2" models-b -Undo > /dev/null
+same "$T/h1/$T3F" "$T/h2/$T3F" "both scripts undo the same way"
+[ "$(hidden "$T/h1")" = '{"hiddenModels":["my-model"],"modelOrder":["gemini-4-carbon"]}' ] && ok "undo shows the models setup hid" || { bad "T3 Code hide undo"; hidden "$T/h1"; }
+sh "$P/setuptest/fixture.sh" "$T/h3"; mkdir -p "$T/h3/.t3/caches"; cp "$T/h1/.t3/caches/antigravity.json" "$T/h3/.t3/caches/"
+hidesh "$T/h3" models-b > /dev/null; hidesh "$T/h3" models-b --undo > /dev/null
+[ "$(hidden "$T/h3")" = 'undefined' ] && ok "undo removes the preferences it made" || { bad "T3 Code prune"; hidden "$T/h3"; }
 
 echo "RESULT pass=$pass fail=$fail"
 if [ "$fail" = 0 ]; then rm -rf "$T"; else echo "files kept in $T"; exit 1; fi

@@ -97,7 +97,7 @@
       "name": "Resets Next",
       "description": "Binds each new session to the pooled Claude or Codex account whose weekly quota resets soonest, so quota left on an account gets used before it resets. The 5-hour window breaks ties and holds back accounts near their limit. Running sessions keep their account. Includes a ranking page.",
       "author": "isinghmitesh",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "repository": "https://github.com/isinghmitesh/cli-proxy-plugins",
       "logo": "https://raw.githubusercontent.com/isinghmitesh/cli-proxy-plugins/main/resetfirst/logo.svg",
       "homepage": "https://github.com/isinghmitesh/cli-proxy-plugins/tree/main/resetfirst",
@@ -113,36 +113,74 @@
           {
             "goos": "darwin",
             "goarch": "arm64",
-            "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/resetfirst-v0.2.0/resetfirst_0.2.0_darwin_arm64.zip",
-            "sha256": "b956f89c1c42ad7ac1814a30b0fe111900de80f64ad3543ac7c7bf04a96daeed"
+            "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/resetfirst-v0.3.0/resetfirst_0.3.0_darwin_arm64.zip",
+            "sha256": "0e50efa4edbe27a5785c8b1293fe47652aabf681578bfb281719d722f6466f06"
           },
           {
             "goos": "linux",
             "goarch": "amd64",
-            "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/resetfirst-v0.2.0/resetfirst_0.2.0_linux_amd64.zip",
-            "sha256": "842c121f341973df265109078d7f5c619a18ecaea842b9de13f23f484536da47"
+            "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/resetfirst-v0.3.0/resetfirst_0.3.0_linux_amd64.zip",
+            "sha256": "d9021ae342e17e01b723d478e90aa1f42f8de3c7f38bee11e6bc3f60aae52123"
           },
           {
             "goos": "linux",
             "goarch": "arm64",
-            "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/resetfirst-v0.2.0/resetfirst_0.2.0_linux_arm64.zip",
-            "sha256": "2de56d746259a9f900b25ff532ceb94af33a92b94f762a734b254cae7c80df6a"
+            "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/resetfirst-v0.3.0/resetfirst_0.3.0_linux_arm64.zip",
+            "sha256": "c18b080970a2bcd6c9ba8fac32ad3b56cb4b70f9f9db554ebe4f53354cb44ba6"
           },
           {
             "goos": "windows",
             "goarch": "amd64",
-            "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/resetfirst-v0.2.0/resetfirst_0.2.0_windows_amd64.zip",
-            "sha256": "7a9a667819c6b56546d925ed15c9880fc6d783dc576ee661313590182189a777"
+            "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/resetfirst-v0.3.0/resetfirst_0.3.0_windows_amd64.zip",
+            "sha256": "113658664ef7f5ecfd886119d200b97dabde21b8fd97e823b2639c2226258a7e"
           },
           {
             "goos": "windows",
             "goarch": "arm64",
-            "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/resetfirst-v0.2.0/resetfirst_0.2.0_windows_arm64.zip",
-            "sha256": "f1b8bc2ebb5b10191e771b53c7d0743735a2b1f24ea2d1905f299c086390d385"
+            "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/resetfirst-v0.3.0/resetfirst_0.3.0_windows_arm64.zip",
+            "sha256": "6641d1f45e25d2ab252a1d863fb5809796e4f6f16854549153c951cd691ea7b0"
           }
         ]
       },
       "versions": [
+        {
+          "version": "0.2.0",
+          "install": {
+            "type": "direct",
+            "artifacts": [
+              {
+                "goos": "darwin",
+                "goarch": "arm64",
+                "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/resetfirst-v0.2.0/resetfirst_0.2.0_darwin_arm64.zip",
+                "sha256": "b956f89c1c42ad7ac1814a30b0fe111900de80f64ad3543ac7c7bf04a96daeed"
+              },
+              {
+                "goos": "linux",
+                "goarch": "amd64",
+                "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/resetfirst-v0.2.0/resetfirst_0.2.0_linux_amd64.zip",
+                "sha256": "842c121f341973df265109078d7f5c619a18ecaea842b9de13f23f484536da47"
+              },
+              {
+                "goos": "linux",
+                "goarch": "arm64",
+                "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/resetfirst-v0.2.0/resetfirst_0.2.0_linux_arm64.zip",
+                "sha256": "2de56d746259a9f900b25ff532ceb94af33a92b94f762a734b254cae7c80df6a"
+              },
+              {
+                "goos": "windows",
+                "goarch": "amd64",
+                "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/resetfirst-v0.2.0/resetfirst_0.2.0_windows_amd64.zip",
+                "sha256": "7a9a667819c6b56546d925ed15c9880fc6d783dc576ee661313590182189a777"
+              },
+              {
+                "goos": "windows",
+                "goarch": "arm64",
+                "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/resetfirst-v0.2.0/resetfirst_0.2.0_windows_arm64.zip",
+                "sha256": "f1b8bc2ebb5b10191e771b53c7d0743735a2b1f24ea2d1905f299c086390d385"
+              }
+            ]
+          }
+        },
         {
           "version": "0.1.0",
           "install": {

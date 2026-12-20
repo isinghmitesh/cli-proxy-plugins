@@ -151,6 +151,9 @@ const usagePage = `<!doctype html>
   .meter .limit { min-height: 0; padding: 0; border: 0; border-radius: 3px; background: none; color: var(--muted); font-size: inherit;
     font-weight: 400; text-decoration: underline dashed var(--edge); text-underline-offset: 3px; }
   .meter .limit:hover { background: none; color: var(--text); text-decoration-color: currentColor; }
+  .identity .link { display: block; min-height: 0; margin-top: 5px; padding: 0; border: 0; border-radius: 3px; background: none; color: var(--muted);
+    font-size: 12px; font-weight: 400; text-align: left; text-decoration: underline dashed var(--edge); text-underline-offset: 3px; }
+  .identity .link:hover { background: none; color: var(--text); text-decoration-color: currentColor; }
   .bar { height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; margin-top: 6px; }
   .bar i { display: block; height: 100%; background: var(--ok); }
   .bar i.warn { background: #db911b; } .bar i.full { background: var(--bad); }
@@ -164,9 +167,11 @@ const usagePage = `<!doctype html>
   .newkey { margin-bottom: 14px; }
   .newkey > p { margin-bottom: 10px; font-size: 14px; font-weight: 600; }
 
-  /* One dialog edits a person, the team defaults or adds a person. */
+  /* One dialog edits a person, edits the team defaults, adds a person or shows a person's setup commands. */
   dialog { width: min(480px, calc(100% - 24px)); max-height: calc(100% - 24px); padding: 0; overflow: auto; overscroll-behavior: contain;
     border: 1px solid var(--edge); border-radius: 12px; background: var(--bg); color: var(--text); box-shadow: 0 24px 60px #00000038; }
+  dialog.wide { width: min(680px, calc(100% - 24px)); }
+  .dlg .setup { grid-template-columns: minmax(0, 1fr); }
   [data-embedded] dialog { max-height: calc(100% - 168px); }
   dialog::backdrop { background: #10121880; }
   [data-theme=dark] dialog::backdrop { background: #000000b3; }
@@ -206,6 +211,7 @@ const usagePage = `<!doctype html>
   .price span { color: var(--muted); font-variant-numeric: tabular-nums; }
   .price .warn { color: var(--warn); }
   .ch { padding: 6px 8px 6px 12px; background: var(--soft); font-size: 13px; font-weight: 550; }
+  .ch button { flex: none; }
   pre { margin: 0; padding: 12px; font: 12.5px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; word-break: break-all; }
   .more pre { margin-top: 6px; background: var(--soft); }
   .more summary { padding-left: 0; color: var(--ink); }
@@ -340,8 +346,9 @@ let pricesOpen = false;
 try { pricesOpen = localStorage.getItem(PRICES_OPEN) === "1"; } catch (e) {}
 const $ = s => document.querySelector(s);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); for (const k of kids) e.append(k); return e; };
-// One dialog edits a person, the team defaults or adds a person. It sits
-// outside #out, so a refresh that redraws the list leaves it open.
+// One dialog edits a person, edits the team defaults, adds a person or shows a
+// person's setup commands. It sits outside #out, so a refresh that redraws the
+// list leaves it open.
 const editor = $("#editor");
 let saving = false, changed = () => false, alertBox = null, opener = "";
 // The buttons that open the dialog, by name. A save redraws the list, so focus
@@ -857,19 +864,22 @@ function checkFields(fields) {
 // Shows a form in the dialog. check() marks wrong fields, dirty() says whether
 // anything changed, and save() returns true once saved, which closes the
 // dialog. A failed save keeps the dialog open with what was typed. Cancel,
-// Escape and the close button never save.
-function openDialog({ from, title, intro, body, submit, check, dirty, save, focus }) {
+// Escape and the close button never save. A dialog with nothing to save sets
+// cancel to false, and its submit button only closes it. wide fits two-line
+// commands.
+function openDialog({ from, title, intro, body, submit, check, dirty, save, focus, cancel: hasCancel = true, wide = false }) {
   opener = from;
   changed = dirty;
   saving = false;
+  editor.className = wide ? "wide" : "";
   alertBox = el("p", { className: "alert", role: "alert" });
   const x = el("button", { type: "button", className: "x", ariaLabel: "Close", title: "Close", textContent: "×", onclick: () => editor.close() });
-  const cancel = el("button", { type: "button", textContent: "Cancel", onclick: () => editor.close() });
+  const cancel = hasCancel ? el("button", { type: "button", textContent: "Cancel", onclick: () => editor.close() }) : null;
   const ok = el("button", { className: "primary", textContent: submit });
   const fields = el("fieldset", {}, ...body);
   const form = el("form", { className: "dlg", noValidate: true },
     el("header", {}, el("h2", { id: "editor-title" }, title), x),
-    ...(intro ? [el("p", { className: "hint" }, intro)] : []), fields, alertBox, el("footer", {}, cancel, ok));
+    ...(intro ? [el("p", { className: "hint" }, intro)] : []), fields, alertBox, el("footer", {}, ...(cancel ? [cancel] : []), ok));
   form.onsubmit = async e => {
     e.preventDefault();
     if (saving) return;
@@ -877,7 +887,11 @@ function openDialog({ from, title, intro, body, submit, check, dirty, save, focu
     if (!check()) return;
     if (!dirty()) return editor.close();
     saving = true;
-    const lock = on => { fields.disabled = x.disabled = cancel.disabled = ok.disabled = on; ok.textContent = on ? "Saving..." : submit; };
+    const lock = on => {
+      fields.disabled = x.disabled = ok.disabled = on;
+      if (cancel) cancel.disabled = on;
+      ok.textContent = on ? "Saving..." : submit;
+    };
     lock(true);
     let saved = false;
     try { saved = await save(); } finally { saving = false; lock(false); }
@@ -977,9 +991,32 @@ function addPerson() {
   });
 }
 
+// A person's setup commands, to send again later. The admin page already holds
+// every key, because it reads and writes the whole plugin config.
+function showSetup(name, from) {
+  const conf = cfg && cfg.users.find(x => x.name === name);
+  if (!conf) return msg(name + " is not in the config.", "err");
+  const block = setupBlock(publicBase(cfg.public_url), conf.key, cfg.agy_model, cfg.agy_models);
+  const off = conf.disabled
+    ? [el("p", { className: "hint warn" }, name + "'s key is turned off, so setup fails until you turn it on in Edit.")] : [];
+  openDialog({
+    from, title: "Setup commands for " + name, submit: "Done", cancel: false, wide: true,
+    intro: "Send " + name + " the command for their computer. Each command holds their key.",
+    body: [...off, block],
+    check: () => true,
+    dirty: () => false,
+    save: async () => true,
+    focus: block.querySelector("button"),
+  });
+}
+
 function personRow(u, bins, max) {
   const identity = el("div", { className: "identity" }, el("h3", {}, u.name), userStatus(u));
   if (u.models?.length) identity.append(el("div", { className: "models" }, "Models: " + u.models.join(", ")));
+  const setup = el("button", { type: "button", className: "link", textContent: "Setup commands", ariaHasPopup: "dialog",
+    ariaLabel: "Setup commands for " + u.name, onclick: () => showSetup(u.name, u.name + "|setup") });
+  openers.set(u.name + "|setup", setup);
+  identity.append(setup);
   function meter(label, spend, field, short, requests) {
     const limit = u[field];
     return el("div", { className: "meter" }, el("span", { className: "mobile" }, label),
@@ -1161,7 +1198,7 @@ async function addUser(name) {
   if (!(await put(next))) return false;
   // The add dialog closes onto this card, so it can take focus.
   const card = el("div", { className: "card newkey", tabIndex: -1 },
-    el("p", {}, "Added " + name + ". Send them this. The key is shown only here."),
+    el("p", {}, "Added " + name + ". Send them this. Setup commands under their name shows it again."),
     setupBlock(publicBase(cfg.public_url), newKey, cfg.agy_model, cfg.agy_models));
   $("#newkey").replaceChildren(card);
   openers.set("newkey", card);

@@ -23,6 +23,8 @@ class Node_ {
   replaceWith(n) { const p = this.parent; if (!p) return; const i = p.children.indexOf(this); p.children[i] = n; n.parent = p; }
   get text() { return (this.textContent || "") + this.children.map(c => c.text).join(""); }
   find(pred) { if (pred(this)) return this; for (const c of this.children) { const r = c.find?.(pred); if (r) return r; } return null; }
+  // Only tag names, which is all the page asks for.
+  querySelector(tag) { for (const c of this.children) { const r = c.find?.(n => n.tagName === tag); if (r) return r; } return null; }
 }
 function makeEnv({ stored, usageStatus = 200, putStatus = 200, publicURL = "", weakEtag = false, conflict = false, users, me, accepted = true, prices, prefs = {}, framed = false }) {
   const ids = {};
@@ -549,6 +551,7 @@ await run("team defaults in the dialog", { stored: MK }, async ({ ids, cfg, call
   assert(cfg.rpm === 5 && cfg.limit_5h === 40 && !ids.editor.open && ids.msg.textContent === "Defaults saved.", "defaults not saved");
   assert(focused === button(ids, "Defaults"), "focus did not go back to Defaults");
 });
+const setupLink = (ids, name) => ids.out.find(n => n.tagName === "button" && n.ariaLabel === "Setup commands for " + name);
 await run("add a person from the dialog", { stored: MK }, async ({ ids, calls }) => {
   button(ids, "+ Add person").onclick();
   const name = () => dlgBox(ids, "Name");
@@ -561,6 +564,34 @@ await run("add a person from the dialog", { stored: MK }, async ({ ids, calls })
   name().value = "sam";
   await submit(ids);
   assert(!ids.editor.open && ids.out.text.includes("Added sam") && focused?.className === "card newkey", "person not added, or focus not on the new key");
+  assert(setupLink(ids, "sam"), "no setup link for newly added person");
+});
+await run("an admin opens a person's setup commands again", { stored: MK, publicURL: "https://host.example.ts.net/" }, async ({ ids, calls, copied }) => {
+  const link = setupLink(ids, "alice");
+  assert(link?.text === "Setup commands" && link.className === "link" && link.ariaHasPopup === "dialog", "no setup link in alice's row");
+  link.onclick();
+  const t = ids.editor.text, k = "k".repeat(30);
+  assert(ids.editor.open && ids.editor.className === "wide" && t.includes("Setup commands for alice"), "setup dialog not open: " + t.slice(0, 80));
+  assert(t.includes("curl -fsSL " + SCRIPTS + "setup.sh | FAIRSHARE_URL=https://host.example.ts.net FAIRSHARE_KEY=" + k +
+    " FAIRSHARE_AGY_MODEL='Gemini 4 Hydrogen (High)' FAIRSHARE_AGY_MODELS='claude-opus-5-5 gpt-6.1-sol' sh"), "Mac or Linux line missing alice's key");
+  assert(t.includes("-Url https://host.example.ts.net -Key " + k + " -AgyModel"), "Windows line missing alice's key");
+  assert(t.includes("Key: " + k + "\n"), "key line missing");
+  assert(!t.includes("turned off"), "an enabled key got the warning");
+  assert(focused?.ariaLabel === "Copy Mac or Linux command", "focus should start on the first copy button, got " + focused?.ariaLabel);
+  await focused.onclick();
+  assert(copied.at(-1)?.includes("FAIRSHARE_KEY=" + k), "copy did not copy alice's command");
+  assert(!dlgButton(ids, "Cancel") && dlgButton(ids, "Done"), "a dialog with nothing to save should only have Done");
+  await submit(ids);
+  assert(!ids.editor.open && focused === setupLink(ids, "alice"), "Done should close and return focus to the link");
+  button(ids, "Edit").onclick();
+  assert(ids.editor.className === "" && dlgButton(ids, "Cancel"), "the edit dialog kept the setup dialog's width or lost Cancel");
+  assert(!puts(calls), "showing setup commands saved something");
+});
+await run("a turned-off key's setup commands warn first", { stored: MK }, async ({ ids, cfg, api }) => {
+  cfg.users[0].disabled = true;
+  await api.refresh();
+  setupLink(ids, "alice").onclick();
+  assert(ids.editor.text.includes("alice's key is turned off, so setup fails until you turn it on in Edit."), "no warning for a turned-off key");
 });
 await run("signing out closes the dialog", { stored: MK }, async ({ ids }) => {
   button(ids, "Edit").onclick();

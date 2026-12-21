@@ -133,7 +133,7 @@ const tick = (ms = 0) => new Promise(r => setTimeout(r, ms));
 let passed = 0;
 async function test(name, f) { await f(); passed++; console.log("PASS " + name); }
 async function loaded(body, more = []) {
-  const p = page({ session: { "resetfirst-key": "k1" }, responses: [{ status: 200, body }, ...more] });
+  const p = page({ session: { "bestbefore-key": "k1" }, responses: [{ status: 200, body }, ...more] });
   await tick();
   assert.equal(p.els["#msg"].textContent, "");
   return p;
@@ -175,7 +175,7 @@ const ranking = {
 
 await test("next accounts, status, gate forecast, reset forecast and local times", async () => {
   const { els, calls, out } = await loaded(ranking);
-  assert.deepEqual(calls, [{ url: "/v0/management/resetfirst/ranking", auth: "Bearer k1" }]);
+  assert.deepEqual(calls, [{ url: "/v0/management/bestbefore/ranking", auth: "Bearer k1" }]);
   assert(els["#signin"].hidden && !els["#refresh"].hidden);
   assert.match(els["#updated"].textContent, /10s ago/);
   const [c, x] = out.findAll(n => n.has("summary")).map(n => n.textContent);
@@ -432,9 +432,9 @@ await test("sign-in, typed key and 401 cleanup", async () => {
   assert(!els["#signin"].hidden && !calls.length);
   els["#key"].value = " typed ";
   els["#signin"].listeners.submit({ preventDefault() {} }); await tick();
-  assert(calls[0].auth === "Bearer typed" && session["resetfirst-key"] === "typed" && els["#signin"].hidden && !els["#key"].value);
+  assert(calls[0].auth === "Bearer typed" && session["bestbefore-key"] === "typed" && els["#signin"].hidden && !els["#key"].value);
   await els["#refresh"].listeners.click();
-  assert(!els["#signin"].hidden && els["#refresh"].hidden && !("resetfirst-key" in session) && !out.children.length);
+  assert(!els["#signin"].hidden && els["#refresh"].hidden && !("bestbefore-key" in session) && !out.children.length);
 });
 
 await test("Management Center remembered key and theme", async () => {

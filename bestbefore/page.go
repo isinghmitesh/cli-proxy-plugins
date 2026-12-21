@@ -1,7 +1,7 @@
 package main
 
 // statusPage is the status page. The design lives in design/mockups at the
-// repository root: resetfirst-status.html draws the same page from sample
+// repository root: bestbefore-status.html draws the same page from sample
 // data.
 const statusPage = `<!doctype html>
 <html lang="en">
@@ -204,7 +204,7 @@ const M = 6e4, H = 36e5, D = 864e5;
 // Amber starts this many points below a gate.
 const WARN = 10;
 let key = "";
-try { key = sessionStorage.getItem("resetfirst-key") || ""; } catch (e) {}
+try { key = sessionStorage.getItem("bestbefore-key") || ""; } catch (e) {}
 let last = null;
 const opened = {};
 // What the viewer picked, pinned, zoomed into or switched to a table outlives each refresh.
@@ -1367,12 +1367,12 @@ async function refresh() {
   busy = true;
   if (!last) message("Loading the account order...");
   try {
-    const r = await fetch("/v0/management/resetfirst/ranking", { cache: "no-store", headers: { Authorization: "Bearer " + key } });
+    const r = await fetch("/v0/management/bestbefore/ranking", { cache: "no-store", headers: { Authorization: "Bearer " + key } });
     if (r.status === 401 || r.status === 403) {
       key = "";
       last = null;
       pending = null;
-      try { sessionStorage.removeItem("resetfirst-key"); } catch (e) {}
+      try { sessionStorage.removeItem("bestbefore-key"); } catch (e) {}
       $("#out").replaceChildren();
       $("#updated").textContent = "";
       $("#refresh").hidden = true;
@@ -1397,7 +1397,7 @@ $("#signin").addEventListener("submit", e => {
   e.preventDefault();
   key = $("#key").value.trim();
   $("#key").value = "";
-  try { sessionStorage.setItem("resetfirst-key", key); } catch (e) {}
+  try { sessionStorage.setItem("bestbefore-key", key); } catch (e) {}
   refresh();
 });
 $("#refresh").addEventListener("click", refresh);

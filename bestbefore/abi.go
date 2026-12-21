@@ -98,7 +98,7 @@ func cliproxyPluginShutdown() { stopPoller() }
 func safeHandle(method string, body []byte) (raw []byte, err error) {
 	defer func() {
 		if r := recover(); r != nil {
-			raw, err = nil, fmt.Errorf("resetfirst panic in %s: %v", method, r)
+			raw, err = nil, fmt.Errorf("bestbefore panic in %s: %v", method, r)
 		}
 	}()
 	return handleMethod(method, body)

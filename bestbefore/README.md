@@ -6,7 +6,7 @@ Running sessions keep their account. The core's session affinity stays in charge
 
 It works with the plain core and with EasyCLIProxyAPI, which runs the same core.
 
-Best Before was called Resets Next through version 0.5.0. Its ID is still `resetfirst`, so the config block, release tags, data files and the management route keep their names.
+Best Before was called Resets Next through version 0.5.0. Its ID was `resetfirst` through version 0.6.0 and is `bestbefore` from 0.7.0. A core that runs `resetfirst` needs the steps in [Moving from resetfirst](#moving-from-resetfirst).
 
 ## How it ranks
 
@@ -53,9 +53,20 @@ The plugin runs on the same platforms as Fair Share: Linux (amd64, arm64), macOS
 
 ### By hand
 
-1. Download `resetfirst_<version>_<os>_<arch>.zip` for your platform and `checksums.txt` from the newest `resetfirst-v*` release on the [releases page](https://github.com/isinghmitesh/cli-proxy-plugins/releases).
-2. Unzip `resetfirst.so`, `resetfirst.dylib` or `resetfirst.dll` into the core's `plugins/<os>/<arch>/` folder.
+1. Download `bestbefore_<version>_<os>_<arch>.zip` for your platform and `checksums.txt` from the newest `bestbefore-v*` release on the [releases page](https://github.com/isinghmitesh/cli-proxy-plugins/releases).
+2. Unzip `bestbefore.so`, `bestbefore.dylib` or `bestbefore.dll` into the core's `plugins/<os>/<arch>/` folder.
 3. In `config.yaml`, set `plugins.enabled: true` and add the config block below.
+
+### Moving from resetfirst
+
+Version 0.7.0 changed the plugin's ID from `resetfirst` to `bestbefore`. The core treats `bestbefore` as a new plugin, and the plugin store no longer lists `resetfirst`. To move a core over:
+
+1. Copy any settings in `plugins.configs.resetfirst` other than `enabled` and `store`, such as `management_key_file`.
+2. Remove the old plugin first, so only one copy picks accounts: `DELETE /v0/management/plugins/resetfirst` with the management key. The core unloads it and deletes its library and its config block.
+3. Keep the charts' last 7 days by moving the old data folder: `mv ~/.config/resetfirst ~/.config/bestbefore`. If `management_key_file` pointed into that folder, change its path to match.
+4. Install Best Before from the plugin store, then add the settings from step 1 under `plugins.configs.bestbefore`.
+
+New sessions go to the core's own routing between steps 2 and 4. Running sessions keep their account.
 
 ## Configuration
 
@@ -64,9 +75,9 @@ routing:
   session-affinity: true
 plugins:
   configs:
-    resetfirst:
+    bestbefore:
       enabled: true
-      management_key_file: "~/.config/resetfirst/management-key"
+      management_key_file: "~/.config/bestbefore/management-key"
 ```
 
 | Field | Default | Meaning |
@@ -79,7 +90,7 @@ plugins:
 | `gate_5h` | 90 | Percent of the 5-hour window at which an account takes no new sessions. |
 | `gate_7d` | 98 | The same for the weekly window. |
 | `tie_hours` | 12 | Weekly resets this close together count as a tie. 0 turns ties off. |
-| `history_file` | `~/.config/resetfirst/history.json` | Where the plugin keeps the last 7 days of each account's quota use for the status page's charts, so they survive a restart. An absolute path, or one that starts with `~/`. |
+| `history_file` | `~/.config/bestbefore/history.json` | Where the plugin keeps the last 7 days of each account's quota use for the status page's charts, so they survive a restart. An absolute path, or one that starts with `~/`. |
 
 If the plugin has no key, or the key is refused, it leaves every new session to the core and the status page shows the error.
 
@@ -101,9 +112,7 @@ Drag across any chart to zoom into that stretch of time. Double-click the chart 
 
 The page estimates use at reset from average use since the window began. It needs a reset time and at least an hour of a weekly window or five minutes of a 5-hour window, and until then the charts draw only what was measured. To predict a switch, the plugin ranks the accounts again at each known reset and estimated gate crossing. It doesn't predict when a new window will start after a reset.
 
-`GET /v0/management/resetfirst/ranking` requires the management key. Each window can include `source`, `observed_at`, `gate_at` and `projected_unused_percent`. The provider's `projected_switch` gives the time, cause and destination when the plugin can predict a change. A failed check adds `usage_error` and `retry_at` to that account. Each account's `history` holds up to 7 days of `[unix seconds, weekly %, 5-hour %]` readings: one per 10 minutes for the last day and one per half hour before that. The plugin keeps them in `history_file`, so a restart keeps them. `history_error` says why the file couldn't be read or written.
-
-The plugin's ID is still `resetfirst`, from its first name, Reset First. The ID is what `config.yaml`, the routes and the release tags use.
+`GET /v0/management/bestbefore/ranking` requires the management key. Each window can include `source`, `observed_at`, `gate_at` and `projected_unused_percent`. The provider's `projected_switch` gives the time, cause and destination when the plugin can predict a change. A failed check adds `usage_error` and `retry_at` to that account. Each account's `history` holds up to 7 days of `[unix seconds, weekly %, 5-hour %]` readings: one per 10 minutes for the last day and one per half hour before that. The plugin keeps them in `history_file`, so a restart keeps them. `history_error` says why the file couldn't be read or written.
 
 ## Limits
 
@@ -125,7 +134,7 @@ A failed request, including HTTP 404 or an unreadable response, leaves existing 
 
 The poller records each account's use at every read. A read in the same 10 minutes as the last sample replaces it, and readings older than a day thin out to the last one in each half hour. When it adds a sample, it rewrites `history_file`: a temporary file in the same folder, renamed over the old one, outside the lock that answers the core. Shutdown writes it once more. At startup the plugin loads the file and drops what is older than 7 days.
 
-The plugin uses the Go standard library plus `gopkg.in/yaml.v3`. It connects only to `management_url`. The status page loads nothing from other sites. Its design lives in [design/mockups](../design/mockups), where `resetfirst-status.html` draws the same page from sample data. The C interface follows CLIProxyAPI's `examples/plugin`, ABI version 1.
+The plugin uses the Go standard library plus `gopkg.in/yaml.v3`. It connects only to `management_url`. The status page loads nothing from other sites. Its design lives in [design/mockups](../design/mockups), where `bestbefore-status.html` draws the same page from sample data. The C interface follows CLIProxyAPI's `examples/plugin`, ABI version 1.
 
 ## Building and testing
 
@@ -134,15 +143,15 @@ The plugin is a Go shared library, so building it needs cgo and a C compiler. Ru
 ```sh
 go test ./...
 node pagetest.mjs page.go     # the status page's script against a fake DOM
-go build -trimpath -buildmode=c-shared -o resetfirst.dylib .   # resetfirst.so on Linux, resetfirst.dll on Windows
+go build -trimpath -buildmode=c-shared -o bestbefore.dylib .   # bestbefore.so on Linux, bestbefore.dll on Windows
 
 # Load the library into a real core on spare ports and check session routing.
-bash scripts/smoke.sh /path/to/cli-proxy-api resetfirst.dylib darwin arm64
+bash scripts/smoke.sh /path/to/cli-proxy-api bestbefore.dylib darwin arm64
 ```
 
 The smoke test gives the core three Claude API keys pointed at [scripts/mock](scripts/mock/main.go), which answers with the key that served the request. The mock also plays the management API. It supplies the first winning account's quota only through `api-call`, then sends newer headers that put the account over its gate. It checks that new sessions bind to the account the plugin ranks first, that a running session keeps its account after the ranking changes, that the next new session moves, and that `history_file` holds every account's history. The mock also serves the repository's `registry.json` to the core's plugin store, which checks it the way a real install would. Nothing leaves the machine.
 
-[The build workflow](../.github/workflows/resetfirst.yml) runs all of this on every platform. Pushing a tag such as `resetfirst-v1.2.3` publishes a release and adds that version to the repository's `registry.json`.
+[The build workflow](../.github/workflows/bestbefore.yml) runs all of this on every platform. Pushing a tag such as `bestbefore-v1.2.3` publishes a release and adds that version to the repository's `registry.json`.
 
 ## License
 

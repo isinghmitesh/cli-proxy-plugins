@@ -1,4 +1,4 @@
-/* Sample ranking JSON, shaped like GET /v0/management/resetfirst/ranking.
+/* Sample ranking JSON, shaped like GET /v0/management/bestbefore/ranking.
    The reset times and percentages follow a real snapshot from Sun Dec 20,
    21:56; the emails are placeholders. History is 7 days of 10-minute samples,
    built from a seeded activity pattern so every draft draws the same lines.

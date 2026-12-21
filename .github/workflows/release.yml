@@ -54,12 +54,15 @@ jobs:
         env:
           PLATFORMS: ${{ inputs.platforms }}
         run: |
+          # The title uses the name the plugin store shows, such as Best Before.
+          # The plugin id stays in the tag and the zip names.
+          NAME=$(jq -er .name "$PLUGIN/store.json")
           cd dist
           sort ./*.sha256 > checksums.txt
           cat checksums.txt
           gh release create "$GITHUB_REF_NAME" ./*.zip checksums.txt \
-            --repo "$GITHUB_REPOSITORY" --verify-tag --latest=false --title "$PLUGIN $VERSION" \
-            --notes "Built and tested by this repository's $PLUGIN workflow on $PLATFORMS. Install it from the CLIProxyAPI plugin store with this repository's registry.json, as the README describes, or unzip the file for your platform into the core's plugins folder."
+            --repo "$GITHUB_REPOSITORY" --verify-tag --latest=false --title "$NAME $VERSION" \
+            --notes "Built and tested by this repository's $NAME workflow on $PLATFORMS. Install it from the CLIProxyAPI plugin store with this repository's registry.json, as the README describes, or unzip the file for your platform into the core's plugins folder."
 
       - name: Record the version in registry.json
         run: |

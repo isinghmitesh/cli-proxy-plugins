@@ -82,7 +82,7 @@ func TestConfig(t *testing.T) {
 	if s.url != defaultURL || s.refresh != 30*time.Second || s.rules != (rules{gate5h: 90, gate7d: 98, tie: 12 * time.Hour}) {
 		t.Errorf("defaults: %+v", s)
 	}
-	if !filepath.IsAbs(s.historyFile) || !strings.HasSuffix(s.historyFile, filepath.Join(".config", "resetfirst", "history.json")) {
+	if !filepath.IsAbs(s.historyFile) || !strings.HasSuffix(s.historyFile, filepath.Join(".config", "bestbefore", "history.json")) {
 		t.Errorf("default history file: %q", s.historyFile)
 	}
 	s, err = parseConfig([]byte("management_url: https://proxy.example.com/\nrefresh_seconds: 10\ngate_5h: 80\ngate_7d: 95\ntie_hours: 0\nmanagement_key_file: ~/k\nhistory_file: ~/h.json\n"))
@@ -185,7 +185,7 @@ func TestAdvise(t *testing.T) {
 func TestManagement(t *testing.T) {
 	register(t, testConfig)
 	e := call(t, "management.register", struct{}{})
-	if !strings.Contains(string(e.Result), `"resetfirst/ranking"`) || !strings.Contains(string(e.Result), `"Menu":"Best Before"`) {
+	if !strings.Contains(string(e.Result), `"bestbefore/ranking"`) || !strings.Contains(string(e.Result), `"Menu":"Best Before"`) {
 		t.Errorf("management.register: %s", e.Result)
 	}
 
@@ -214,7 +214,7 @@ func TestManagement(t *testing.T) {
 		return r.StatusCode, r.Headers, r.Body
 	}
 
-	code, _, body := resp("/v0/management/resetfirst/ranking")
+	code, _, body := resp("/v0/management/bestbefore/ranking")
 	var s status
 	if err := json.Unmarshal(body, &s); err != nil || code != 200 {
 		t.Fatalf("ranking: %d %v %s", code, err, body)
@@ -248,11 +248,11 @@ func TestManagement(t *testing.T) {
 		t.Errorf("quota support and next account: claude %+v, antigravity %+v", c, g)
 	}
 
-	code, h, body := resp("/v0/resource/plugins/resetfirst/status")
+	code, h, body := resp("/v0/resource/plugins/bestbefore/status")
 	if code != 200 || !strings.Contains(string(body), "<title>Best Before</title>") || !strings.Contains(h.Get("Content-Security-Policy"), "default-src 'none'") {
 		t.Errorf("status page: %d %v", code, h)
 	}
-	if code, _, _ := resp("/v0/resource/plugins/resetfirst/nope"); code != 404 {
+	if code, _, _ := resp("/v0/resource/plugins/bestbefore/nope"); code != 404 {
 		t.Errorf("unknown path: %d", code)
 	}
 }

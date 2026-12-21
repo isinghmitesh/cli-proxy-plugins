@@ -12,7 +12,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// Config is the plugin's block under plugins.configs.resetfirst.
+// Config is the plugin's block under plugins.configs.bestbefore.
 type Config struct {
 	ManagementURL       string   `yaml:"management_url"`
 	ManagementKey       string   `yaml:"management_key"`
@@ -32,7 +32,7 @@ const (
 	defaultGate5h       = 90
 	defaultGate7d       = 98
 	defaultTieHours     = 12
-	defaultHistoryFile  = "~/.config/resetfirst/history.json"
+	defaultHistoryFile  = "~/.config/bestbefore/history.json"
 )
 
 // rules are the ranking settings.
@@ -57,7 +57,7 @@ func parseConfig(raw []byte) (settings, error) {
 	var c Config
 	if len(raw) > 0 {
 		if err := yaml.Unmarshal(raw, &c); err != nil {
-			return settings{}, fmt.Errorf("resetfirst config: %w", err)
+			return settings{}, fmt.Errorf("bestbefore config: %w", err)
 		}
 	}
 	s := settings{
@@ -73,44 +73,44 @@ func parseConfig(raw []byte) (settings, error) {
 	}
 	u, err := url.Parse(s.url)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return settings{}, fmt.Errorf("resetfirst config: management_url %q must be an http or https address", s.url)
+		return settings{}, fmt.Errorf("bestbefore config: management_url %q must be an http or https address", s.url)
 	}
 	// The management key travels in every poll, so plain http is only allowed
 	// on this machine.
 	if u.Scheme == "http" && !isLoopback(u.Hostname()) {
-		return settings{}, fmt.Errorf("resetfirst config: management_url %q sends the management key unencrypted. Use https, or the core's address on this machine", s.url)
+		return settings{}, fmt.Errorf("bestbefore config: management_url %q sends the management key unencrypted. Use https, or the core's address on this machine", s.url)
 	}
 	if s.keyFile != "" {
 		s.keyFile = expandHome(s.keyFile)
 	}
 	if c.RefreshSeconds != nil {
 		if *c.RefreshSeconds < 5 || *c.RefreshSeconds > 3600 {
-			return settings{}, fmt.Errorf("resetfirst config: refresh_seconds must be between 5 and 3600")
+			return settings{}, fmt.Errorf("bestbefore config: refresh_seconds must be between 5 and 3600")
 		}
 		s.refresh = time.Duration(*c.RefreshSeconds) * time.Second
 	}
 	if c.UsageRefreshSeconds != nil {
 		n := *c.UsageRefreshSeconds
 		if n != 0 && (n < 60 || n > 86400) {
-			return settings{}, fmt.Errorf("resetfirst config: usage_refresh_seconds must be 0 or between 60 and 86400")
+			return settings{}, fmt.Errorf("bestbefore config: usage_refresh_seconds must be 0 or between 60 and 86400")
 		}
 		s.usageRefresh = time.Duration(n) * time.Second
 	}
 	if c.Gate5h != nil {
 		if *c.Gate5h <= 0 || *c.Gate5h > 100 {
-			return settings{}, fmt.Errorf("resetfirst config: gate_5h is a percent, above 0 and at most 100")
+			return settings{}, fmt.Errorf("bestbefore config: gate_5h is a percent, above 0 and at most 100")
 		}
 		s.rules.gate5h = *c.Gate5h
 	}
 	if c.Gate7d != nil {
 		if *c.Gate7d <= 0 || *c.Gate7d > 100 {
-			return settings{}, fmt.Errorf("resetfirst config: gate_7d is a percent, above 0 and at most 100")
+			return settings{}, fmt.Errorf("bestbefore config: gate_7d is a percent, above 0 and at most 100")
 		}
 		s.rules.gate7d = *c.Gate7d
 	}
 	if c.TieHours != nil {
 		if *c.TieHours < 0 || *c.TieHours > 168 {
-			return settings{}, fmt.Errorf("resetfirst config: tie_hours must be between 0 and 168")
+			return settings{}, fmt.Errorf("bestbefore config: tie_hours must be between 0 and 168")
 		}
 		s.rules.tie = time.Duration(*c.TieHours * float64(time.Hour))
 	}
@@ -122,7 +122,7 @@ func parseConfig(raw []byte) (settings, error) {
 			s.historyFile = p
 		}
 	} else if s.historyFile = expandHome(hf); !filepath.IsAbs(s.historyFile) {
-		return settings{}, fmt.Errorf("resetfirst config: history_file %q must be an absolute path or start with ~/", hf)
+		return settings{}, fmt.Errorf("bestbefore config: history_file %q must be an absolute path or start with ~/", hf)
 	}
 	return s, nil
 }

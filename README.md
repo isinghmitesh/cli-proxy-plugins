@@ -5,7 +5,7 @@ Plugins for [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) and Easy
 | Plugin | What it does |
 | --- | --- |
 | [Fair Share](fairshare) | Gives each teammate their own API key, with dollar, running-request, per-minute and model limits on top of the pooled accounts, plus a Fable switch and Fable budget per person. Includes a usage page and one-command agent setup. |
-| [Best Before](resetfirst) | Binds each new session to the Claude or Codex account whose weekly quota resets soonest. The 5-hour window breaks ties and holds back accounts near their limit. Running sessions keep their account. |
+| [Best Before](bestbefore) | Binds each new session to the Claude or Codex account whose weekly quota resets soonest. The 5-hour window breaks ties and holds back accounts near their limit. Running sessions keep their account. |
 | [Pulls Weight](pullsweight) | Shows which tools agents use across every chat and which are dead weight: built-in tools, MCP servers, Claude Code plugins such as context-mode, skills, slash commands and shell programs. Flags calls agents didn't run because nobody approved them, and counts what rtk and context-mode saved on each teammate's computer. Keeps its counts in SQLite. |
 
 ## Install from the plugin store
@@ -31,7 +31,7 @@ Each plugin's README covers its config and how to install it by hand.
 
 ## Releasing
 
-Tag the commit with the plugin's id and version, for example `resetfirst-v0.1.0`, and push the tag. The plugin's workflow builds and tests every platform. Then the release workflow publishes the zips and `checksums.txt` as a GitHub release and commits the new version to `registry.json` on `main`.
+Tag the commit with the plugin's id and version, for example `bestbefore-v0.1.0`, and push the tag. The plugin's workflow builds and tests every platform. Then the release workflow publishes the zips and `checksums.txt` as a GitHub release and commits the new version to `registry.json` on `main`.
 
 `registry.json` lists each plugin with one download URL and SHA-256 per platform. The plugin store's other install type reads only a repository's latest release, so it can't tell two plugins in one repository apart. Older versions stay in each entry's `versions` list.
 

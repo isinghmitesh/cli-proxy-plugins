@@ -150,7 +150,7 @@ function size(b) {
   return (b / 1e6).toFixed(b < 1e7 ? 1 : 0) + " MB";
 }
 const avg = r => r.calls ? size(Math.round(r.bytes / r.calls)) : "";
-const pct = (a, b) => b ? Math.round(a * 100 / b) + "%" : "0%";
+const pct = (a, b) => !b || !a ? "0%" : a * 100 / b < 0.5 ? "<1%" : Math.round(a * 100 / b) + "%";
 const clock = ms => new Date(ms).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
 const day = ms => new Date(ms).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
 const kinds = { plugin: "Plugin", mcp: "MCP server", builtin: "Built-in", commands: "Commands" };

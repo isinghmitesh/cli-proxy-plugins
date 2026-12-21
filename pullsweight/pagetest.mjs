@@ -174,6 +174,12 @@ await test("not approved lists each tool, agent and reason, and rtk says who rep
   assert.match(rtk.find("note").textContent, /Reports from alice\. No reports from carol\./);
 });
 
+await test("a share under one percent says so instead of 0%", async () => {
+  const p = page({ session: { "pullsweight-key": "k1" }, responses: [fairshare, { status: 200, body: { ...report, totals: { ...report.totals, calls: 4455, denied: 19 } } }] });
+  await tick();
+  assert.match(p.out.findAll(n => n.has("tile"))[3].textContent, /<1% of calls didn't run/);
+});
+
 await test("context-mode's savings show with readable names", async () => {
   const p = page({ session: { "pullsweight-key": "k1" }, responses: [fairshare, { status: 200, body: report }] });
   await tick();

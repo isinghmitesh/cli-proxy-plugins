@@ -21,11 +21,16 @@
 #   T3 Code      ~/.t3/userdata/settings.json, if T3 Code is set up on this computer: its Antigravity
 #                provider signs in with the team key and gets GOOGLE_GEMINI_BASE_URL. Its model picker
 #                hides the Gemini models the proxy's model list doesn't have.
+#   rtk and      if the proxy runs the Pulls Weight plugin and rtk or context-mode is here, a Claude
+#   context-mode Code Stop hook runs ~/.config/pullsweight/local-report.sh after each turn. Both work
+#                on this computer, where the proxy can't see them, and the reporter sends their own
+#                counts to Pulls Weight with the team key. It needs sqlite3 3.38 or newer.
 # agy's default model is FAIRSHARE_AGY_MODEL if the proxy's model list has it, else the
 # first one in AGY_DEFAULTS below that the list has. agy's own default may not be in the pool.
 # The key is saved once in ~/.config/fairshare/key, readable only by you. Each file is copied to
 # <file>.fairshare-<time> before it changes. Run it again to change the key; --undo removes it all.
-# With --no-install, the only network request is the key check against the team proxy.
+# With --no-install, the only network requests are the key check against the team proxy and,
+# for the Pulls Weight reporter, its download from GitHub.
 set -eu
 
 BASE="${FAIRSHARE_URL:-}"
@@ -81,9 +86,16 @@ gemini-4-neon|Gemini 4 Neon (High)
 gemini-4-carbon|Gemini 4 Carbon (High)
 gemini-3.8-flash|Gemini 3.8 Flash (High)'
 MODELS=""
+HDRS=""
 AGY_UNSERVED=""
+# Pulls Weight's version, from its answer to the key check. Empty when the proxy doesn't run it.
+PW_VERSION=""
+PW_DIR="$HOME/.config/pullsweight"
+PW_REPORTER="$PW_DIR/local-report.sh"
+# The Stop hook's command, as a JSON string for json_edit.
+PW_HOOK="sh \\\"$PW_REPORTER\\\""
 
-trap 'rm -f "$DIR/.install.$$" ${MODELS:+"$MODELS"} 2>/dev/null || true' EXIT
+trap 'rm -f "$DIR/.install.$$" ${MODELS:+"$MODELS"} ${HDRS:+"$HDRS"} 2>/dev/null || true' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
@@ -110,7 +122,7 @@ JS_EDIT='function fairshareEdit(text, ops) {
     for (var j = 0; j < path.length - 1; j++) {
       var nx = cur[path[j]];
       if (nx === null || typeof nx !== "object" || Array.isArray(nx)) {
-        if (op !== "set" && op !== "setentry" && !(op === "hide" && x[3].length)) return;
+        if (op !== "set" && op !== "setentry" && op !== "addhook" && !(op === "hide" && x[3].length)) return;
         nx = cur[path[j]] = {};
       }
       cur = nx;
@@ -128,6 +140,24 @@ JS_EDIT='function fairshareEdit(text, ops) {
       a[i] = { name: x[2], value: x[3], sensitive: false };
     } else if (op === "delentry" && Array.isArray(cur[k])) {
       cur[k] = cur[k].filter(function (e) { return !(named(e) && e.value === x[3]); });
+      if (cur[k].length === 0) delete cur[k];
+    } else if (op === "addhook") {
+      if (!Array.isArray(cur[k])) cur[k] = [];
+      var has = cur[k].some(function (g) {
+        return g !== null && typeof g === "object" && Array.isArray(g.hooks) && g.hooks.some(function (e) { return e !== null && typeof e === "object" && e.command === x[2]; });
+      });
+      if (!has) cur[k].push({ hooks: [{ type: "command", command: x[2] }] });
+    } else if (op === "delhook" && Array.isArray(cur[k])) {
+      cur[k] = cur[k].map(function (g) {
+        if (g === null || typeof g !== "object" || !Array.isArray(g.hooks)) return g;
+        var kept = g.hooks.filter(function (e) { return !(e !== null && typeof e === "object" && e.command === x[2]); });
+        if (kept.length === g.hooks.length) return g;
+        if (!kept.length) return null;
+        var c = {};
+        Object.keys(g).forEach(function (n) { c[n] = g[n]; });
+        c.hooks = kept;
+        return c;
+      }).filter(function (g) { return g !== null; });
       if (cur[k].length === 0) delete cur[k];
     } else if (op === "hide") {
       var h = (Array.isArray(cur[k]) ? cur[k] : []).filter(function (e) { return x[2].indexOf(e) < 0; });
@@ -162,7 +192,7 @@ for x in ops:
     for p in path[:-1]:
         nx = cur.get(p)
         if not isinstance(nx, dict):
-            if op not in ("set", "setentry") and not (op == "hide" and x[3]): ok = False; break
+            if op not in ("set", "setentry", "addhook") and not (op == "hide" and x[3]): ok = False; break
             nx = cur[p] = {}
         cur = nx
     if not ok: continue
@@ -183,6 +213,21 @@ for x in ops:
     elif op == "delentry" and isinstance(cur.get(k), list):
         cur[k] = [v for v in cur[k] if not (named(v) and v.get("value") == x[3])]
         if not cur[k]: del cur[k]
+    elif op == "addhook":
+        if not isinstance(cur.get(k), list): cur[k] = []
+        if not any(isinstance(g, dict) and isinstance(g.get("hooks"), list) and any(isinstance(e, dict) and e.get("command") == x[2] for e in g["hooks"]) for g in cur[k]):
+            cur[k].append({"hooks": [{"type": "command", "command": x[2]}]})
+    elif op == "delhook" and isinstance(cur.get(k), list):
+        out = []
+        for g in cur[k]:
+            if isinstance(g, dict) and isinstance(g.get("hooks"), list):
+                kept = [e for e in g["hooks"] if not (isinstance(e, dict) and e.get("command") == x[2])]
+                if len(kept) != len(g["hooks"]):
+                    if not kept: continue
+                    g = dict(g); g["hooks"] = kept
+            out.append(g)
+        if out: cur[k] = out
+        else: del cur[k]
     elif op == "hide":
         h = [e for e in (cur[k] if isinstance(cur.get(k), list) else []) if e not in x[2]]
         h += [e for e in dict.fromkeys(x[3]) if e not in h]
@@ -277,6 +322,62 @@ claude_undo() {
   [ -n "$KEY" ] && ops="$ops,[\"del\",[\"env\",\"ANTHROPIC_AUTH_TOKEN\"],\"$KEY\"]"
   json_edit "$f" "$ops,[\"prune\",[\"env\"]]]" || return 1
   say "  Claude Code: removed from $f"
+}
+
+# ---- Pulls Weight's reporter for rtk and context-mode ----
+# fetch <url> <file>: downloads with curl or wget.
+fetch() {
+  if command -v curl >/dev/null 2>&1; then
+    curl -fsSL --connect-timeout 20 -m 60 -o "$2" "$1"
+  elif command -v wget >/dev/null 2>&1; then
+    tries=""
+    wget --help 2>&1 | grep -q -e '--tries' && tries="--tries=1"
+    wget -q -T 20 $tries -O "$2" "$1"
+  else
+    return 1
+  fi
+}
+rtk_install() {
+  [ -n "$PW_VERSION" ] || return 0
+  command -v rtk >/dev/null 2>&1 || [ -d "$CLAUDE_DIR/context-mode/sessions" ] || return 0
+  claude_installed || [ -d "$CLAUDE_DIR" ] || return 0
+  if ! command -v sqlite3 >/dev/null 2>&1 || [ "$(sqlite3 :memory: 'select json_array(1)' 2>/dev/null)" != "[1]" ]; then
+    say "  rtk and context-mode: Pulls Weight can't read their logs here without sqlite3 3.38 or newer, skipped"
+    return 0
+  fi
+  # The reporter from the release of the Pulls Weight version the proxy runs.
+  pw_ref=main
+  case "$PW_VERSION" in
+    *[!0-9.]*|"") ;;
+    *.*.*) pw_ref="pullsweight-v$PW_VERSION" ;;
+  esac
+  pw_url="${FAIRSHARE_PULLSWEIGHT_SCRIPTS:-https://raw.githubusercontent.com/isinghmitesh/cli-proxy-plugins/$pw_ref/pullsweight}/local-report.sh"
+  mkdir -p "$PW_DIR"
+  chmod 700 "$PW_DIR"
+  if ! fetch "$pw_url" "$PW_REPORTER.tmp" || [ "$(head -n 1 "$PW_REPORTER.tmp" 2>/dev/null)" != "#!/bin/sh" ]; then
+    rm -f "$PW_REPORTER.tmp"
+    say "  rtk and context-mode: could not download the Pulls Weight reporter from $pw_url, skipped"
+    return 0
+  fi
+  mv "$PW_REPORTER.tmp" "$PW_REPORTER"
+  chmod 700 "$PW_REPORTER"
+  f="$CLAUDE_DIR/settings.json"
+  mkdir -p "$CLAUDE_DIR"
+  backup "$f"
+  json_edit "$f" "[[\"addhook\",[\"hooks\",\"Stop\"],\"$PW_HOOK\"]]" || return 1
+  chmod 600 "$f"
+  say "  rtk and context-mode: Claude Code sends their counts to Pulls Weight after each turn ($PW_REPORTER)"
+}
+rtk_undo() {
+  f="$CLAUDE_DIR/settings.json"
+  if [ -f "$f" ] && grep -qF "pullsweight/local-report.sh" "$f"; then
+    backup "$f"
+    json_edit "$f" "[[\"delhook\",[\"hooks\",\"Stop\"],\"$PW_HOOK\"],[\"prune\",[\"hooks\"]]]" || return 1
+    say "  rtk and context-mode: removed the Pulls Weight reporter from $f"
+  fi
+  rm -f "$PW_REPORTER" "$PW_DIR/rtk-cursor" "$PW_DIR/ctx-stamp" "$PW_DIR/.ctx-start" "$PW_DIR/.ctx-files" "$PW_DIR/.ctx-rows"
+  rmdir "$PW_DIR/.rtk-lock" 2>/dev/null || true
+  rmdir "$PW_DIR" 2>/dev/null || true
 }
 
 # ---- Codex ----
@@ -539,6 +640,7 @@ if [ "$MODE" = undo ]; then
   KEY=$( [ -f "$KEYFILE" ] && cat "$KEYFILE" || true )
   say "Removing the team proxy setup:"
   claude_undo || say "  Claude Code: could not edit its settings, left as they were"
+  rtk_undo || say "  rtk and context-mode: could not edit Claude Code's settings, left as they were"
   codex_undo || say "  Codex: could not edit its config, left as it was"
   agy_undo || say "  agy: could not edit its settings, left as they were"
   t3_undo || say "  T3 Code: could not edit its settings, left as they were"
@@ -571,20 +673,25 @@ fi
 case "$KEY" in *[!A-Za-z0-9._-]*) die "that does not look like a team key" ;; esac
 
 # Any API request checks the key. The model list is the cheapest one, and it
-# tells which of agy's Gemini models the proxy has.
+# tells which of agy's Gemini models the proxy has. The X-Pulls-Weight-Report
+# probe asks whether the proxy runs Pulls Weight, which answers in the same
+# header with its version.
 ME="$BASE/v1/models"
 MODELS=$(mktemp "${TMPDIR:-/tmp}/fairshare-models.XXXXXX") || die "could not make a temporary file"
+HDRS=$(mktemp "${TMPDIR:-/tmp}/fairshare-headers.XXXXXX") || die "could not make a temporary file"
 if command -v curl >/dev/null 2>&1; then
-  code=$(curl -sS -o "$MODELS" -m 20 -w '%{http_code}' -H "Authorization: Bearer $KEY" "$ME" 2>/dev/null || true)
+  code=$(curl -sS -o "$MODELS" -D "$HDRS" -m 20 -w '%{http_code}' -H "Authorization: Bearer $KEY" -H "X-Pulls-Weight-Report: probe" "$ME" 2>/dev/null || true)
 elif command -v wget >/dev/null 2>&1; then
   # GNU wget and BusyBox wget both print "  HTTP/1.1 200 OK" lines with -S. Keep the last.
   # GNU wget tries 20 times by default. BusyBox wget tries once and has no --tries.
   tries=""
   wget --help 2>&1 | grep -q -e '--tries' && tries="--tries=1"
-  code=$(wget -S -O "$MODELS" -T 20 $tries --header "Authorization: Bearer $KEY" "$ME" 2>&1 | awk '$1 ~ /^HTTP\// { c = $2 } END { print c }' || true)
+  wget -S -O "$MODELS" -T 20 $tries --header "Authorization: Bearer $KEY" --header "X-Pulls-Weight-Report: probe" "$ME" 2>"$HDRS" || true
+  code=$(awk '$1 ~ /^HTTP\// { c = $2 } END { print c }' "$HDRS")
 else
   die "needs curl or wget to check the key"
 fi
+PW_VERSION=$(tr -d '\r' < "$HDRS" | awk 'tolower($1) == "x-pulls-weight-report:" && $2 == "ok" { v = $3 } END { print v }')
 case "$code" in
   200) ;;
   401) die "the team proxy did not accept that key" ;;
@@ -626,6 +733,7 @@ setup_agent() { # label check_fn dir_path cli_install_fn cfg_install_fn fail_msg
 }
 
 setup_agent "Claude Code" claude_installed "$CLAUDE_DIR" claude_cli_install claude_install "settings, left as they were"
+rtk_install || say "  rtk and context-mode: could not edit Claude Code's settings, left as they were"
 setup_agent "Codex" codex_installed "$CODEX_DIR" codex_cli_install codex_install "config, left as it was"
 setup_agent "agy" agy_installed "$AGY_DIR" agy_cli_install agy_install "settings, left as they were"
 # T3 Code isn't installed here. It's set up only if it has run on this computer.

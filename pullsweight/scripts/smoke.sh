@@ -1,0 +1,246 @@
+#!/usr/bin/env bash
+# Starts a real CLIProxyAPI core with a built Pulls Weight library, sends it
+# Claude Code and Codex requests whose history holds finished tool calls, and
+# checks through the management API that the plugin counted each call once
+# and flagged the one the user didn't approve. Then it runs local-report.sh
+# against a small rtk log and a context-mode session log and checks the
+# numbers. CI runs it on Mac, Linux and Windows; the local report part needs
+# sqlite3 and is skipped without it.
+#
+#   scripts/smoke.sh <cli-proxy-api binary> <plugin library> <goos> <goarch>
+#
+# Run it from the pullsweight folder. A Claude API key points at scripts/mock,
+# which answers every request with "ok". Nothing leaves the machine, and
+# everything lives in a temporary folder that is deleted afterwards. Needs go
+# and node.
+set -euo pipefail
+
+CORE=$1 LIB=$2 OS=$3 ARCH=$4
+PORT=${SMOKE_PORT:-18617}
+MPORT=${SMOKE_MOCK_PORT:-18618}
+URL="http://127.0.0.1:$PORT"
+MOCK="http://127.0.0.1:$MPORT"
+W=$(mktemp -d)
+
+# The core is a native program, so on Windows it needs C:/... paths, not /tmp/...
+native() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi; }
+
+mkdir -p "$W/plugins/$OS/$ARCH" "$W/auth"
+# The core uses the library's basename as the plugin ID.
+cp "$LIB" "$W/plugins/$OS/$ARCH/pullsweight.${LIB##*.}"
+MGMT="smoke-$RANDOM-$RANDOM-$RANDOM"
+CLIENT="sk-client-$RANDOM-$RANDOM-$RANDOM"
+MOCK_BIN="$W/mock$(go env GOEXE)"
+go build -o "$MOCK_BIN" ./scripts/mock
+
+cat >"$W/config.yaml" <<EOF
+config-version: 8
+server:
+  host: "127.0.0.1"
+  port: $PORT
+  kv-store:
+    disabled: true
+management:
+  secret-key: "$MGMT"
+oauth:
+  auth-dir: "$(native "$W/auth")"
+access:
+  api-keys:
+    - "$CLIENT"
+api-keys:
+  claude:
+    - name: mock
+      base-url: "$MOCK"
+      keys:
+        - api-key: "sk-mock-a"
+plugins:
+  enabled: true
+  dir: "$(native "$W/plugins")"
+  configs:
+    pullsweight:
+      enabled: true
+      data_file: "$(native "$W/usage.db")"
+EOF
+
+"$MOCK_BIN" -listen "127.0.0.1:$MPORT" >"$W/mock.log" 2>&1 &
+MOCK_PID=$!
+"$CORE" -config "$(native "$W/config.yaml")" >"$W/core.log" 2>&1 &
+PID=$!
+stop() {
+  kill "$PID" "$MOCK_PID" 2>/dev/null || true
+  if command -v taskkill >/dev/null 2>&1; then
+    taskkill //F //IM "$(basename "$CORE")" >/dev/null 2>&1 || true
+    taskkill //F //IM "$(basename "$MOCK_BIN")" >/dev/null 2>&1 || true
+  fi
+  sleep 1
+  rm -rf "$W" 2>/dev/null || true
+}
+fail() {
+  echo "FAIL: $*" >&2
+  echo "--- core log" >&2
+  tail -n "${SMOKE_LOG_LINES:-60}" "$W/core.log" >&2 || true
+  echo "--- mock log" >&2
+  tail -n 20 "$W/mock.log" >&2 || true
+  stop
+  exit 1
+}
+trap stop EXIT
+trap 'exit 1' INT TERM HUP PIPE
+
+for _ in $(seq 1 60); do
+  curl -fsS -o /dev/null "$URL/v0/management/plugins" -H "Authorization: Bearer $MGMT" 2>/dev/null && break
+  sleep 1
+done
+
+# js <expression over d, the last response body>: prints the result.
+js() { node -e 'const d = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); const v = ('"$1"'); process.stdout.write(typeof v === "string" ? v : JSON.stringify(v));' "$(native "$W/body")"; }
+
+# get <path>: management GET into CODE and BODY
+get() {
+  CODE=$(curl -sS -o "$W/body" -w '%{http_code}' -H "Authorization: Bearer $MGMT" "$URL$1") || fail "curl $1"
+  BODY=$(cat "$W/body")
+}
+
+# post <path> <user agent> <body file> [header]: one client request
+post() {
+  local extra=()
+  [ -n "${4:-}" ] && extra=(-H "$4")
+  CODE=$(curl -sS -o "$W/body" -w '%{http_code}' "$URL$1" \
+    -H "Authorization: Bearer $CLIENT" -H 'Content-Type: application/json' -H 'anthropic-version: 2023-06-01' \
+    -H "User-Agent: $2" ${extra[@]+"${extra[@]}"} --data-binary "@$(native "$3")") || fail "curl $1"
+  BODY=$(cat "$W/body")
+}
+
+# counted <calls>: waits for the plugin's worker to count that many calls
+counted() {
+  for _ in $(seq 1 30); do
+    get "/v0/management/pullsweight/report?range=24h"
+    [ "$CODE" = 200 ] && [ "$(js 'String(d.totals.calls)')" = "$1" ] && return 0
+    sleep 1
+  done
+  fail "the plugin never counted $1 calls: ${BODY:0:800}"
+}
+
+get /v0/management/plugins
+[ "$CODE" = 200 ] || fail "plugin list: HTTP $CODE"
+[ "$(js 'String(!!(d.plugins.find(p => p.id === "pullsweight") || {}).registered)')" = true ] || fail "pullsweight is not registered: ${BODY:0:400}"
+echo "ok: the core loaded and registered pullsweight"
+
+CODE=$(curl -sS -o "$W/body" -w '%{http_code}' "$URL/v0/resource/plugins/pullsweight/usage") || fail "curl usage page"
+grep -q '<title>Pulls Weight</title>' "$W/body" && [ "$CODE" = 200 ] || fail "usage page: HTTP $CODE"
+echo "ok: the usage page is served"
+
+CODE=$(curl -sS -o "$W/body" -w '%{http_code}' -H "Authorization: Bearer $CLIENT" "$URL/v1/models") || fail "curl /v1/models"
+BODY=$(cat "$W/body")
+MODEL=$(js '(d.data.find(m => m.id.startsWith("claude-")) || {}).id || ""')
+[ -n "$MODEL" ] || fail "the core lists no Claude model: ${BODY:0:300}"
+
+# A Claude Code turn: the newest user message holds the results of a Bash
+# call and a context-mode call. The tools list adds an MCP server that is
+# never called.
+cat >"$W/claude.json" <<EOF
+{"model": "$MODEL", "max_tokens": 16, "stream": true,
+ "tools": [
+  {"name": "Bash", "description": "Run a command", "input_schema": {"type": "object", "properties": {"command": {"type": "string"}}}},
+  {"name": "mcp__plugin_context-mode_context-mode__ctx_execute", "description": "Run code in a sandbox", "input_schema": {"type": "object"}},
+  {"name": "mcp__github__get_issue", "description": "Read an issue", "input_schema": {"type": "object"}}],
+ "messages": [
+  {"role": "user", "content": "run the tests"},
+  {"role": "assistant", "content": [
+    {"type": "tool_use", "id": "toolu_smoke_1", "name": "Bash", "input": {"command": "cd /repo && go test ./..."}},
+    {"type": "tool_use", "id": "toolu_smoke_2", "name": "mcp__plugin_context-mode_context-mode__ctx_execute", "input": {"code": "1"}},
+    {"type": "tool_use", "id": "toolu_smoke_3", "name": "Bash", "input": {"command": "git push"}}]},
+  {"role": "user", "content": [
+    {"type": "tool_result", "tool_use_id": "toolu_smoke_1", "content": "ok  example.com/pkg  0.1s"},
+    {"type": "tool_result", "tool_use_id": "toolu_smoke_2", "content": "1"},
+    {"type": "tool_result", "tool_use_id": "toolu_smoke_3", "is_error": true, "content": "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file)"}]}]}
+EOF
+post /v1/messages "claude-cli/2.3.1 (external, cli)" "$W/claude.json" "X-Claude-Code-Session-Id: smoke-session-1"
+[ "$CODE" = 200 ] || fail "Claude request: HTTP $CODE: ${BODY:0:300}"
+# A retry resends the same turn, and so does a token count.
+post /v1/messages "claude-cli/2.3.1 (external, cli)" "$W/claude.json" "X-Claude-Code-Session-Id: smoke-session-1"
+post /v1/messages/count_tokens "claude-cli/2.3.1 (external, cli)" "$W/claude.json" "X-Claude-Code-Session-Id: smoke-session-1"
+counted 3
+[ "$(js 'd.totals.chats + "," + d.clients.map(c => c.name).join("+")')" = "1,Claude Code" ] || fail "expected one Claude Code chat: ${BODY:0:600}"
+[ "$(js 'd.shell.map(s => s.name + ":" + s.calls).join(",")')" = "git:1,go:1" ] || fail "expected one git and one go command: ${BODY:0:600}"
+[ "$(js 'd.totals.denied + " " + d.denied.map(x => x.agent + "/" + x.tool + "/" + x.detail + "/" + x.prompt).join(",")')" = "1 Claude Code/Bash/git/1" ] \
+  || fail "expected git push flagged as rejected at the prompt: ${BODY:0:600}"
+[ "$(js 'd.groups.filter(g => g.id === "plugin:context-mode" && g.calls === 1).length')" = 1 ] || fail "expected one context-mode call: ${BODY:0:600}"
+[ "$(js 'String((d.groups.find(g => g.id === "mcp:github") || {}).offered)')" = 1 ] || fail "expected github offered in one chat: ${BODY:0:600}"
+echo "ok: a Claude Code turn counted each tool call once, despite a retry and a token count, and flagged the call the user rejected"
+
+# A Codex turn through the Responses API, which the core translates for the
+# Claude upstream. The plugin reads the request before translation.
+cat >"$W/codex.json" <<EOF
+{"model": "$MODEL", "stream": false, "prompt_cache_key": "smoke-codex-1",
+ "tools": [{"type": "function", "name": "shell", "description": "Run a command", "parameters": {"type": "object"}}],
+ "input": [
+  {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "status?"}]},
+  {"type": "function_call", "name": "shell", "arguments": "{\"command\":[\"bash\",\"-lc\",\"git status\"]}", "call_id": "call_smoke_1"},
+  {"type": "function_call_output", "call_id": "call_smoke_1", "output": "On branch main"}]}
+EOF
+post /v1/responses "codex_cli_rs/0.80.0 (Mac OS 26.0.0; arm64)" "$W/codex.json"
+[ "$CODE" = 200 ] || echo "note: the Codex request came back HTTP $CODE (the plugin reads it before the upstream answers): ${BODY:0:200}"
+counted 4
+[ "$(js 'd.totals.chats + "," + d.clients.map(c => c.name).sort().join("+")')" = "2,Claude Code+Codex" ] || fail "expected a Claude Code chat and a Codex chat: ${BODY:0:600}"
+[ "$(js 'd.shell.map(s => s.name + ":" + s.calls).sort().join(",")')" = "git:2,go:1" ] || fail "expected git twice and go: ${BODY:0:600}"
+echo "ok: a Codex turn through the Responses API counted its shell call"
+
+get "/v0/management/pullsweight/report?range=30d&tz=0"
+[ "$CODE" = 200 ] && [ "$(js 'd.range + ":" + d.totals.calls')" = "30d:4" ] || fail "30-day report: ${BODY:0:300}"
+echo "ok: the 30-day report has the same calls"
+
+# Local reports: a small rtk log for the Claude Code chat above, where rtk
+# rewrote two git commands, let make through and saved 900 tokens, and a
+# context-mode session log where it kept two reads out of context.
+if command -v sqlite3 >/dev/null 2>&1 && [ "$(sqlite3 :memory: "select json_array(1)" 2>/dev/null)" = "[1]" ]; then
+  H="$W/home"
+  mkdir -p "$H/.config/fairshare"
+  printf '%s' "$CLIENT" > "$H/.config/fairshare/key"
+  printf 'base=%s\n' "$URL" > "$H/.config/fairshare/setup-state"
+  now=$(date -u +%Y-%m-%dT%H:%M:%S)
+  sqlite3 "$W/history.db" <<SQL || fail "could not build the rtk log"
+CREATE TABLE commands (id INTEGER PRIMARY KEY, timestamp TEXT NOT NULL, original_cmd TEXT NOT NULL, rtk_cmd TEXT NOT NULL,
+  input_tokens INTEGER NOT NULL, output_tokens INTEGER NOT NULL, saved_tokens INTEGER NOT NULL, savings_pct REAL NOT NULL);
+CREATE TABLE hook_decisions (id INTEGER PRIMARY KEY, timestamp TEXT NOT NULL, session_id TEXT NOT NULL, tool_use_id TEXT NOT NULL,
+  project_path TEXT DEFAULT '', raw_cmd TEXT NOT NULL, decision TEXT NOT NULL, rewritten_cmd TEXT, rtk_version TEXT NOT NULL);
+INSERT INTO hook_decisions (timestamp, session_id, tool_use_id, raw_cmd, decision, rewritten_cmd, rtk_version) VALUES
+  ('$now.000000+00:00', 'smoke-session-1', 'toolu_rtk_1', 'git status', 'ask', 'rtk git status', '0.50.0'),
+  ('$now.000000+00:00', 'smoke-session-1', 'toolu_rtk_2', 'cd /repo && git diff', 'ask', 'cd /repo && rtk git diff', '0.50.0'),
+  ('$now.000000+00:00', 'smoke-session-1', 'toolu_rtk_3', 'make build', 'defer', NULL, '0.50.0');
+INSERT INTO commands (timestamp, original_cmd, rtk_cmd, input_tokens, output_tokens, saved_tokens, savings_pct) VALUES
+  ('$now.000000+00:00', 'git status', 'rtk git status', 1000, 400, 600, 60),
+  ('$now.000000+00:00', 'git diff', 'rtk git diff', 500, 200, 300, 60);
+SQL
+  mkdir -p "$W/ctx"
+  ctxnow=$(date -u '+%Y-%m-%d %H:%M:%S')
+  sqlite3 "$W/ctx/abc__smoke.db" <<SQL || fail "could not build the context-mode log"
+CREATE TABLE session_events (id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL, type TEXT NOT NULL, category TEXT NOT NULL,
+  priority INTEGER NOT NULL DEFAULT 2, data TEXT NOT NULL, project_dir TEXT NOT NULL DEFAULT '', attribution_source TEXT NOT NULL DEFAULT 'unknown',
+  attribution_confidence REAL NOT NULL DEFAULT 0, bytes_avoided INTEGER NOT NULL DEFAULT 0, bytes_returned INTEGER NOT NULL DEFAULT 0,
+  source_hook TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')), data_hash TEXT NOT NULL DEFAULT '');
+INSERT INTO session_events (session_id, type, category, data, bytes_avoided, source_hook, created_at) VALUES
+  ('smoke-session-1', 'read-redirected', 'redirect', '', 40000, 'PreToolUse', '$ctxnow'),
+  ('smoke-session-1', 'read-redirected', 'redirect', '', 60000, 'PreToolUse', '$ctxnow'),
+  ('smoke-session-1', 'cwd', 'cwd', '', 0, 'PostToolUse', '$ctxnow');
+SQL
+  report() { HOME="$H" PULLSWEIGHT_RTK_DB="$(native "$W/history.db")" PULLSWEIGHT_CTX_DIR="$(native "$W/ctx")" sh local-report.sh --now; }
+  out=$(report) || fail "local-report.sh failed: $out"
+  case "$out" in *"sent 3 reports"*) ;; *) fail "local-report.sh: $out" ;; esac
+  # A second run sends nothing new for rtk, and context-mode's hour again,
+  # which replaces it.
+  sleep 1
+  touch "$W/ctx/abc__smoke.db"
+  out=$(report)
+  case "$out" in *"sent 1 reports"*) ;; *) fail "local-report.sh again: $out" ;; esac
+  get "/v0/management/pullsweight/report?range=24h"
+  [ "$(js '[d.rtk.rewritten, d.rtk.passed, d.rtk.saved_tokens, d.rtk.chats, d.rtk.programs.map(p => p.name + ":" + p.rewritten).join("+")].join(",")')" = "2,1,900,1,git:2+make:0" ] \
+    || fail "rtk numbers: $(js 'JSON.stringify(d.rtk)')"
+  [ "$(js '[d.context_mode.bytes_kept_out, d.context_mode.chats, d.context_mode.kinds.map(k => k.name + ":" + k.events).join("+")].join(",")')" = "100000,1,read-redirected:2" ] \
+    || fail "context-mode numbers: $(js 'JSON.stringify(d.context_mode)')"
+  echo "ok: local-report.sh sent rtk's rewrites and savings and context-mode's, and a second run counted nothing twice"
+else
+  echo "skip: no sqlite3 with JSON functions, so the rtk reporter wasn't tested"
+fi
+
+echo "smoke test passed on $OS/$ARCH"

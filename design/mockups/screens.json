@@ -1,0 +1,20 @@
+{
+  "responsive": true,
+  "layouts": ["desktop", "mobile"],
+  "screens": [
+    {
+      "id": "plugin-branding",
+      "num": "BR",
+      "title": "Plugin branding",
+      "group": "Branding",
+      "app": {
+        "routes": ["/v0/management/plugin-store", "/v0/resource/plugins/toolusage/usage"],
+        "code": ["toolusage/store.json", "toolusage/logo.svg", "toolusage/page.go", "fairshare/store.json", "fairshare/logo.svg", "resetfirst/store.json", "resetfirst/logo.svg"]
+      },
+      "desktop": "plugin-branding.html",
+      "notes": {
+        "desktop": "The name, mark and accent color of the new tool usage plugin, next to Fair Share and Resets Next as the plugin store lists them, and on the plugin's own page. The page is responsive, so Phone shows the same page at phone width."
+      }
+    }
+  ]
+}

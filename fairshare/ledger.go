@@ -161,11 +161,18 @@ func (l *ledger) window(name string, duration time.Duration, now time.Time) []ev
 
 // spend sums a person's cost and request count over the window ending now.
 func (l *ledger) spend(name string, window time.Duration, now time.Time) (cost float64, requests int) {
-	evs := l.window(name, window, now)
-	for _, e := range evs {
-		cost += e.Cost
+	return l.spendOn(name, window, now, nil)
+}
+
+// spendOn is spend for the models match accepts. A nil match takes every model.
+func (l *ledger) spendOn(name string, window time.Duration, now time.Time, match func(string) bool) (cost float64, requests int) {
+	for _, e := range l.window(name, window, now) {
+		if match == nil || match(e.Model) {
+			cost += e.Cost
+			requests++
+		}
 	}
-	return cost, len(evs)
+	return cost, requests
 }
 
 // hourlyRate counts the last hour only while the person is still spending.
@@ -283,11 +290,14 @@ func (l *ledger) models(window time.Duration, now time.Time) map[string]int {
 	return out
 }
 
-// freesUpAt is when enough old usage leaves the window for spend to drop
-// below limit.
-func (l *ledger) freesUpAt(name string, window time.Duration, limit float64, now time.Time) time.Time {
-	total, _ := l.spend(name, window, now)
+// freesUpAt is when enough old usage of the models match accepts leaves the
+// window for spend to drop below limit. A nil match takes every model.
+func (l *ledger) freesUpAt(name string, window time.Duration, limit float64, now time.Time, match func(string) bool) time.Time {
+	total, _ := l.spendOn(name, window, now, match)
 	for _, e := range l.window(name, window, now) {
+		if match != nil && !match(e.Model) {
+			continue
+		}
 		total -= e.Cost
 		if total < limit {
 			return time.UnixMilli(e.T).Add(window)

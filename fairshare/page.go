@@ -165,6 +165,13 @@ const usagePage = `<!doctype html>
   .bar i { display: block; height: 100%; background: var(--ok); }
   .bar i.warn { background: #db911b; } .bar i.full { background: var(--bad); }
   .bar.none { visibility: hidden; }
+  .fable { margin-top: 8px; font-size: 12px; color: var(--muted); }
+  .fable b { color: var(--text); font-weight: 550; }
+  .fable .amount { white-space: nowrap; }
+  .fable .bar { height: 3px; margin-top: 4px; }
+  .fable .bar i { background: var(--ink); }
+  .fable .bar i.warn { background: #db911b; } .fable .bar i.full { background: var(--bad); }
+  .identity .status + .status { margin-top: 3px; }
   .mobile { display: none; }
   summary { list-style: none; display: inline-flex; align-items: center; gap: 9px; }
   summary::-webkit-details-marker { display: none; }
@@ -193,6 +200,10 @@ const usagePage = `<!doctype html>
   .error { color: var(--bad); }
   .error:empty, .alert:empty { display: none; }
   input[aria-invalid=true] { border-color: var(--bad); }
+  .fablebox { display: grid; gap: 14px; padding-top: 16px; border-top: 1px solid var(--line); }
+  .fablebox .check { align-items: flex-start; color: var(--text); font-weight: 500; }
+  .fablebox .check input { margin-top: 1px; flex: none; }
+  .fablebox .check .help { display: block; margin-top: 2px; }
   .access { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 16px; border-top: 1px solid var(--line); }
   .access .check { align-items: flex-start; color: var(--text); font-weight: 500; }
   .access .check input { margin-top: 1px; flex: none; }
@@ -567,11 +578,14 @@ function totals(users, personal) {
     if (person) box.append(el("span", { className: "small" }, cap(limit)), progress(spend, limit));
     const n = sum("requests_" + field);
     box.append(el("div", { className: "muted" }, count(n) + (n === 1 ? " request" : " requests")));
+    if (person && showFable(person, field)) box.append(fableMeter(person, field));
     return box;
   }
   const live = el("div", { className: "running" }, el("b", {}, person ? running(person) : count(sum("running"))), "running now");
   if (person) {
     live.append(userStatus(person));
+    const f = fableState(person);
+    if (f) live.append(el("span", { className: "status " + f.cls }, f.text));
     if (person.rpm) live.append(el("div", { className: "models" }, "Max " + person.rpm + " per minute"));
     if (person.models?.length) live.append(el("div", { className: "models" }, "Models: " + person.models.join(", ")));
   }
@@ -850,13 +864,34 @@ function overview(users) {
   return el("section", {}, el("div", { className: "heading" }, el("h1", {}, admin ? "Team usage" : "Your usage"), filters), panel);
 }
 
+const untilText = iso => {
+  const d = new Date(iso), today = d.toDateString() === new Date().toDateString();
+  return today ? hhmm(d) : d.toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" });
+};
+
+// Fable's own state, or null when there is nothing to say: Fable is on and
+// below 80% of both Fable limits. A disabled key says it all already.
+function fableState(u) {
+  if (u.disabled) return null;
+  if (u.fable === false) return { cls: "off", text: "Fable off" };
+  if (u.fable_blocked_until) return { cls: "bad", text: "Fable at limit until " + untilText(u.fable_blocked_until) };
+  if (Math.max(pct(u.fable_spend_5h, u.fable_limit_5h), pct(u.fable_spend_7d, u.fable_limit_7d)) >= 80) return { cls: "warn", text: "Fable near limit" };
+  return null;
+}
+
+// A Fable line under a dollar meter, when Fable is on and has a limit or spend.
+const showFable = (u, field) => u.fable !== false && (u["fable_limit_" + field] > 0 || u["fable_spend_" + field] > 0);
+function fableMeter(u, field, button) {
+  const spend = u["fable_spend_" + field] || 0, limit = u["fable_limit_" + field];
+  // The amount and its limit wrap together, never apart.
+  return el("div", { className: "fable" }, "Fable ", el("span", { className: "amount" }, el("b", {}, usd(spend)),
+    button ? el("span", {}, limit ? " " : " · ") : "", button || cap(limit)), progress(spend, limit));
+}
+
 // ok, warn (80% or more of a limit), bad (at a limit) or off (disabled).
 function stateOf(u) {
   if (u.disabled) return { cls: "off", text: "Disabled" };
-  if (u.blocked_until) {
-    const d = new Date(u.blocked_until), today = d.toDateString() === new Date().toDateString();
-    return { cls: "bad", text: "At limit until " + (today ? hhmm(d) : d.toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" })) };
-  }
+  if (u.blocked_until) return { cls: "bad", text: "At limit until " + untilText(u.blocked_until) };
   if (Math.max(pct(u.spend_5h, u.limit_5h), pct(u.spend_7d, u.limit_7d)) >= 80) return { cls: "warn", text: "Near limit" };
   return { cls: "ok", text: "OK" };
 }
@@ -867,12 +902,15 @@ function numInput(value, placeholder, whole) {
   return i;
 }
 
-// The four limits, in the order the dialogs show them.
+// The limits, in the order the dialogs show them. The Fable limits count
+// Fable spend only, which also counts toward the first two.
 const LIMITS = [
   { field: "limit_5h", label: "5-hour limit ($)", dollars: true },
   { field: "limit_7d", label: "7-day limit ($)", dollars: true },
   { field: "max_concurrent", label: "Max running requests" },
   { field: "rpm", label: "Requests per minute" },
+  { field: "fable_limit_5h", label: "Fable 5-hour limit ($)", dollars: true, fable: true },
+  { field: "fable_limit_7d", label: "Fable 7-day limit ($)", dollars: true, fable: true },
 ];
 const limitText = (v, dollars) => v > 0 ? (dollars ? usdLimit(v) : String(v)) : "no limit";
 const valueOf = input => String(input.value ?? "").trim();
@@ -890,6 +928,15 @@ function boxField(label, input, hint) {
 const limitFields = (value, placeholder, hint) => LIMITS.map(l =>
   ({ ...l, ...boxField(l.label, numInput(value(l.field), placeholder, !l.dollars), hint(l)) }));
 const values = fields => fields.map(f => valueOf(f.input)).join("|");
+const checkbox = (label, checked, help) => {
+  const input = el("input", { type: "checkbox", checked });
+  return { input, node: el("label", { className: "check" }, input, el("span", {}, label, el("span", { className: "help" }, help))) };
+};
+// The limit boxes, then Fable's switch and its two limits.
+const dialogBody = (fields, fable) => [
+  el("div", { className: "fields" }, ...fields.filter(f => !f.fable).map(f => f.node)),
+  el("div", { className: "fablebox" }, fable.node, el("div", { className: "fields" }, ...fields.filter(f => f.fable).map(f => f.node))),
+];
 
 // Marks each wrong box and focuses the first one. Empty is always allowed.
 function checkFields(fields) {
@@ -958,19 +1005,27 @@ function editPerson(name, at, from) {
   if (!conf) return msg(name + " is not in the config.", "err");
   const fields = limitFields(f => conf[f], "Team default", l => "Team default: " + limitText(cfg[l.field], l.dollars));
   const enabled = el("input", { type: "checkbox", checked: !conf.disabled });
-  const start = values(fields) + enabled.checked;
+  const teamFable = cfg.fable !== false;
+  const fable = checkbox("Fable allowed", typeof conf.fable === "boolean" ? conf.fable : teamFable,
+    "Team default: " + (teamFable ? "on" : "off") + ". Turn off to refuse their Fable requests. Other models still work.");
+  const fableStart = fable.input.checked;
+  const start = values(fields) + enabled.checked + fableStart;
   const remove = el("button", { type: "button", className: "remove", textContent: "Remove person" });
   const access = el("div", { className: "access" }, el("label", { className: "check" }, enabled,
     el("span", {}, "Key enabled", el("span", { className: "help" }, "Turn off to block their requests and keep their settings."))), remove);
   const form = openDialog({
     from, title: "Edit " + name, submit: "Save",
     intro: "Leave a box empty to use the team default. 0 means no limit.",
-    body: [el("div", { className: "fields" }, ...fields.map(f => f.node)), access],
+    body: [...dialogBody(fields, fable), access],
     check: () => checkFields(fields),
-    dirty: () => values(fields) + enabled.checked !== start,
+    dirty: () => values(fields) + enabled.checked + fable.input.checked !== start,
     save: () => edit(name, c => {
       for (const f of fields) setNum(c, f.field, valueOf(f.input));
       if (enabled.checked) delete c.disabled; else c.disabled = true;
+      // Only a change sets Fable. Back on the team default, they follow it again.
+      if (fable.input.checked !== fableStart) {
+        if (fable.input.checked === teamFable) delete c.fable; else c.fable = fable.input.checked;
+      }
     }),
     focus: (fields.find(f => f.field === at) || fields[0]).input,
   });
@@ -1001,14 +1056,15 @@ function confirmRemove(name, form, remove) {
 // The team defaults apply to everyone without their own limit.
 function editDefaults() {
   const fields = limitFields(f => cfg[f], "No limit", () => "");
-  const start = values(fields);
+  const fable = checkbox("Fable allowed", cfg.fable !== false, "For people without their own Fable setting.");
+  const start = values(fields) + fable.input.checked;
   openDialog({
     from: "defaults", title: "Team defaults", submit: "Save defaults",
     intro: "People without their own limit get these. Empty or 0 means no limit.",
-    body: [el("div", { className: "fields" }, ...fields.map(f => f.node))],
+    body: dialogBody(fields, fable),
     check: () => checkFields(fields),
-    dirty: () => values(fields) !== start,
-    save: () => saveDefaults(...fields.map(f => valueOf(f.input))),
+    dirty: () => values(fields) + fable.input.checked !== start,
+    save: () => saveDefaults(Object.fromEntries(fields.map(f => [f.field, valueOf(f.input)])), fable.input.checked),
     focus: fields[0].input,
   });
 }
@@ -1058,6 +1114,8 @@ function showSetup(name, from) {
 
 function personRow(u, bins, max) {
   const identity = el("div", { className: "identity" }, el("h3", {}, u.name), userStatus(u));
+  const f = fableState(u);
+  if (f) identity.append(el("span", { className: "status " + f.cls }, f.text));
   if (u.models?.length) identity.append(el("div", { className: "models" }, "Models: " + u.models.join(", ")));
   const setup = el("button", { type: "button", className: "link", textContent: "Setup commands", ariaHasPopup: "dialog",
     ariaLabel: "Setup commands for " + u.name, onclick: () => showSetup(u.name, u.name + "|setup") });
@@ -1065,9 +1123,11 @@ function personRow(u, bins, max) {
   identity.append(setup);
   function meter(label, spend, field, short, requests) {
     const limit = u[field];
-    return el("div", { className: "meter" }, el("span", { className: "mobile" }, label),
+    const box = el("div", { className: "meter" }, el("span", { className: "mobile" }, label),
       el("b", {}, usd(spend)), el("span", {}, limit ? " " : " · "), limitButton(u, field, short), progress(spend, limit),
       el("span", { className: "mobile" }, count(requests) + (requests === 1 ? " request" : " requests")));
+    if (showFable(u, short)) box.append(fableMeter(u, short, limitButton(u, "fable_" + field, "Fable " + short)));
+    return box;
   }
   const calls = el("div", { className: "metric calls" },
     count(u.requests_5h), el("span", {}, " / "), count(u.requests_7d));
@@ -1108,6 +1168,8 @@ function peopleList(users) {
   const near = users.filter(u => stateOf(u).cls === "warn").length;
   if (at) flags.append(el("span", { className: "status bad" }, at + " at limit"));
   if (near) flags.append(el("span", { className: "status warn" }, near + " near limit"));
+  const fableAt = users.filter(u => fableState(u)?.cls === "bad").length;
+  if (fableAt) flags.append(el("span", { className: "status bad" }, fableAt + " at Fable limit"));
   const defaults = el("button", { type: "button", textContent: "Defaults", ariaHasPopup: "dialog", onclick: editDefaults });
   const add = el("button", { type: "button", className: "primary", textContent: "+ Add person", ariaHasPopup: "dialog", onclick: addPerson });
   openers.set("defaults", defaults);
@@ -1180,12 +1242,12 @@ function setNum(obj, field, value) {
 
 // The plugin rejects the whole config if a limit is negative or a count is not
 // a whole number, so check before saving. Empty means "use the default".
-function invalid(l5, l7, running, perMinute) {
-  const checks = [["5h limit", l5, false], ["7d limit", l7, false], ["Max running", running, true], ["Per minute", perMinute, true]];
-  for (const [label, v, whole] of checks) {
+function invalid(vals) {
+  for (const l of LIMITS) {
+    const v = vals[l.field], whole = !l.dollars;
     if (v === "" || v === null || v === undefined) continue;
     const n = Number(v);
-    if (!Number.isFinite(n) || n < 0 || (whole && !Number.isInteger(n))) return label + " must be " + (whole ? "a whole number" : "a number") + ", 0 or more.";
+    if (!Number.isFinite(n) || n < 0 || (whole && !Number.isInteger(n))) return l.label + " must be " + (whole ? "a whole number" : "a number") + ", 0 or more.";
   }
   return "";
 }
@@ -1224,11 +1286,14 @@ async function removeUser(name) {
   return removed;
 }
 
-async function saveDefaults(l5, l7, mc, rpm) {
-  const err = invalid(l5, l7, mc, rpm);
+// vals holds a box's text for each limit field. A field it lacks stays as it is.
+// Fable is on unless the config says false.
+async function saveDefaults(vals, fableOn) {
+  const err = invalid(vals);
   if (err) { msg(err, "err"); return false; }
   const next = structuredClone(cfg);
-  setNum(next, "limit_5h", l5); setNum(next, "limit_7d", l7); setNum(next, "max_concurrent", mc); setNum(next, "rpm", rpm);
+  for (const l of LIMITS) if (l.field in vals) setNum(next, l.field, vals[l.field]);
+  if (fableOn === true) delete next.fable; else if (fableOn === false) next.fable = false;
   const saved = await put(next);
   if (saved) msg("Defaults saved.", "ok");
   return saved;

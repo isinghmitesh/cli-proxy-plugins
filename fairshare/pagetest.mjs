@@ -48,7 +48,7 @@ function makeEnv({ stored, usageStatus = 200, putStatus = 200, publicURL = "", w
     localStorage: { getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } },
     location: { origin: "http://127.0.0.1:8317", host: "127.0.0.1:8317", pathname: "/v0/resource/plugins/fairshare/usage", href: "http://127.0.0.1:8317/v0/resource/plugins/fairshare/usage" },
     fetch: async (path, opts = {}) => {
-      calls.push({ path, method: opts.method || "GET", ifMatch: opts.headers?.["If-Match"], auth: opts.headers?.Authorization, usage: opts.headers?.["X-Fairshare-Usage"] });
+      calls.push({ path, method: opts.method || "GET", ifMatch: opts.headers?.["If-Match"], auth: opts.headers?.Authorization, usage: opts.headers?.["X-Fairshare-Usage"], body: opts.body });
       const resp = (status, body, headers = {}) => ({ ok: status < 300, status, json: async () => body, text: async () => JSON.stringify(body), headers: { get: h => headers[h] || null } });
       // The plugin answers a Fair Share key's model-list request with that
       // person's usage. Other keys the core accepts get the plain model list.
@@ -94,6 +94,7 @@ const inDlg = (ids, pred) => ids.editor.open ? ids.editor.find(pred) : null;
 const dlgButton = (ids, label) => inDlg(ids, n => n.tagName === "button" && n.text === label);
 const dlgLabel = (ids, label) => inDlg(ids, n => n.tagName === "label" && n.children[0]?.text === label);
 const dlgBox = (ids, label) => dlgLabel(ids, label)?.children[1];
+const dlgCheck = (ids, label) => inDlg(ids, n => n.tagName === "label" && n.children[1]?.children[0]?.text === label)?.children[0];
 const dlgError = (ids, label) => dlgLabel(ids, label)?.children.find(c => c.className === "error").textContent;
 const alertText = ids => inDlg(ids, n => n.className === "alert")?.textContent;
 const submit = ids => ids.editor.find(n => n.tagName === "form").onsubmit({ preventDefault() {} });
@@ -439,7 +440,7 @@ await run("manual admin sign-in and copy commands after refresh", {}, async ({ i
   assert(copied[0].includes("FAIRSHARE_KEY=sk-team-") && copied[1].includes(" -Key sk-team-"), "copy after refresh");
 });
 await run("disable, enable and remove from the dialog", { stored: MK }, async ({ ids, cfg, calls }) => {
-  const enabled = () => inDlg(ids, n => n.type === "checkbox");
+  const enabled = () => dlgCheck(ids, "Key enabled");
   button(ids, "Edit").onclick();
   assert(enabled().checked === true, "key should start enabled");
   enabled().checked = false;
@@ -482,10 +483,10 @@ await run("Escape, Cancel, close and the backdrop never save", { stored: MK }, a
   assert(!puts(calls), "something was saved");
 });
 await run("validate limits and save defaults", { stored: MK }, async ({ api, cfg, calls }) => {
-  for (const nums of [[-1,0,0,0], [0,-1,0,0], [0,0,-1,0], [0,0,0,-1], [0,0,0,1.5]]) await api.saveDefaults(...nums);
+  for (const bad of [{ limit_5h: -1 }, { limit_7d: -1 }, { max_concurrent: -1 }, { rpm: -1 }, { rpm: 1.5 }, { fable_limit_5h: -1 }, { fable_limit_7d: "x" }]) await api.saveDefaults(bad);
   assert(!calls.some(c => c.method === "PUT"), "invalid defaults saved");
-  await api.saveDefaults("1.25", "10", "0", "5");
-  assert(cfg.limit_5h === 1.25 && cfg.limit_7d === 10 && cfg.max_concurrent === 0 && cfg.rpm === 5, "defaults not saved");
+  await api.saveDefaults({ limit_5h: "1.25", limit_7d: "10", max_concurrent: "0", rpm: "5", fable_limit_5h: "2.5" });
+  assert(cfg.limit_5h === 1.25 && cfg.limit_7d === 10 && cfg.max_concurrent === 0 && cfg.rpm === 5 && cfg.fable_limit_5h === 2.5 && !("fable" in cfg), "defaults not saved");
 });
 const limitButton = (ids, label) => ids.out.find(n => n.tagName === "button" && n.className === "limit" && n.ariaLabel.startsWith(label));
 await run("a dollar limit opens the dialog at that limit", { stored: MK }, async ({ ids, cfg, calls }) => {
@@ -562,6 +563,70 @@ await run("minute refresh waits while the dialog is open", { stored: MK }, async
   dlgButton(ids, "Cancel").onclick();
   handlers.tick(); await flush();
   assert(calls.length > before, "refresh did not resume after Cancel");
+});
+await run("turn Fable off for one person and give them a Fable limit", { stored: MK }, async ({ ids, cfg }) => {
+  const fable = () => dlgCheck(ids, "Fable allowed");
+  button(ids, "Edit").onclick();
+  assert(fable()?.checked === true && ids.editor.text.includes("Team default: on."), "Fable should start on, following the team");
+  fable().checked = false;
+  dlgBox(ids, "Fable 7-day limit ($)").value = "30";
+  await submit(ids);
+  assert(cfg.users[0].fable === false && cfg.users[0].fable_limit_7d === 30 && !("fable_limit_5h" in cfg.users[0]), "not saved: " + JSON.stringify(cfg.users[0]));
+
+  button(ids, "Edit").onclick();
+  assert(fable().checked === false, "dialog lost Fable off");
+  dlgBox(ids, "5-hour limit ($)").value = "50";
+  await submit(ids);
+  assert(cfg.users[0].fable === false && cfg.users[0].limit_5h === 50, "an unrelated save changed Fable");
+
+  button(ids, "Edit").onclick();
+  fable().checked = true;
+  await submit(ids);
+  assert(!("fable" in cfg.users[0]), "back on, alice should follow the team default again");
+
+  cfg.fable = false;
+  button(ids, "Edit").onclick();
+  assert(fable().checked === false && ids.editor.text.includes("Team default: off."), "team default off not shown");
+  fable().checked = true;
+  await submit(ids);
+  assert(cfg.users[0].fable === true, "Fable on against the team default should be alice's own");
+});
+await run("Fable switch and limits in the team defaults", { stored: MK }, async ({ ids, cfg, calls }) => {
+  button(ids, "Defaults").onclick();
+  const fable = () => dlgCheck(ids, "Fable allowed");
+  assert(fable().checked === true && !dlgBox(ids, "Fable 5-hour limit ($)").value, "defaults should start with Fable on and no Fable limit");
+  fable().checked = false;
+  dlgBox(ids, "Fable 5-hour limit ($)").value = "10";
+  await submit(ids);
+  assert(cfg.fable === false && cfg.fable_limit_5h === 10 && cfg.limit_5h === 40, "not saved: " + JSON.stringify(cfg));
+  button(ids, "Defaults").onclick();
+  assert(fable().checked === false, "defaults lost Fable off");
+  fable().checked = true;
+  await submit(ids);
+  // The fake PUT merges into cfg, so check what the page sent.
+  assert(!("fable" in JSON.parse(calls.filter(c => c.method === "PUT").at(-1).body)), "Fable on should drop the setting, which defaults to on");
+});
+const fableUser = { ...seriesUser("alice", 1), fable: true, fable_spend_5h: 9, fable_limit_5h: 10, fable_spend_7d: 0, fable_limit_7d: 0 };
+await run("a person's row shows Fable spend against its limit", { stored: MK, users: [fableUser, { ...seriesUser("bob", 1), fable: false }] }, async ({ ids }) => {
+  const b = limitButton(ids, "Change alice's Fable 5h limit");
+  assert(b?.textContent === "of $10", "Fable 5h limit button: " + b?.textContent);
+  const lines = [];
+  ids.out.find(n => { if (n.className === "fable") lines.push(n.text); return false; });
+  assert(lines.length === 1 && lines[0].startsWith("Fable $9.00 of $10"), "Fable lines: " + JSON.stringify(lines));
+  assert(ids.out.text.includes("Fable near limit") && ids.out.text.includes("Fable off"), "Fable states missing");
+  b.onclick();
+  assert(focused === dlgBox(ids, "Fable 5-hour limit ($)"), "the Fable limit should open at its box");
+});
+await run("Fable at its limit is flagged without blocking the person", { stored: MK, users: [{ ...fableUser, fable_spend_5h: 10, fable_blocked_until: new Date(Date.now() + 3600e3).toISOString() }] }, async ({ ids, api }) => {
+  assert(ids.out.text.includes("Fable at limit until") && ids.out.text.includes("1 at Fable limit"), "Fable limit not flagged");
+  assert(api.stateOf({ ...fableUser, spend_5h: 1, limit_5h: 100 }).text === "OK", "the Fable limit should not change the main status");
+});
+await run("a teammate sees their Fable limit", { stored: undefined, me: { as_of_ms: 1700000250000, costs_15m: Array(97).fill(0), requests_15m: Array(97).fill(0), series_end_ms: 1700000400000, bucket_seconds: 600,
+  series: Array(31).fill({ cost: 0, requests: 0 }), name: "zoe", spend_5h: 4, limit_5h: 40, spend_7d: 4, limit_7d: 400, requests_7d: 1, running: 0, setup: {},
+  fable: true, fable_spend_5h: 4, fable_limit_5h: 5, fable_spend_7d: 4, fable_limit_7d: 0 } }, async ({ ids }) => {
+  ids.key.value = "sk-team-abc"; ids.signin.listeners.submit({ preventDefault() {} }); await flush(); await flush();
+  const t = ids.out.text;
+  assert(t.includes("Fable $4.00 of $5") && t.includes("Fable $4.00 · no limit") && t.includes("Fable near limit"), "teammate Fable view: " + t.slice(0, 400));
 });
 await run("team defaults in the dialog", { stored: MK }, async ({ ids, cfg, calls }) => {
   button(ids, "Defaults").onclick();

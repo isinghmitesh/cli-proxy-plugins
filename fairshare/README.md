@@ -8,6 +8,7 @@ Each person has a name and a key. The plugin enforces these limits per person:
 - A cap on requests running at once.
 - A cap on requests started per minute.
 - An allowed-models list, written as globs such as `claude-*`.
+- A Fable switch and separate Fable dollar limits, so one person can't use up the team's Fable quota. See [Fable](#fable).
 - A disabled switch, which keeps the person in the config but refuses their key.
 
 A request over a limit gets an error in the client's own format (Anthropic, OpenAI or Gemini). Budget errors carry `Retry-After` and `X-Should-Retry: false`. Token counting requests are never blocked. Keys listed in the core's own `access.api-keys` are never limited.
@@ -55,9 +56,9 @@ To remove Fair Share, turn it off in the Management Center or set `plugins.confi
 Open the usage page at `/v0/resource/plugins/fairshare/usage` on the proxy, for example `https://proxy.example.com/v0/resource/plugins/fairshare/usage`. The Management Center lists it under Plugins as "Fair Share", with the Fair Share mark. The EasyCLIProxyAPI app lists it too and shows the mark on the plugin's card, but its sidebar shows the same icon for every plugin.
 
 - **Teammates** paste their own key and see their usage against their limits, plus their setup command. The page gets their usage from the proxy's model list (`GET /v1/models`), which the core answers only for a key it accepts.
-- **Admins** tick "Admin" and paste the management key. "+ Add person" asks for a name, generates a key and shows the setup commands to send. "Setup commands" under a person's name shows that person's commands again, with their key, for example when they set up another computer. If their key is turned off, the dialog says setup fails until it is on again. "Edit" in a person's row opens a dialog with that person's 5-hour and 7-day dollar limits, max running requests and requests per minute. The dialog can also turn their key off or remove them. "Defaults" opens the same kind of dialog for everyone's defaults.
+- **Admins** tick "Admin" and paste the management key. "+ Add person" asks for a name, generates a key and shows the setup commands to send. "Setup commands" under a person's name shows that person's commands again, with their key, for example when they set up another computer. If their key is turned off, the dialog says setup fails until it is on again. "Edit" in a person's row opens a dialog with that person's 5-hour and 7-day dollar limits, max running requests, requests per minute, Fable switch and Fable limits. The dialog can also turn their key off or remove them. "Defaults" opens the same kind of dialog for everyone's defaults.
 
-To go straight to one person's 5-hour or 7-day limit, click the limit in their row, for example "of $200". The dialog opens with that box selected. Type the amount, then press Save or Enter. Each box shows the team default under it. An empty box puts the person back on the team default, so later changes to the defaults apply to them again. A number gives them their own limit, even one equal to today's default, and 0 means no limit. Cancel, Escape or the close button discards the changes. A click outside the dialog closes it only if nothing was changed. A wrong value is marked under its box, and a failed save keeps the dialog open with what you typed. Removing someone asks for confirmation inside the dialog. The page doesn't refresh while the dialog is open.
+To go straight to one person's 5-hour, 7-day or Fable limit, click the limit in their row, for example "of $200". The dialog opens with that box selected. Type the amount, then press Save or Enter. Each box shows the team default under it. An empty box puts the person back on the team default, so later changes to the defaults apply to them again. A number gives them their own limit, even one equal to today's default, and 0 means no limit. Cancel, Escape or the close button discards the changes. A click outside the dialog closes it only if nothing was changed. A wrong value is marked under its box, and a failed save keeps the dialog open with what you typed. Removing someone asks for confirmation inside the dialog. The page doesn't refresh while the dialog is open.
 
 Inside the EasyCLIProxyAPI app, the page gets the management key from the app and signs in as admin by itself. In the web Management Center it signs in by itself if you logged in to the panel with "Remember password" on. Without that option the panel keeps the key in memory only and passes nothing to plugin pages, so the page asks for the management key. The panel shows plugin pages in a frame and floats its own buttons over the frame's top corners. Inside a frame, the page leaves 80px at the top for those buttons.
 
@@ -72,6 +73,20 @@ Each person's spending bars are green below 80% of a limit, amber from 80%, and 
 Set `public_url` to the address teammates use to reach the proxy. The setup commands use it. Without it they use the address the page was opened on, which may be `http://127.0.0.1:8317`.
 
 If a reverse proxy in front of the core only lets some paths through, also allow `/v0/resource/plugins/fairshare/usage`. Teammates' usage comes from `/v1/models`, which agents use anyway.
+
+## Fable
+
+Fable models cost the most per token, so Fair Share can limit them on their own. A model counts as Fable if its name contains `claude-fable`, for example `claude-fable-5-2` or `claude-fable-5-2-thinking`. The plugin checks both the model the client asked for and the model the core routes to.
+
+- `fable` turns Fable on or off. It is on unless the config says `false`. A person refused Fable gets a 403 error with the code `fairshare_fable_off`, and their other models still work.
+- `fable_limit_5h` and `fable_limit_7d` cap each person's Fable spend in dollars over the last 5 hours and 7 days. A person at a Fable limit gets a 429 error with the code `fairshare_fable_budget_exceeded` for Fable requests only. Other models still work.
+- Fable spend also counts toward `limit_5h` and `limit_7d`.
+
+Each setting has a team default and a per-person override, like the other limits. In the usage page, "Defaults" sets the team's Fable switch and Fable limits, and "Edit" sets one person's. The "Fable allowed" box in a person's dialog starts at the team default. Changing it gives the person their own setting. Changing it back to the team default removes their own setting, so they follow later changes to the default again.
+
+To turn Fable on for some people only, untick "Fable allowed" in Defaults, then tick it in each of their dialogs. To give everyone a Fable budget, set the Fable limits in Defaults.
+
+A person's row shows Fable spend under each dollar meter when Fable is on and has a limit or any spend. The bar turns amber from 80% and red at the limit. Under the person's name, "Fable off", "Fable near limit" or "Fable at limit until 14:20" says where they stand. The heading counts the people at a Fable limit. Teammates see their own Fable spend and limits on their page.
 
 ## Setting up a teammate's agents
 
@@ -145,6 +160,9 @@ plugins:
       limit_7d: 400         # dollars per person in any 7 days, 0 = no limit
       max_concurrent: 0     # requests running at once, 0 = no limit
       rpm: 0                # requests started per minute, 0 = no limit
+      fable: true           # Fable models allowed, the default
+      fable_limit_5h: 10    # Fable dollars per person in any 5 hours, 0 = no limit
+      fable_limit_7d: 60    # Fable dollars per person in any 7 days, 0 = no limit
       users:
         - name: alice
           key: sk-team-...
@@ -154,6 +172,12 @@ plugins:
           models: ["claude-*"]
           max_concurrent: 2
           disabled: false
+        - name: carol
+          key: sk-team-...
+          fable: false      # no Fable for carol
+        - name: dave
+          key: sk-team-...
+          fable_limit_7d: 120 # a bigger Fable budget for dave
       prices:               # optional, wins over every other price source
         - {match: "claude-opus*", input: 5, output: 25, cache_read: 0.5, cache_write: 6.25}
       price_sync: true      # download prices from models.dev, the default
@@ -192,6 +216,8 @@ Both usage endpoints include a `series` array in each person's report. It has 31
 Each report also includes `as_of_ms`, the report time in Unix milliseconds, and `costs_15m`, an array of 97 dollar amounts before rounding to cents, oldest first. `requests_15m` holds the request counts for the same 97 buckets. Both count events after `as_of_ms - 86400000` through `as_of_ms` inclusive. Each bucket excludes its start and includes its end. The last bucket ends at the first UTC quarter hour at or after the report time. The first and last buckets together cover 15 minutes. On a quarter hour the first bucket is empty. The page groups both arrays by the viewer's local clock hours, including in time zones such as UTC+5:30 and UTC+5:45.
 
 Each report includes `dollars_per_hour`, the current pace in US dollars before rounding to cents. It sums costs after `as_of_ms - 3600000` through `as_of_ms` inclusive. The rate is zero if no paid request finished in the last 15 minutes, if the person is disabled or if either dollar limit blocks them.
+
+Each report includes `fable`, whether the person may use Fable, with `fable_spend_5h`, `fable_limit_5h`, `fable_spend_7d`, `fable_limit_7d`, `fable_requests_5h` and `fable_requests_7d`. Fable spend is in US dollars, rounded to cents, and is part of `spend_5h` and `spend_7d` too. `fable_blocked_until` is the RFC 3339 time when a Fable limit stops blocking the person. The report omits it when neither Fable limit blocks them or Fable is off.
 
 `projected_5h_ms` is the first Unix millisecond when the rolling 5-hour spend would reach `limit_5h` at that rate. Each real cost drops out exactly 5 hours after the request finished. After 5 hours the window holds only projected spend and stays at five times the hourly rate. The report omits this field if the rate is zero, the person has no 5-hour limit or the projected spend stays below the limit.
 

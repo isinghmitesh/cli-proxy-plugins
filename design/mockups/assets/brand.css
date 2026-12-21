@@ -1,0 +1,86 @@
+/* Plugin branding mockup. Theme tokens follow the plugin pages. Each draft
+   sets the new plugin's mark color (--nw), accent and soft tint. */
+:root{color-scheme:light;--bg:#f4f6fa;--panel:#fff;--ink:#152439;--muted:#53657b;--line:#dbe2eb;--warn:#8c440c;--notice:#fff3dc;--good:#11644a;--ok:#e4f6ed;--fs:#514ad6}
+:root[data-theme=dark]{color-scheme:dark;--bg:#101620;--panel:#18202c;--ink:#f1f5fa;--muted:#aebdd0;--line:#354051;--warn:#ffca88;--notice:#402f21;--good:#92e6bd;--ok:#173c35;--fs:#a49aff}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.wrap{max-width:1160px;margin:auto;padding:24px 32px 40px}
+h1,h2,h3,p{margin:0}h1{font-size:26px;letter-spacing:-.7px}h2{font-size:17px;letter-spacing:-.25px}
+button,input{font:inherit;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);padding:6px 12px}
+button{cursor:pointer;font-weight:600}button:hover{color:var(--accent)}
+.primary,.primary:hover{background:var(--ink);color:var(--panel);border-color:var(--ink)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.row,.spread,.brand{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.spread{justify-content:space-between}
+.sub,.version,.updated{font-size:13px;color:var(--muted);font-weight:400}
+code{font-size:12px;background:var(--bg);padding:1px 5px;border-radius:5px}
+
+/* Marks: .f fills, .s strokes, in the color --c. */
+.nwmark .f{fill:var(--c)}
+.nwmark .s{fill:none;stroke:var(--c);stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+
+/* Plugin store */
+.store{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),1fr));gap:14px;margin-top:14px}
+.scard{display:flex;flex-direction:column;gap:10px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px}
+.scard-h{display:flex;gap:12px;align-items:center}.scard-h b{font-size:16px}
+.logo{display:grid;place-items:center;width:44px;height:44px;border-radius:11px;background:var(--bg);border:1px solid var(--line);flex:none}
+.logo svg{width:26px;height:26px}
+.desc{font-size:13px;color:var(--muted);flex:1}
+.tags{display:flex;gap:6px;flex-wrap:wrap}.tag{font-size:11.5px;font-weight:600;color:var(--muted);background:var(--bg);border-radius:6px;padding:2px 8px}
+.scard-f{display:flex;gap:8px;align-items:center;justify-content:flex-end;border-top:1px solid var(--line);padding-top:12px}
+.chip{font-size:12px;font-weight:650;border-radius:6px;padding:2px 9px;margin-right:auto}.chip.ok{color:var(--good);background:var(--ok)}
+input[type=search]{width:min(100%,260px)}
+
+/* The plugin's own page */
+header.top{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;border-bottom:1px solid var(--line);padding-bottom:16px;margin-bottom:20px}
+.brand{font-weight:680;font-size:17px;gap:7px;color:var(--ink)}
+.bmark{display:inline-flex;color:var(--accent)}.bmark svg{width:23px;height:23px}
+.signin{max-width:470px;margin:48px auto;border-radius:14px;background:var(--panel);border:1px solid var(--line);padding:20px 22px}
+.signin p{margin:6px 0 20px}.signin .row{margin-top:6px;flex-wrap:nowrap}.signin input{flex:1}
+.controls{justify-content:space-between;margin-bottom:16px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:9px;overflow:hidden;background:var(--panel)}
+.seg button{border:0;border-radius:0;padding:6px 14px;color:var(--muted)}.seg button+button{border-left:1px solid var(--line)}
+.seg button[aria-pressed=true]{background:var(--soft);color:var(--accent)}
+.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:16px}
+.tile{border-radius:12px;background:var(--panel);border:1px solid var(--line);padding:14px 16px}
+.tile b{display:block;font-size:24px;letter-spacing:-.5px;line-height:1.25;margin:2px 0}.tile h3{font-size:13px;font-weight:600;color:var(--muted);margin:0}
+.panel{border-radius:14px;background:var(--panel);border:1px solid var(--line);padding:20px 22px}
+.panel .spread{margin-bottom:10px}
+.grid{display:grid;grid-template-columns:minmax(0,2.4fr) repeat(4,minmax(0,1fr));column-gap:14px}
+.cell{padding:8px 0;border-top:1px solid var(--line);text-align:right;white-space:nowrap}.cell.name{text-align:left;white-space:normal;font-weight:600}
+.th .cell{font-size:12px;color:var(--muted);font-weight:600;border-top:0;padding-top:0}
+.pill{display:inline-block;background:var(--soft);color:var(--accent);padding:1px 7px;border-radius:6px;font-size:11.5px;font-weight:650;margin-left:7px;vertical-align:1px}
+.pill.idle{background:var(--notice);color:var(--warn)}
+@media(max-width:900px){.tiles{grid-template-columns:1fr 1fr}}
+@media(max-width:640px){.wrap{padding:18px 16px 32px}.signin{margin:24px auto;padding:16px}.panel{padding:16px}h1{font-size:22px}.version{display:none}
+.grid{grid-template-columns:minmax(0,2fr) repeat(2,minmax(0,1fr))}.wide{display:none}.tile b{font-size:20px}}
+
+/* Mockup frame, from the plugin status mockups */
+.rbar{position:sticky;top:0;z-index:60;background:var(--panel);border-bottom:1px solid var(--line);padding:8px 16px 9px;font-size:12px;line-height:1.4}
+.rbar-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.rb-title{font-weight:680;font-size:13px}.rb-title .mono{color:var(--muted);font-weight:600;margin-right:6px}
+.rb-sp{flex:1}.rb-lbl{color:var(--muted)}
+.rbar .seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.rbar .seg button{border:0;border-radius:0;padding:3px 10px;font-size:12px;font-weight:600;color:var(--ink)}
+.rbar .seg button[aria-pressed=true]{background:var(--ink);color:var(--panel)}
+.rbar-states{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:8px}
+.rbar-states .lbl{color:var(--muted);margin-right:2px}
+.rbar-states .st{padding:3px 11px;border-radius:999px;font-size:12px;font-weight:600}
+.rbar-states .st[aria-pressed=true]{background:var(--ink);color:var(--panel);border-color:var(--ink)}
+.kbd-hint{color:var(--muted);margin-left:6px}
+@media(max-width:600px){.kbd-hint,.rbar .rb-lbl{display:none}}
+.stage>.state-view{display:none}.stage>.state-view.on{display:block}
+.mock-notes{max-width:1160px;margin:0 auto 48px;padding:0 32px;color:var(--muted);font-size:13px}
+.mock-notes h4{margin:0 0 6px;color:var(--ink);font-size:13px}.mock-notes ul{margin:0;padding-left:18px}.mock-notes li{margin:3px 0}
+@media(max-width:800px){.mock-notes{padding:0 16px}}
+
+/* As built: Not approved and rtk */
+.tiles{grid-template-columns:repeat(auto-fit,minmax(min(100%,160px),1fr))}
+.panel+.panel{margin-top:16px}
+.grid.deny{grid-template-columns:minmax(0,2fr) minmax(0,1.1fr) repeat(3,minmax(0,.7fr)) minmax(0,.7fr)}
+.grid.r4{grid-template-columns:minmax(0,2fr) repeat(3,minmax(0,1fr))}
+.kind{font-size:12px;color:var(--muted);margin-left:6px;font-weight:400}
+.lede{margin:2px 0 12px}.note{margin-top:10px}
+.pill.deny{background:var(--deny-bg);color:var(--deny)}
+:root{--deny:#a1261d;--deny-bg:#fde4e3}:root[data-theme=dark]{--deny:#ff9e9b;--deny-bg:#4a1d20}
+@media(max-width:640px){.grid.deny,.grid.r4{grid-template-columns:minmax(0,2fr) repeat(2,minmax(0,1fr))}}

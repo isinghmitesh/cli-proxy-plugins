@@ -1,0 +1,156 @@
+# Pulls Weight
+
+Pulls Weight is a [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) plugin that shows which tools coding agents use across every chat that goes through the proxy, and which ones they carry without using. It works with the plain core and with EasyCLIProxyAPI, which runs the same core.
+
+It reads Claude Code, Codex, Gemini CLI, Antigravity and Chat Completions clients, and counts:
+
+- Calls to each built-in tool, such as Bash, Read or Codex's shell.
+- Calls to each MCP server and to each Claude Code plugin, such as context-mode. A plugin's row includes its MCP tools and the skills, subagents and slash commands named `<plugin>:...`.
+- The program each shell call ran, such as `git` or `go`.
+- Skills, subagent types and slash commands.
+- How many chats used each one in the chosen range, out of the chats whose agent offered it. Subagents share their chat and get fewer tools, so a chat counts the largest set of tools it was offered.
+- The size of each result the agent sent back to the model, and how many calls failed.
+- The size of each tool's definition, which the agent sends with every request. A tool that is offered and never called is marked "dead weight", with what it adds to each request.
+- Calls the agent asked for and didn't run, marked "not approved", by tool, agent and reason. See [Not approved](#not-approved).
+- With the reporter that [Fair Share](../fairshare)'s setup installs, the shell commands rtk rewrote on each teammate's computer and the tokens it saved, and what context-mode kept out of the model's context there. See [rtk and context-mode](#rtk-and-context-mode).
+
+With Fair Share installed, the page names each person and can show one person's usage.
+
+## Not approved
+
+Agents tell the model when they didn't run a call, and the plugin reads that answer:
+
+| Reason | What the agent sent back |
+| --- | --- |
+| Said no | Claude Code: "The user doesn't want to proceed with this tool use". Codex: "... rejected by user". |
+| Auto mode | Claude Code: "Permission for this action was denied by the Claude Code auto mode classifier". |
+| Rule | Claude Code: "Permission to use ... has been denied", or a permission nobody granted in non-interactive mode. Codex: "rejected by user approval settings". |
+| Hook | Claude Code: "PreToolUse:... hook ..." when a hook blocked the call, for example context-mode sending `curl` to its own tool. |
+
+These calls count as calls, not as failures. A tool that people keep saying yes to at the prompt doesn't show here, because the agent sends the result as usual.
+
+## rtk and context-mode
+
+Two tools that many of us run work through agent hooks on the teammate's computer, where the proxy can't see them:
+
+- rtk rewrites shell commands after the model asks for them, for example `git status` to `rtk git status`, and filters their output. The agent then sends the model's own `git status` back with the result, so the proxy never sees the rewrite. rtk logs each rewrite and its token savings in `history.db`.
+- context-mode sends big file reads, command output and web pages to its sandbox instead of the model, and logs how many bytes it kept out of context in its session logs under `~/.claude/context-mode/sessions`. Its MCP tool calls do reach the proxy and show under Plugins and MCP servers.
+
+[local-report.sh](local-report.sh) sends what those logs say to the plugin. Fair Share's setup command installs it as a Claude Code Stop hook when the proxy runs Pulls Weight, rtk or context-mode is there, and `sqlite3` 3.38 or newer is installed. After each turn it starts in the background, reads what is new since its last run, and sends it in an `X-Pulls-Weight-Report` header on a model list request with the teammate's own key. The core checks the key, a model list costs nothing and counts toward no limit, and a proxy without Pulls Weight answers it as a plain model list. The first run sends the last 30 days.
+
+From rtk, for each command its hook saw, it sends when, the session, whether rtk rewrote it, the first 120 characters of the command and the tool call ID. The plugin keeps only the program and the counts. It also sends rtk's token savings for each hour with new commands. From context-mode it sends, per hour, session and event type, how many times and how many bytes. Savings arrive as each hour's full totals, so an hour sent again replaces the old numbers, and an rtk command counts once, by its tool call ID. Sending rows again after a reinstall changes nothing.
+
+The page shows the share of shell commands rtk rewrote, by program and person, the chats where it rewrote something, the tokens rtk says it saved, and who has sent reports and who hasn't. Its context-mode panel shows the bytes context-mode kept out of context, by what it redirected. A teammate who ran Fair Share's setup before Pulls Weight was on the proxy runs it again to get the reporter. Windows has no reporter yet.
+
+## What it can't see
+
+The plugin sees what the agent sends to the model, plus what the local reporter sends.
+
+- When a Codex request continues an earlier response with `previous_response_id` and carries only the new outputs, the plugin can't name those calls and skips them.
+- A tool call counts when its result goes back to the model. A chat that stops during a tool call, before the next request, doesn't count that call.
+- The plugin reads requests from a queue beside the request path, so it never slows a request down. If 64 requests or 64 MB of request bodies are already waiting, the next ones go uncounted, and the page says how many.
+
+## What it keeps
+
+The plugin keeps its counts in a SQLite database, `~/.config/pullsweight/usage.db` by default, and in memory for the page. It writes the rows that changed once a minute and when the core stops. It uses the SQLite library that comes with the operating system, so it adds nothing to install. Without one, as on some minimal Linux systems, it keeps counts in memory only and says so on the page.
+
+| Table | One row per |
+| --- | --- |
+| `tool_calls` | hour, person, agent, tool and detail (the shell program, skill or subagent type): calls, failed calls, result bytes, calls not approved |
+| `plugin_usage` | hour, person, agent and plugin, MCP server or set of built-in tools, with `kind` set to `plugin`, `mcp`, `builtin` or `commands`: the same counts, added up for charts by plugin |
+| `denials` | hour, person, agent, tool, detail and reason (`prompt`, `auto`, `rule` or `hook`) |
+| `rtk_commands`, `rtk_savings` | hour, person and program: commands rtk rewrote or let through; hour and person: rtk's token savings |
+| `ctx_savings` | hour, person, session and context-mode event type: times and bytes kept out of context |
+| `chats`, `chat_tools`, `toolsets` | chat: when, which agent, the tools it called, and the tool definitions it was offered |
+| `seen`, `rtk_seen`, `reporters` | hashes of call IDs already counted, and each person's last local report |
+
+`hour` is the Unix time of the hour's start, so `datetime(hour, 'unixepoch')` reads it. A person is the core's caller scope, a SHA-256 hash of the key's owner, and a chat is a hash of the agent's session ID. The database never stores prompts, commands, file contents or results. Hashes of call IDs are kept for 24 hours so that a retried request doesn't count twice. Everything else is kept for `retention_days`.
+
+## Install
+
+### From the plugin store
+
+1. Open the core's `config.yaml`. In EasyCLIProxyAPI on a Mac it is `~/Library/Application Support/com.cpa.gui/cpa-core/config.yaml`.
+2. Turn plugins on and add this repository's registry:
+
+   ```yaml
+   plugins:
+     enabled: true
+     store-sources:
+       - "https://raw.githubusercontent.com/isinghmitesh/cli-proxy-plugins/main/registry.json"
+   ```
+
+3. Open the plugin store in the Management Center, find Pulls Weight and install it.
+
+### By hand
+
+1. Download `pullsweight_<version>_<os>_<arch>.zip` for your platform and `checksums.txt` from the newest `pullsweight-v*` release on the [releases page](https://github.com/isinghmitesh/cli-proxy-plugins/releases).
+2. Unzip `pullsweight.so`, `pullsweight.dylib` or `pullsweight.dll` into the core's `plugins/<os>/<arch>/` folder.
+3. In `config.yaml`, set `plugins.enabled: true` and `plugins.configs.pullsweight.enabled: true`.
+
+Pulls Weight runs on Linux (amd64, arm64), macOS on Apple silicon and Windows (amd64, arm64). It has no Intel Mac build, for the reason the [Fair Share README](../fairshare/README.md#install) gives. It needs a core with plugin schema 13 or newer and has been tested with CLIProxyAPI 8.1.31.
+
+## Configuration
+
+```yaml
+plugins:
+  configs:
+    pullsweight:
+      enabled: true
+```
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `data_file` | `~/.config/pullsweight/usage.db` | The SQLite database where the plugin keeps its counts. If it can't be read, for example because it isn't a database or a newer version wrote it, the plugin renames it to `usage.db.unreadable-<time>`, starts a new one and says so on the page. |
+| `retention_days` | 30 | Days of usage to keep, 1 to 365. |
+
+## Usage page
+
+Open `/v0/resource/plugins/pullsweight/usage` on the proxy. The Management Center lists it under Plugins as "Pulls Weight". The page signs in with the management key. Inside the EasyCLIProxyAPI app, or in the web Management Center with "Remember password" on, it signs in by itself.
+
+- Choose the last 24 hours, 7 days or 30 days. Days are the viewer's local days.
+- The chart shows tool calls per hour or per day, split by the six busiest plugins, servers or tool sets. Hover over a bar, or focus the chart and use the arrow keys, to read it. "Show as a table" lists the same numbers.
+- "Not approved" lists the calls agents didn't run, by tool, agent and reason. Rows elsewhere carry a "not approved" label with their count.
+- "Plugins and MCP servers" lists each one with its calls, chats, average result size, definition size and failed calls. Open a row to see its tools, skills and commands.
+- "Built-in tools", "Shell commands", "rtk", "context-mode", "Skills", "Subagents" and "Slash commands" list the rest.
+- With more than one person, "People" lists each one with the share of their shell commands rtk rewrote. Click a name, or use the menu at the top, to see only that person.
+
+The page refreshes every minute while it is visible.
+
+## How it works
+
+The plugin is a request interceptor. Before the core picks an account, it gets each request's body in the client's own format and puts it in a queue. It always lets the request through unchanged. A worker reads the newest turn of each request:
+
+- Anthropic Messages: the `tool_result` blocks in the newest user message and the `tool_use` blocks in the assistant message before it.
+- OpenAI Responses, which Codex uses: the `function_call`, `custom_tool_call` and `local_shell_call` items after the newest message, with their outputs. In Codex's code mode, one `exec` call runs a JavaScript snippet that calls the real tools as `tools.exec_command(...)` or `tools.mcp__<server>__<tool>(...)`. Each of those counts as a call, and the snippet's output size is shared among them.
+- Chat Completions: the trailing `tool` messages and the assistant's `tool_calls`.
+- Gemini and Antigravity: the `functionResponse` parts in the newest content and the `functionCall` parts before it.
+
+Agents resend the whole conversation with every request, so each call appears once as the newest turn. Retries and token counts resend the same turn, and the call's ID keeps them from counting twice. The session ID comes from the same headers and fields the core's session affinity reads, such as `X-Claude-Code-Session-Id` or Codex's `session_id`. The agent's name comes from its `User-Agent`.
+
+For a shell call the plugin keeps only the first program the command runs. It reads the command the way a shell would, with quotes, `$(...)` and pipes, and skips `cd`, variable assignments, loop headers and wrappers such as `sudo` or `timeout`.
+
+The plugin is also a response interceptor, but it reads only model list responses whose request has the `X-Pulls-Weight-Report` header. It answers in the same header: `ok` and its version, or `error` and why. Fair Share's setup sends `probe` with its key check to learn whether the proxy runs Pulls Weight and which version, and downloads the reporter from that version's release.
+
+Fair Share names people, but the core gives other plugins only a hash of each name. The page asks Fair Share's admin API for the names and sends them with its request, and the plugin hashes each one the same way to match them.
+
+## Building and testing
+
+The plugin is a Go shared library, so building it needs cgo and a C compiler. Run these in this folder:
+
+```sh
+go test ./...
+node pagetest.mjs page.go     # the usage page's script against a fake DOM
+go build -trimpath -buildmode=c-shared -o pullsweight.dylib .   # pullsweight.so on Linux, pullsweight.dll on Windows
+
+# Load the library into a real core on spare ports and check the counts.
+bash scripts/smoke.sh /path/to/cli-proxy-api pullsweight.dylib darwin arm64
+```
+
+The smoke test gives the core a Claude API key pointed at [scripts/mock](scripts/mock/main.go), which answers every request with "ok". It sends a Claude Code turn with three tool calls, one of them rejected by the user, then the same turn again and as a token count. It checks that each call counted once and that the rejected one is flagged. Then it sends a Codex turn through the Responses API and checks its shell call. Last, it builds a small rtk log and a context-mode session log with `sqlite3`, runs `local-report.sh` against the core twice, and checks that the numbers arrived once. Without `sqlite3` it skips that part. Nothing leaves the machine.
+
+[The build workflow](../.github/workflows/pullsweight.yml) runs all of this on every platform. Pushing a tag such as `pullsweight-v1.2.3` publishes a release and adds that version to the repository's `registry.json`.
+
+## License
+
+MIT. See [LICENSE](../LICENSE).

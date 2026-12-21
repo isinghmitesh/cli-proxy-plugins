@@ -194,7 +194,16 @@ node -e '
   };
   const s = http.createServer((q, res) => {
     fs.appendFileSync(hitsFile, q.url + "\n");
-    if (lists[q.url]) {
+    // A proxy that runs Pulls Weight answers the probe on the key check.
+    if (q.url === "/pw/v1/models") {
+      const h = { "Content-Type": "application/json" };
+      if (q.headers["x-pulls-weight-report"] === "probe") h["X-Pulls-Weight-Report"] = "ok 0.0.0-dev";
+      res.writeHead(200, h);
+      res.end(JSON.stringify({ object: "list", data: [] }));
+    } else if (q.url === "/pwscripts/local-report.sh") {
+      res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" });
+      res.end("#!/bin/sh\nexit 0\n");
+    } else if (lists[q.url]) {
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ object: "list", data: lists[q.url].map(id => ({ id, object: "model", owned_by: "x" })) }));
     } else if (scripts[q.url]) {
@@ -378,6 +387,42 @@ same "$T/h1/$T3F" "$T/h2/$T3F" "both scripts undo the same way"
 sh "$P/setuptest/fixture.sh" "$T/h3"; mkdir -p "$T/h3/.t3/caches"; cp "$T/h1/.t3/caches/antigravity.json" "$T/h3/.t3/caches/"
 hidesh "$T/h3" models-b > /dev/null; hidesh "$T/h3" models-b --undo > /dev/null
 [ "$(hidden "$T/h3")" = 'undefined' ] && ok "undo removes the preferences it made" || { bad "T3 Code prune"; hidden "$T/h3"; }
+
+echo "== Pulls Weight's reporter for rtk and context-mode (setup.sh only)"
+# A fake rtk and a sqlite3 with JSON functions, on the PATH only here.
+mkdir -p "$T/rtkbin"
+printf '#!/bin/sh\nexit 0\n' > "$T/rtkbin/rtk"
+printf '#!/bin/sh\necho "[1]"\n' > "$T/rtkbin/sqlite3"
+chmod +x "$T/rtkbin/rtk" "$T/rtkbin/sqlite3"
+rtksh() { # home path-prefix proxy-path json-tool [--undo]
+  env -i PATH="$2$T/bin:$PATH" HOME="$1" SHELL=/bin/zsh FAIRSHARE_OS=Linux FAIRSHARE_URL="$MURL/$3" FAIRSHARE_KEY="$KEY" FAIRSHARE_NO_INSTALL=1 \
+    FAIRSHARE_JSON_TOOL="$4" FAIRSHARE_PULLSWEIGHT_SCRIPTS="$MURL/pwscripts" sh "$P/setup.sh" ${5:+"$5"} 2>&1
+}
+stop_hooks() { node -e 'const o = JSON.parse(require("fs").readFileSync(process.argv[1])); console.log(JSON.stringify((o.hooks || {}).Stop || null))' "$1/.claude/settings.json"; }
+for tool in node python; do
+  R="$T/rtk-$tool"; sh "$P/setuptest/fixture.sh" "$R"
+  node -e 'const fs = require("fs"), f = process.argv[1], o = JSON.parse(fs.readFileSync(f));
+    o.hooks = { Stop: [{ hooks: [{ type: "command", command: "say done" }] }], PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "rtk hook claude" }] }] };
+    fs.writeFileSync(f, JSON.stringify(o, null, 2) + "\n")' "$R/.claude/settings.json"
+  rtksh "$R" "$T/rtkbin:" pw "$tool" > "$T/rtk-$tool.txt"
+  rtksh "$R" "$T/rtkbin:" pw "$tool" > /dev/null
+  want='[{"hooks":[{"type":"command","command":"say done"}]},{"hooks":[{"type":"command","command":"sh \"'"$R"'/.config/pullsweight/local-report.sh\""}]}]'
+  [ "$(stop_hooks "$R")" = "$want" ] && grep -q "rtk and context-mode: Claude Code sends their counts to Pulls Weight" "$T/rtk-$tool.txt" \
+    && ok "$tool: the Stop hook is added once, next to yours" || { bad "$tool: rtk Stop hook"; stop_hooks "$R"; cat "$T/rtk-$tool.txt"; }
+  [ "$(ls -l "$R/.config/pullsweight/local-report.sh" | cut -c1-10)" = "-rwx------" ] && ok "$tool: the reporter is saved, mode 700" || bad "$tool: reporter file"
+  rtksh "$R" "$T/rtkbin:" pw "$tool" --undo > "$T/rtk-$tool-undo.txt"
+  [ "$(stop_hooks "$R")" = '[{"hooks":[{"type":"command","command":"say done"}]}]' ] && [ ! -e "$R/.config/pullsweight" ] \
+    && node -e 'process.exit(JSON.parse(require("fs").readFileSync(process.argv[1])).hooks.PreToolUse[0].hooks[0].command === "rtk hook claude" ? 0 : 1)' "$R/.claude/settings.json" \
+    && ok "$tool: undo removes only the reporter" || { bad "$tool: rtk undo"; stop_hooks "$R"; ls -la "$R/.config"; cat "$T/rtk-$tool-undo.txt"; }
+done
+R="$T/rtk-none"; sh "$P/setuptest/fixture.sh" "$R"
+# Only the system folders, so an rtk installed on the test machine isn't found.
+env -i PATH="$T/bin:/usr/bin:/bin" HOME="$R" SHELL=/bin/zsh FAIRSHARE_OS=Linux FAIRSHARE_URL="$MURL/pw" FAIRSHARE_KEY="$KEY" FAIRSHARE_NO_INSTALL=1 \
+  FAIRSHARE_JSON_TOOL=python FAIRSHARE_PULLSWEIGHT_SCRIPTS="$MURL/pwscripts" sh "$P/setup.sh" > "$T/rtk-none.txt" 2>&1
+[ "$(stop_hooks "$R")" = null ] && ! grep -q '^  rtk and context-mode:' "$T/rtk-none.txt" && ok "no rtk on this computer: no hook" || { bad "hook without rtk"; cat "$T/rtk-none.txt"; }
+R="$T/rtk-nopw"; sh "$P/setuptest/fixture.sh" "$R"
+rtksh "$R" "$T/rtkbin:" models-a node > "$T/rtk-nopw.txt"
+[ "$(stop_hooks "$R")" = null ] && [ ! -e "$R/.config/pullsweight" ] && ok "a proxy without Pulls Weight: no hook" || { bad "hook without Pulls Weight"; cat "$T/rtk-nopw.txt"; }
 
 echo "RESULT pass=$pass fail=$fail"
 if [ "$fail" = 0 ]; then rm -rf "$T"; else echo "files kept in $T"; exit 1; fi

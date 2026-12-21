@@ -6,6 +6,7 @@ Plugins for [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) and Easy
 | --- | --- |
 | [Fair Share](fairshare) | Gives each teammate their own API key, with dollar, running-request, per-minute and model limits on top of the pooled accounts. Includes a usage page and one-command agent setup. |
 | [Resets Next](resetfirst) | Binds each new session to the Claude or Codex account whose weekly quota resets soonest. The 5-hour window breaks ties and holds back accounts near their limit. Running sessions keep their account. |
+| [Pulls Weight](pullsweight) | Shows which tools agents use across every chat and which are dead weight: built-in tools, MCP servers, Claude Code plugins such as context-mode, skills, slash commands and shell programs. Flags calls agents didn't run because nobody approved them, and counts what rtk and context-mode saved on each teammate's computer. Keeps its counts in SQLite. |
 
 ## Install from the plugin store
 
@@ -25,7 +26,7 @@ Each plugin's README covers its config and how to install it by hand.
 - `<plugin>/` holds one plugin: its own Go module, tests, `scripts/smoke.sh`, README and `store.json`, the details the plugin store shows.
 - `tools/package` zips a built library the way the plugin store expects.
 - `tools/registry` records a release in `registry.json`.
-- `.github/workflows/<plugin>.yml` tests and builds one plugin on Linux, macOS and Windows, and loads each build into a real core. `release.yml` publishes a release for either plugin.
+- `.github/workflows/<plugin>.yml` tests and builds one plugin on Linux, macOS and Windows, and loads each build into a real core. `release.yml` publishes a release for any of them.
 - `go.work` ties the modules together for editors and `go` commands run from the root.
 
 ## Releasing

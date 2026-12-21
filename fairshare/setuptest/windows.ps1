@@ -36,10 +36,11 @@ foreach ($shell in @('powershell.exe', 'pwsh.exe')) {
   $ver = & $shell -NoProfile -Command '$PSVersionTable.PSVersion.ToString()'
   Write-Output "== $shell $ver"
   $h = Join-Path ([IO.Path]::GetTempPath()) ('fs-win-' + [guid]::NewGuid().ToString('N'))
-  foreach ($d in @('.claude', '.codex', '.gemini\antigravity-cli')) { [void](New-Item -ItemType Directory -Force -Path (Join-Path $h $d)) }
+  foreach ($d in @('.claude', '.codex', '.gemini\antigravity-cli', '.t3\userdata')) { [void](New-Item -ItemType Directory -Force -Path (Join-Path $h $d)) }
   $claude = Join-Path $h '.claude\settings.json'
   $codex = Join-Path $h '.codex\config.toml'
   $agy = Join-Path $h '.gemini\antigravity-cli\settings.json'
+  $t3 = Join-Path $h '.t3\userdata\settings.json'
   [IO.File]::WriteAllText($claude, $claudeJson, $utf8)
   [IO.File]::WriteAllText($codex, $codexToml, $utf8)
   [IO.File]::WriteAllText($agy, $agyJson, $utf8)
@@ -51,11 +52,14 @@ foreach ($shell in @('powershell.exe', 'pwsh.exe')) {
   $savedClaudeUrl = $env:FAIRSHARE_CLAUDE_INSTALL_URL
   $savedCodexUrl = $env:FAIRSHARE_CODEX_INSTALL_URL
   $savedAgyUrl = $env:FAIRSHARE_AGY_INSTALL_URL
+  $savedT3On = $env:FAIRSHARE_ENABLE_T3_ANTIGRAVITY
   $env:USERPROFILE = $h
   $env:LOCALAPPDATA = Join-Path $h 'AppData\Local'
   $env:FAIRSHARE_CLAUDE_INSTALL_URL = 'http://127.0.0.1:9/bad'
   $env:FAIRSHARE_CODEX_INSTALL_URL = 'http://127.0.0.1:9/bad'
   $env:FAIRSHARE_AGY_INSTALL_URL = 'http://127.0.0.1:9/bad'
+  # The BacAlt installer turns Antigravity on with the variable, not the parameter.
+  $env:FAIRSHARE_ENABLE_T3_ANTIGRAVITY = '1'
   New-StubExe (Join-Path $h '.local\bin\claude.exe')
   New-StubExe (Join-Path $env:LOCALAPPDATA 'Programs\OpenAI\Codex\bin\codex.exe')
   New-StubExe (Join-Path $env:LOCALAPPDATA 'agy\bin\agy.exe')
@@ -75,9 +79,13 @@ foreach ($shell in @('powershell.exe', 'pwsh.exe')) {
     Check ($a.model -eq 'Gemini 4 Hydrogen (High)') "agy gets the default model from -AgyModel"
     Check ((UserVar 'FAIRSHARE_KEY') -eq $key) "FAIRSHARE_KEY is a user variable"
     Check ((UserVar 'GEMINI_API_KEY') -eq $key -and (UserVar 'GOOGLE_GEMINI_BASE_URL') -eq $url) "agy variables are set"
+    $ag = (Get-Content -Raw -LiteralPath $t3 | ConvertFrom-Json).providerInstances.antigravity
+    Check ($ag.enabled -eq $true -and $ag.config.authMethod -eq 'gemini-api-key' -and $out -match 'turned Antigravity on') "FAIRSHARE_ENABLE_T3_ANTIGRAVITY turns Antigravity on in T3 Code" $out
 
     $out = (& $shell -NoProfile -NonInteractive -Command "$download -Undo" 2>&1 | Out-String)
     Check ($out -notmatch 'could not') "undo runs" $out
+    $ag = (Get-Content -Raw -LiteralPath $t3 | ConvertFrom-Json).providerInstances.antigravity
+    Check ($null -eq $ag.enabled -and $null -eq $ag.config) "undo turns Antigravity off in T3 Code again"
     Check ([IO.File]::ReadAllText($codex) -ceq $codexToml) "undo restores the Codex config byte for byte"
     $orig = Join-Path $h 'orig.json'
     [IO.File]::WriteAllText($orig, $claudeJson, $utf8)
@@ -94,6 +102,7 @@ foreach ($shell in @('powershell.exe', 'pwsh.exe')) {
     $env:FAIRSHARE_CLAUDE_INSTALL_URL = $savedClaudeUrl
     $env:FAIRSHARE_CODEX_INSTALL_URL = $savedCodexUrl
     $env:FAIRSHARE_AGY_INSTALL_URL = $savedAgyUrl
+    $env:FAIRSHARE_ENABLE_T3_ANTIGRAVITY = $savedT3On
     foreach ($n in @('FAIRSHARE_KEY', 'GOOGLE_GEMINI_BASE_URL', 'GEMINI_API_KEY')) { [Environment]::SetEnvironmentVariable($n, $null, 'User') }
     Remove-Item -Recurse -Force -LiteralPath $h -ErrorAction SilentlyContinue
   }

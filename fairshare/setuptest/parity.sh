@@ -339,7 +339,7 @@ grep -q 'In T3 Code, pick Gemini 4 Hydrogen (High) as the Antigravity model.' "$
 macsh --undo > "$T/mac-undo.txt"
 [ ! -e "$PL" ] && [ ! -e "$T/lc.val" ] && grep -q '^unsetenv GOOGLE_GEMINI_BASE_URL$' "$T/lc.log" && ok "undo removes the agent and the variable" || { bad "launchd undo"; cat "$T/lc.log" "$T/mac-undo.txt"; }
 
-echo "== T3 Code is set up only where it has run, and never turned on"
+echo "== T3 Code is set up only where it has run, and stays off unless asked"
 for d in t1 t2 t3 t4; do mkdir -p "$T/$d"; done
 mkdir -p "$T/t3/.t3/userdata" "$T/t4/.t3/userdata"
 t3sh() { env -i PATH="$T/bin:$PATH" HOME="$1" SHELL=/bin/zsh FAIRSHARE_OS=Linux FAIRSHARE_URL="$URL" FAIRSHARE_KEY="$KEY" FAIRSHARE_JSON_TOOL=node sh "$P/setup.sh" "${2:-}" 2>&1; }
@@ -356,6 +356,38 @@ node -e '
 [ "$(ls -l "$T/t3/$T3F" | cut -c1-10)" = "-rw-------" ] && ok "setup.sh makes T3 Code settings mode 600" || { bad "T3 Code settings mode"; ls -l "$T/t3/$T3F"; }
 t3sh "$T/t3" --undo >/dev/null
 [ "$(tr -d ' \n' < "$T/t3/$T3F")" = '{"providerInstances":{"antigravity":{"driver":"antigravity"}}}' ] && ok "undo leaves only the driver" || { bad "T3 Code undo of a new entry"; cat "$T/t3/$T3F"; }
+HINT="If Antigravity is off in T3 Code, turn it on in T3 Code's provider settings first."
+grep -qxF "$HINT" "$T/t3.txt" && grep -qxF "$HINT" "$T/t4.txt" && ok "without the switch, both scripts say how to turn Antigravity on" || { bad "turn-on hint"; cat "$T/t3.txt" "$T/t4.txt"; }
+
+echo "== T3 Code turns Antigravity on when asked, and undo turns it off"
+# $2: FAIRSHARE_ENABLE_T3_ANTIGRAVITY, empty for none. $3: an option.
+onsh() { env -i PATH="$T/bin:$PATH" HOME="$1" SHELL=/bin/zsh FAIRSHARE_OS=Linux FAIRSHARE_URL="$URL" FAIRSHARE_KEY="$KEY" FAIRSHARE_JSON_TOOL=node \
+  ${2:+FAIRSHARE_ENABLE_T3_ANTIGRAVITY=$2} sh "$P/setup.sh" ${3:+"$3"} 2>&1; }
+onps() { env -i PATH="$T/bin:$PATH" HOME="$1" USERPROFILE="$1" TERM=dumb FAIRSHARE_USER_ENV_FILE="$1.userenv" FAIRSHARE_URL="$URL" \
+  ${2:+FAIRSHARE_ENABLE_T3_ANTIGRAVITY=$2} "$PW" -NoProfile -NonInteractive -Command "& ([scriptblock]::Create([IO.File]::ReadAllText('$P/setup.ps1'))) -Key '$KEY' $3" 2>&1; }
+t3on() { node -e 'const a = JSON.parse(require("fs").readFileSync(process.argv[1])).providerInstances.antigravity; console.log(String(a.enabled) + " " + Object.keys(a).join(","))' "$1/$T3F"; }
+t3state() { sed -n 's/^t3_enabled=//p' "$1/.config/fairshare/setup-state"; }
+for d in e1 e2 e3 e4; do mkdir -p "$T/$d/.t3/userdata"; done
+onsh "$T/e1" 1 > "$T/e1.txt"; onps "$T/e2" 1 > "$T/e2.txt"
+same "$T/e1/$T3F" "$T/e2/$T3F" "both scripts turn Antigravity on the same way"
+[ "$(t3on "$T/e1")" = 'true driver,enabled,config,environment' ] && ok "FAIRSHARE_ENABLE_T3_ANTIGRAVITY=1 sets enabled, next to the driver" || { bad "enabled"; t3on "$T/e1"; cat "$T/e1.txt"; }
+grep -qx '  T3 Code: turned Antigravity on' "$T/e1.txt" && grep -qx '  T3 Code: turned Antigravity on' "$T/e2.txt" && ! grep -q 'If Antigravity is off' "$T/e1.txt" "$T/e2.txt" \
+  && ok "both scripts say they turned it on, with no hint to do it by hand" || { bad "turned-on message"; cat "$T/e1.txt" "$T/e2.txt"; }
+[ "$(t3state "$T/e1")" = 1 ] && [ "$(t3state "$T/e2")" = 1 ] && ok "both scripts remember that they turned it on" || { bad "t3_enabled state"; cat "$T/e1/.config/fairshare/setup-state" "$T/e2/.config/fairshare/setup-state"; }
+onsh "$T/e1" "" > /dev/null; onps "$T/e2" "" > /dev/null
+same "$T/e1/$T3F" "$T/e2/$T3F" "both scripts agree on a rerun without the switch"
+[ "$(t3on "$T/e1")" = 'true driver,enabled,config,environment' ] && [ "$(t3state "$T/e1")" = 1 ] && [ "$(t3state "$T/e2")" = 1 ] \
+  && ok "a rerun without the switch leaves it on and keeps the record" || { bad "rerun without the switch"; t3on "$T/e1"; t3state "$T/e1"; t3state "$T/e2"; }
+onsh "$T/e1" "" --undo > /dev/null; onps "$T/e2" "" -Undo > /dev/null
+same "$T/e1/$T3F" "$T/e2/$T3F" "both scripts turn it off the same way"
+[ "$(tr -d ' \n' < "$T/e1/$T3F")" = '{"providerInstances":{"antigravity":{"driver":"antigravity"}}}' ] && ok "undo turns Antigravity off again" || { bad "undo of enabled"; cat "$T/e1/$T3F"; }
+onsh "$T/e3" "" --enable-t3-antigravity > /dev/null; onps "$T/e4" "" -EnableT3Antigravity > /dev/null
+same "$T/e3/$T3F" "$T/e4/$T3F" "the option and the parameter do the same"
+[ "$(t3on "$T/e3" | cut -d' ' -f1)" = true ] && ok "--enable-t3-antigravity and -EnableT3Antigravity turn it on" || { bad "option"; t3on "$T/e3"; }
+for d in e5 e6; do mkdir -p "$T/$d/.t3/userdata"; printf '{"providerInstances":{"antigravity":{"driver":"antigravity","enabled":false}}}\n' > "$T/$d/$T3F"; done
+onsh "$T/e5" "" > /dev/null; onps "$T/e6" "" > /dev/null
+onsh "$T/e5" "" --undo > /dev/null; onps "$T/e6" "" -Undo > /dev/null
+[ "$(t3on "$T/e5" | cut -d' ' -f1)" = false ] && [ "$(t3on "$T/e6" | cut -d' ' -f1)" = false ] && ok "without the switch, enabled is left alone, through undo too" || { bad "enabled without the switch"; t3on "$T/e5"; t3on "$T/e6"; }
 
 echo "== T3 Code hides the Antigravity models the proxy doesn't serve"
 hidesh() { env -i PATH="$T/bin:$PATH" HOME="$1" SHELL=/bin/zsh FAIRSHARE_OS=Linux FAIRSHARE_URL="$MURL/$2" FAIRSHARE_KEY="$KEY" FAIRSHARE_JSON_TOOL=node sh "$P/setup.sh" ${3:+"$3"} 2>&1; }

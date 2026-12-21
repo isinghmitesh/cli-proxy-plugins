@@ -66,7 +66,7 @@ func TestRegistration(t *testing.T) {
 	if reg.SchemaVersion != 14 || !reg.Capabilities["session_binding_advisor"] || !reg.Capabilities["management_api"] || reg.Capabilities["scheduler"] {
 		t.Errorf("registration: %+v", reg)
 	}
-	if reg.Metadata.Name != "Resets Next" || reg.Metadata.Logo != logoURL {
+	if reg.Metadata.Name != "Best Before" || reg.Metadata.Logo != logoURL {
 		t.Errorf("metadata: %+v", reg.Metadata)
 	}
 	if _, err := safeHandle("plugin.reconfigure", []byte(`{"schema_version": 16, "config_yaml": "Z2F0ZV81aDogMjAw"}`)); err == nil {
@@ -118,7 +118,7 @@ func pick(t *testing.T, ids ...string) (authID string, handled bool) {
 	for _, id := range ids {
 		cs = append(cs, map[string]any{"ID": id, "Provider": "claude", "Priority": 0})
 	}
-	e := call(t, "scheduler.pick", map[string]any{"Plugin": map[string]any{"Name": "Resets Next"}, "Candidates": cs, "host_callback_id": "cb-1"})
+	e := call(t, "scheduler.pick", map[string]any{"Plugin": map[string]any{"Name": "Best Before"}, "Candidates": cs, "host_callback_id": "cb-1"})
 	if !e.OK {
 		t.Fatalf("pick failed: %+v", e.Error)
 	}
@@ -185,7 +185,7 @@ func TestAdvise(t *testing.T) {
 func TestManagement(t *testing.T) {
 	register(t, testConfig)
 	e := call(t, "management.register", struct{}{})
-	if !strings.Contains(string(e.Result), `"resetfirst/ranking"`) || !strings.Contains(string(e.Result), `"Menu":"Resets Next"`) {
+	if !strings.Contains(string(e.Result), `"resetfirst/ranking"`) || !strings.Contains(string(e.Result), `"Menu":"Best Before"`) {
 		t.Errorf("management.register: %s", e.Result)
 	}
 
@@ -249,7 +249,7 @@ func TestManagement(t *testing.T) {
 	}
 
 	code, h, body := resp("/v0/resource/plugins/resetfirst/status")
-	if code != 200 || !strings.Contains(string(body), "<title>Resets Next</title>") || !strings.Contains(h.Get("Content-Security-Policy"), "default-src 'none'") {
+	if code != 200 || !strings.Contains(string(body), "<title>Best Before</title>") || !strings.Contains(h.Get("Content-Security-Policy"), "default-src 'none'") {
 		t.Errorf("status page: %d %v", code, h)
 	}
 	if code, _, _ := resp("/v0/resource/plugins/resetfirst/nope"); code != 404 {

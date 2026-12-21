@@ -1,6 +1,6 @@
 {
   "id": "resetfirst",
-  "name": "Resets Next",
+  "name": "Best Before",
   "description": "Binds each new session to the pooled Claude or Codex account whose weekly quota resets soonest, so quota left on an account gets used before it resets. The 5-hour window breaks ties and holds back accounts near their limit. Running sessions keep their account. The status page charts each account's weekly use over the last 7 days and the next 7, marks each account green, amber or red, and shows the next account, projected switches and how much quota may expire unused.",
   "author": "isinghmitesh",
   "repository": "https://github.com/isinghmitesh/cli-proxy-plugins",

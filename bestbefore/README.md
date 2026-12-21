@@ -96,7 +96,7 @@ If the plugin has no key, or the key is refused, it leaves every new session to 
 
 ## Status page
 
-Open Best Before in the Management Center. The page uses the management key you saved with "Remember password" or asks you to sign in. It shows times in your local time zone. Refresh reads the plugin's latest snapshot without making extra provider requests.
+Open Best Before in the Management Center. The page uses the management key you saved with "Remember password" or asks you to sign in. It shows times in your local time zone. While the page is visible, it rereads the plugin's latest snapshot every 10 minutes. The Refresh button at the top right rereads it sooner. After each read, the button is locked for a minute and counts down until it unlocks. Neither one makes provider requests. The plugin checks providers on its own schedule, set by `usage_refresh_seconds`.
 
 The page keeps its explanations behind eye buttons beside each heading, account and projected switch. Hover, focus or tap one to read what that part means.
 

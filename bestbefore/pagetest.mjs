@@ -36,6 +36,11 @@ function matches(n, sel) {
   });
 }
 
+// The page reads the clock for its refresh lock, so tests can move it forward.
+const realNow = Date.now;
+let skew = 0;
+Date.now = () => realNow() + skew;
+
 let doc;
 class Style { setProperty(k, v) { this[k] = v; } }
 class Node_ {
@@ -113,12 +118,12 @@ function page({ session = {}, local = {}, responses }) {
     querySelector: s => els[s] || body.querySelector(s), querySelectorAll: s => body.querySelectorAll(s),
     addEventListener: (t, f) => { doc.listeners[t] = f; },
   });
-  const calls = [];
+  const calls = [], timers = [];
   const store = m => ({ getItem: k => (k in m ? m[k] : null), setItem: (k, v) => { m[k] = String(v); }, removeItem: k => { delete m[k]; } });
   const env = {
     document: doc, window: { self: 1, top: 1, addEventListener() {} },
     sessionStorage: store(session), localStorage: store(local), location: { host: "proxy.example:8317" }, navigator: { userAgent: "test-agent" },
-    setInterval: () => 0,
+    setInterval: f => { timers.push(f); return 0; },
     fetch: async (url, opts) => {
       calls.push({ url, auth: opts.headers.Authorization });
       const r = responses.shift();
@@ -127,7 +132,7 @@ function page({ session = {}, local = {}, responses }) {
     },
   };
   new Function(...Object.keys(env), js)(...Object.values(env));
-  return { els, calls, doc, out: els["#out"], root: doc.documentElement };
+  return { els, calls, timers, doc, out: els["#out"], root: doc.documentElement };
 }
 const tick = (ms = 0) => new Promise(r => setTimeout(r, ms));
 let passed = 0;
@@ -138,6 +143,8 @@ async function loaded(body, more = []) {
   assert.equal(p.els["#msg"].textContent, "");
   return p;
 }
+// Refresh is locked for a minute after each read, so wait it out and click.
+const again = els => { skew += 61e3; return els["#refresh"].listeners.click(); };
 const byFk = (root, fk) => root.findAll(n => n.attrs["data-fk"] === fk)[0];
 const lines = sum => sum.findAll(n => n.tagName === "path" && n.has("ln"));
 // The text a reader sees before opening an eye button: popovers and hidden elements left out.
@@ -218,7 +225,7 @@ await test("picking an account brings its line forward and survives a refresh", 
     assert.equal(byFk(sum, "pick:d").attrs["aria-pressed"], "true");
   };
   check();
-  await els["#refresh"].listeners.click();
+  await again(els);
   check();
   byFk(out, "pick:d").listeners.click();
   assert(!out.find("sum").find("tc").has("focus"));
@@ -236,7 +243,7 @@ await test("pinning a moment shows every account, survives a refresh, and Escape
   };
   shown();
   const pinned = out.find("pinchip").textContent;
-  await els["#refresh"].listeners.click();
+  await again(els);
   shown();
   assert.equal(out.find("pinchip").textContent, pinned);
   out.find("sum").find("tc-box").listeners.keydown(key("Escape"));
@@ -263,7 +270,7 @@ await test("dragging across a chart zooms into that range, survives a refresh, a
   };
   zoomed();
   assert(fig().find("lines").attrs["clip-path"], "lines are cut at the plot's edges");
-  await els["#refresh"].listeners.click();
+  await again(els);
   zoomed();
   hit().listeners.dblclick();
   assert(!fig().has("zoomed") && byFk(out, "zoom:sum").hidden);
@@ -398,14 +405,14 @@ await test("tables, focus and a redraw that waits for the keyboard", async () =>
   go.listeners.click();
   assert(out.findAll(n => n.has("card"))[3].scrolled && doc.activeElement === out.findAll(n => n.has("card"))[3]);
   byFk(out, "pick:b").focus();
-  await els["#refresh"].listeners.click();
+  await again(els);
   assert(out.find("sum").find("tc").has("as-table") && byFk(out, "table:sum").textContent === "Chart", "the table stays a table");
   assert(doc.activeElement === byFk(out, "pick:b") && doc.activeElement.isConnected, "focus comes back to the same button");
   // With focus on a chart, a refresh waits until focus leaves it.
   byFk(out, "table:sum").listeners.click();
   const box = byFk(out, "chart:week:a"), before = out.find("sum");
   box.focus();
-  await els["#refresh"].listeners.click();
+  await again(els);
   assert.equal(out.find("sum"), before, "no redraw under the keyboard");
   doc.activeElement = doc.body;
   out.listeners.focusout();
@@ -419,11 +426,34 @@ await test("preserves other providers across refreshes and keeps last result on 
   const other = out.find("other");
   assert.match(other.textContent, /3 accounts.*Antigravity.*MiniMax.*xAI/);
   other.open = true; other.listeners.toggle();
-  await els["#refresh"].listeners.click();
+  await again(els);
   assert(out.find("other") !== other && out.find("other").open);
-  await els["#refresh"].listeners.click();
+  await again(els);
   assert.match(els["#msg"].textContent, /Failed to fetch/);
   assert.match(out.textContent, /alex@example.com/);
+});
+
+await test("refresh is locked for a minute and the page rereads every 10 minutes", async () => {
+  const { els, calls, timers, doc } = await loaded(ranking, [{ status: 200, body: ranking }, { status: 200, body: ranking }]);
+  const b = els["#refresh"], second = () => timers.forEach(f => f());
+  assert(b.disabled && b.textContent === "Refresh in 60s");
+  await b.listeners.click();
+  assert.equal(calls.length, 1, "a click during the lock doesn't read");
+  skew += 30e3; second();
+  assert(b.disabled && b.textContent === "Refresh in 30s");
+  assert.match(els["#updated"].textContent, /^Updated 40s ago$/);
+  skew += 31e3; second();
+  assert(!b.disabled && b.textContent === "Refresh");
+  assert.equal(calls.length, 1, "no reread before 10 minutes");
+  await b.listeners.click();
+  assert(calls.length === 2 && b.disabled);
+  doc.hidden = true;
+  skew += 11 * 60e3; second(); await tick();
+  assert.equal(calls.length, 2, "a hidden tab doesn't reread");
+  assert.match(els["#updated"].textContent, /^Updated 11m/);
+  doc.hidden = false;
+  second(); await tick();
+  assert(calls.length === 3 && b.disabled, "a shown tab rereads once it's due");
 });
 
 await test("sign-in, typed key and 401 cleanup", async () => {
@@ -433,7 +463,7 @@ await test("sign-in, typed key and 401 cleanup", async () => {
   els["#key"].value = " typed ";
   els["#signin"].listeners.submit({ preventDefault() {} }); await tick();
   assert(calls[0].auth === "Bearer typed" && session["bestbefore-key"] === "typed" && els["#signin"].hidden && !els["#key"].value);
-  await els["#refresh"].listeners.click();
+  await again(els);
   assert(!els["#signin"].hidden && els["#refresh"].hidden && !("bestbefore-key" in session) && !out.children.length);
 });
 

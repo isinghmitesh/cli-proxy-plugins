@@ -1,4 +1,4 @@
-/* The status page's script from resetfirst/page.go, reshaped to draw one page
+/* The status page's script from bestbefore/page.go, reshaped to draw one page
    per mockup state from sample JSON. Shared by every draft: the status rules
    (green, amber, red), the summary cards, the reset timeline, routing, recent
    choices and other providers. A draft sets RN.draft.sections to choose what
@@ -294,7 +294,7 @@
   function details(ctx, opts = {}) {
     const { d, now, ranked } = ctx;
     const a = el("section", "accounts", el("h2", "", opts.title || "Account details"),
-      sub(opts.text || "Resets Next puts accounts at or above a gate last. Weekly resets within " + d.rules.tie_hours + " hours count as a tie. The earlier 5-hour reset wins."),
+      sub(opts.text || "Best Before puts accounts at or above a gate last. Weekly resets within " + d.rules.tie_hours + " hours count as a tie. The earlier 5-hour reset wins."),
       opts.keys || keys(["g", "Quota used, in its status color"], ["tick", "Time elapsed"], ["gate", "Gates at " + d.rules.gate_7d + "% weekly and " + d.rules.gate_5h + "% over 5 hours"]));
     for (const p of ranked) a.append(div("panel", el("h3", "", brand(p.provider)), ...all(p).map(x => (opts.row || accountRow)(x, p, d, now, opts.chart))));
     return a;
@@ -311,9 +311,9 @@
       f.style.background = "var(--bar)";
       m.append(f);
       m.setAttribute("role", "img");
-      m.setAttribute("aria-label", picked + " picked by Resets Next, " + (n - picked) + " left to the core");
-      right.append(bold("Last " + n + (n === 1 ? " routing request" : " routing requests")), m, div("spread", el("span", "", "Resets Next picked " + picked), el("span", "sub", "Core tiers picked " + (n - picked))));
-    } else right.append(sub("The core hasn't asked Resets Next to pick an account yet."));
+      m.setAttribute("aria-label", picked + " picked by Best Before, " + (n - picked) + " left to the core");
+      right.append(bold("Last " + n + (n === 1 ? " routing request" : " routing requests")), m, div("spread", el("span", "", "Best Before picked " + picked), el("span", "sub", "Core tiers picked " + (n - picked))));
+    } else right.append(sub("The core hasn't asked Best Before to pick an account yet."));
     return el("section", "routing panel", left, right);
   }
   function choices(d, now) {
@@ -325,13 +325,13 @@
   }
   function others(other) {
     const rows = other.flatMap(p => all(p).map(x => div("otherrow", bold(brand(p.provider)), div("row", x.label, tier(x)), sub(x.why || "Available"))));
-    return disclose("other panel", "Other providers · " + rows.length + (rows.length === 1 ? " account" : " accounts"), el("p", "sub", "Resets Next doesn't read quota for these providers. The core uses its tiers."), ...rows);
+    return disclose("other panel", "Other providers · " + rows.length + (rows.length === 1 ? " account" : " accounts"), el("p", "sub", "Best Before doesn't read quota for these providers. The core uses its tiers."), ...rows);
   }
   // With a section above the next-session cards, the product name is the
   // page's h1 and "Next new session" becomes an h2 of the same size.
   function header(d, now, named) {
     const b = el(named ? "h1" : "div", "brand");
-    b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 12a8.5 8.5 0 1 0 2.5-6M3.5 3.5V8H8"/><path d="M12 7.5V12l3 2"/></svg>Resets Next <span class="version"></span>';
+    b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 12a8.5 8.5 0 1 0 2.5-6M3.5 3.5V8H8"/><path d="M12 7.5V12l3 2"/></svg>Best Before <span class="version"></span>';
     b.querySelector(".version").textContent = "v" + d.version;
     return el("header", "top", b, div("row", el("span", "updated", "Updated " + ago(d.fetched_at, now)), el("button", "", "Refresh")));
   }

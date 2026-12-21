@@ -91,7 +91,7 @@ func TestHistory(t *testing.T) {
 
 func TestHistoryFile(t *testing.T) {
 	now := at("Dec 19 20:00")
-	path := filepath.Join(t.TempDir(), "resetfirst", "history.json")
+	path := filepath.Join(t.TempDir(), "bestbefore", "history.json")
 	reset := func(h map[string][]sample) {
 		st.Lock()
 		st.history, st.historyOpen, st.historyPath, st.historyErr = h, false, "", ""

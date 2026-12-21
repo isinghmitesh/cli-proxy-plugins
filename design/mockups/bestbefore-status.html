@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Resets Next status page</title>
+<title>Best Before status page</title>
 <link rel="stylesheet" href="assets/mock.css">
 <style>
 /* Burn-up cards with one summary chart at the top of the page, as built in
-   resetfirst/page.go. Every subscription in use is one line in its own color
+   bestbefore/page.go. Every subscription in use is one line in its own color
    on a shared time axis. */
 .prov-h{display:flex;align-items:baseline;gap:10px;margin-top:22px}
 .prov-h h3{font-size:17px}
@@ -74,7 +74,7 @@
 @media(max-width:900px){.sum-grid{grid-template-columns:1fr}}
 </style>
 </head>
-<body data-num="RN" data-title="Resets Next · burn-up cards">
+<body data-num="BB" data-title="Best Before · burn-up cards">
 <section class="screen" data-state="Now" data-sample="now"></section>
 <section class="screen" data-state="Held back" data-sample="held"></section>
 <section class="screen" data-state="Little history" data-sample="short"></section>
@@ -83,7 +83,7 @@
 <aside class="mock-notes">
 <h4>Burn-up cards with a summary chart</h4>
 <ul>
-<li>Built in resetfirst/page.go. One summary chart at the top of the page, above the next-session cards. Status colors: green on track, amber within 10 points of a gate or on pace to reach one before the reset, red held back, each with an icon and a label.</li>
+<li>Built in bestbefore/page.go. One summary chart at the top of the page, above the next-session cards. Status colors: green on track, amber within 10 points of a gate or on pace to reach one before the reset, red held back, each with an icon and a label.</li>
 <li>Every subscription with a weekly window running is one line in its own color. Solid is measured over the last 7 days, from the history the plugin keeps in history_file. Dashed is where use is heading at the current pace, from an hour into the week, when the plugin starts estimating. Each line ends at its weekly reset, with its name beside the end.</li>
 <li>Colors follow the account, not its rank, so an account keeps its color when routing changes. The first four accounts with a weekly reading get blue, pink, violet and aqua, which pass the colorblind check for lines in light and dark and stay clear of the status colors. Any more are gray.</li>
 <li>The strips under the chart are each account's status from both windows, in green, amber and red, in the same order as the list.</li>

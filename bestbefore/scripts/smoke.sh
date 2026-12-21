@@ -6,7 +6,7 @@
 #
 #   scripts/smoke.sh <cli-proxy-api binary> <plugin library> <goos> <goarch>
 #
-# Run it from the resetfirst folder. Three Claude API keys point at
+# Run it from the bestbefore folder. Three Claude API keys point at
 # scripts/mock, which answers every request with "served by <key>". The mock
 # also plays the management API the plugin reads quota from, so the test sets
 # each account's quota. Nothing leaves the machine, and everything lives in a
@@ -25,7 +25,7 @@ native() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else pri
 
 mkdir -p "$W/plugins/$OS/$ARCH" "$W/auth"
 # The core uses the library's basename as the plugin ID.
-cp "$LIB" "$W/plugins/$OS/$ARCH/resetfirst.${LIB##*.}"
+cp "$LIB" "$W/plugins/$OS/$ARCH/bestbefore.${LIB##*.}"
 MGMT="smoke-$RANDOM-$RANDOM-$RANDOM"
 CLIENT="sk-client-$RANDOM-$RANDOM-$RANDOM"
 MOCK_BIN="$W/mock$(go env GOEXE)"
@@ -67,7 +67,7 @@ plugins:
       type: "none"
       allow-insecure: true
   configs:
-    resetfirst:
+    bestbefore:
       enabled: true
       management_url: "$MOCK"
       management_key: "$MGMT"
@@ -128,14 +128,14 @@ ask() {
 # ranked_first <id>: waits for the plugin's next quota read to put id first
 ranked_first() {
   for _ in $(seq 1 30); do
-    get /v0/management/resetfirst/ranking
+    get /v0/management/bestbefore/ranking
     [ "$CODE" = 200 ] && [ "$(js '(d.providers[0] && d.providers[0].places[0] && d.providers[0].places[0].id) || ""')" = "$1" ] && return 0
     sleep 1
   done
   fail "the plugin never ranked $1 first: ${BODY:0:600}"
 }
 
-decisions() { get /v0/management/resetfirst/ranking; [ "$CODE" = 200 ] || fail "ranking: HTTP $CODE"; }
+decisions() { get /v0/management/bestbefore/ranking; [ "$CODE" = 200 ] || fail "ranking: HTTP $CODE"; }
 
 CODE=$(curl -sS -o "$W/body" -w '%{http_code}' -H "Authorization: Bearer $CLIENT" "$URL/v1/models") || fail "curl /v1/models"
 BODY=$(cat "$W/body")
@@ -144,19 +144,29 @@ MODEL=$(js '(d.data.find(m => m.id.startsWith("claude-")) || {}).id || ""')
 
 get /v0/management/plugins
 [ "$CODE" = 200 ] || fail "plugin list: HTTP $CODE"
-[ "$(js 'String(!!(d.plugins.find(p => p.id === "resetfirst") || {}).registered)')" = true ] || fail "resetfirst is not registered: ${BODY:0:400}"
-echo "ok: the core loaded and registered resetfirst"
+[ "$(js 'String(!!(d.plugins.find(p => p.id === "bestbefore") || {}).registered)')" = true ] || fail "bestbefore is not registered: ${BODY:0:400}"
+echo "ok: the core loaded and registered bestbefore"
 
 # The repository's registry.json, served by the mock, as the plugin store reads it.
 get /v0/management/plugin-store
 [ "$CODE" = 200 ] || fail "plugin store: HTTP $CODE"
 [ "$(js '(d.source_errors || []).filter(e => e.source_url.startsWith("'"$MOCK"'")).length')" = 0 ] \
   || fail "the core refused the repository's registry.json: $(js 'JSON.stringify(d.source_errors)')"
-[ "$(js 'd.plugins.filter(p => p.id === "resetfirst" && p.source_url && p.source_url.startsWith("'"$MOCK"'")).length')" = 1 ] \
-  || fail "the plugin store does not list resetfirst from the repository's registry.json. Listed: $(js 'JSON.stringify(d.plugins.map(p => p.source_url + " " + p.id))'). Source errors: $(js 'JSON.stringify(d.source_errors)'). Mock log: $(cat "$W/mock.log")"
-echo "ok: the core accepts the repository's registry.json and lists resetfirst from it"
+# registry.json gets the bestbefore entry from the first bestbefore-v* release,
+# so the builds before and for that release can't find it there.
+LISTED=0
+node -e 'process.exit(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).plugins.some(p => p.id === "bestbefore") ? 0 : 3)' \
+  "$(native "$(cd .. && pwd)/registry.json")" || LISTED=$?
+case "$LISTED" in
+  0)
+    [ "$(js 'd.plugins.filter(p => p.id === "bestbefore" && p.source_url && p.source_url.startsWith("'"$MOCK"'")).length')" = 1 ] \
+      || fail "the plugin store does not list bestbefore from the repository's registry.json. Listed: $(js 'JSON.stringify(d.plugins.map(p => p.source_url + " " + p.id))'). Source errors: $(js 'JSON.stringify(d.source_errors)'). Mock log: $(cat "$W/mock.log")"
+    echo "ok: the core accepts the repository's registry.json and lists bestbefore from it" ;;
+  3) echo "ok: the core accepts the repository's registry.json, which has no bestbefore entry before the first bestbefore release" ;;
+  *) fail "could not read the repository's registry.json" ;;
+esac
 
-CODE=$(curl -sS -o "$W/body" -w '%{http_code}' "$URL/v0/resource/plugins/resetfirst/status") || fail "curl status page"
+CODE=$(curl -sS -o "$W/body" -w '%{http_code}' "$URL/v0/resource/plugins/bestbefore/status") || fail "curl status page"
 grep -q '<title>Best Before</title>' "$W/body" && [ "$CODE" = 200 ] || fail "status page: HTTP $CODE"
 echo "ok: the status page is served"
 

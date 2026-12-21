@@ -3,29 +3,29 @@ name: Best Before
 # Every push and pull request that touches Best Before: unit tests, then a
 # build on each platform that is loaded into a real CLIProxyAPI core, where
 # scripts/smoke.sh checks that new sessions bind to the account the plugin
-# ranks first. A resetfirst-v* tag also publishes a release and records it in
+# ranks first. A bestbefore-v* tag also publishes a release and records it in
 # registry.json, which the CLIProxyAPI plugin store installs from.
 
 on:
   push:
     branches: [main]
-    tags: ["resetfirst-v*"]
+    tags: ["bestbefore-v*"]
     paths:
-      - "resetfirst/**"
+      - "bestbefore/**"
       - "tools/**"
       - "registry.json"
       - "go.mod"
       - "go.work"
-      - ".github/workflows/resetfirst.yml"
+      - ".github/workflows/bestbefore.yml"
       - ".github/workflows/release.yml"
   pull_request:
     paths:
-      - "resetfirst/**"
+      - "bestbefore/**"
       - "tools/**"
       - "registry.json"
       - "go.mod"
       - "go.work"
-      - ".github/workflows/resetfirst.yml"
+      - ".github/workflows/bestbefore.yml"
       - ".github/workflows/release.yml"
   workflow_dispatch:
 
@@ -33,7 +33,7 @@ permissions:
   contents: read
 
 env:
-  PLUGIN_ID: resetfirst
+  PLUGIN_ID: bestbefore
   # The CLIProxyAPI release the smoke tests load the plugin into. The session
   # binding advisor needs plugin schema 14.
   CORE_VERSION: "8.1.31"
@@ -44,12 +44,12 @@ jobs:
     runs-on: ubuntu-24.04
     defaults:
       run:
-        working-directory: resetfirst
+        working-directory: bestbefore
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: resetfirst/go.mod
+          go-version-file: bestbefore/go.mod
       - name: gofmt
         run: |
           unformatted=$(gofmt -l .)
@@ -82,15 +82,15 @@ jobs:
     defaults:
       run:
         shell: bash
-        working-directory: resetfirst
+        working-directory: bestbefore
     env:
-      LIB: dist/resetfirst.${{ matrix.ext }}
+      LIB: dist/bestbefore.${{ matrix.ext }}
       CORE: core/${{ matrix.exe }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: resetfirst/go.mod
+          go-version-file: bestbefore/go.mod
 
       # cgo on windows/arm64 needs a MinGW C compiler for ARM64, which the
       # runner image doesn't include. llvm-mingw provides one.
@@ -110,7 +110,7 @@ jobs:
 
       - name: Version
         run: |
-          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" == resetfirst-v* ]]; then VERSION="${GITHUB_REF_NAME#resetfirst-v}"; else VERSION=0.0.0-dev; fi
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" == bestbefore-v* ]]; then VERSION="${GITHUB_REF_NAME#bestbefore-v}"; else VERSION=0.0.0-dev; fi
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           echo "ARCHIVE=${PLUGIN_ID}_${VERSION}_${{ matrix.goos }}_${{ matrix.goarch }}.zip" >> "$GITHUB_ENV"
 
@@ -140,23 +140,23 @@ jobs:
 
       - name: Package
         working-directory: .
-        run: go run ./tools/package -library "resetfirst/$LIB" -archive "resetfirst/$ARCHIVE"
+        run: go run ./tools/package -library "bestbefore/$LIB" -archive "bestbefore/$ARCHIVE"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ env.ARCHIVE }}
           path: |
-            resetfirst/${{ env.ARCHIVE }}
-            resetfirst/${{ env.ARCHIVE }}.sha256
+            bestbefore/${{ env.ARCHIVE }}
+            bestbefore/${{ env.ARCHIVE }}.sha256
           if-no-files-found: error
 
   release:
     name: Release
-    if: startsWith(github.ref, 'refs/tags/resetfirst-v')
+    if: startsWith(github.ref, 'refs/tags/bestbefore-v')
     needs: build
     permissions:
       contents: write
     uses: ./.github/workflows/release.yml
     with:
-      plugin: resetfirst
+      plugin: bestbefore
       platforms: Linux (amd64, arm64), macOS on Apple silicon (arm64) and Windows (amd64, arm64)

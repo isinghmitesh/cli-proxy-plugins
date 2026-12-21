@@ -15,7 +15,7 @@ import (
 var pluginVersion = "0.0.0-dev"
 
 const (
-	pluginID = "resetfirst"
+	pluginID = "bestbefore"
 	// Schema 14 added the session binding advisor this plugin is built on.
 	pluginSchema = 14
 	maxDecisions = 40
@@ -24,7 +24,7 @@ const (
 
 // logoURL is logo.svg. The store entry in store.json points at the same file.
 // EasyCLIProxyAPI only loads http and https logo URLs.
-const logoURL = "https://raw.githubusercontent.com/isinghmitesh/cli-proxy-plugins/main/resetfirst/logo.svg"
+const logoURL = "https://raw.githubusercontent.com/isinghmitesh/cli-proxy-plugins/main/bestbefore/logo.svg"
 
 var statusPageHTML = []byte(strings.NewReplacer("{{version}}", html.EscapeString(pluginVersion)).Replace(statusPage))
 
@@ -94,7 +94,7 @@ func configure(body []byte) ([]byte, error) {
 		}
 	}
 	if req.SchemaVersion < pluginSchema {
-		return nil, fmt.Errorf("resetfirst needs plugin schema version %d or newer for the session binding advisor, and this core sent %d. Update CLIProxyAPI", pluginSchema, req.SchemaVersion)
+		return nil, fmt.Errorf("bestbefore needs plugin schema version %d or newer for the session binding advisor, and this core sent %d. Update CLIProxyAPI", pluginSchema, req.SchemaVersion)
 	}
 	cfg, err := parseConfig(req.ConfigYAML)
 	if err != nil {
@@ -123,7 +123,7 @@ func registration() map[string]any {
 			"Logo":             logoURL,
 			"GitHubRepository": repoURL,
 			"ConfigFields": []any{
-				field("management_key_file", "string", "", "File holding the management key, for example ~/.config/resetfirst/management-key. The plugin reads each account's quota from the management API with it."),
+				field("management_key_file", "string", "", "File holding the management key, for example ~/.config/bestbefore/management-key. The plugin reads each account's quota from the management API with it."),
 				field("management_key", "string", "", "The management key itself, if you'd rather not use a file."),
 				field("management_url", "string", defaultURL, "The core's own address. Plain http only on this machine."),
 				field("refresh_seconds", "integer", defaultRefresh, "How often the plugin rereads quota, 5 to 3600 seconds."),
@@ -230,7 +230,7 @@ func joinKeys(m map[string]bool) string {
 func registerManagement() ([]byte, error) {
 	return okEnvelope(map[string]any{
 		"routes": []map[string]string{
-			{"Method": "GET", "Path": "resetfirst/ranking", "Description": "Each provider's accounts in the order new sessions get them, with the reasons."},
+			{"Method": "GET", "Path": "bestbefore/ranking", "Description": "Each provider's accounts in the order new sessions get them, with the reasons."},
 		},
 		"resources": []map[string]string{
 			{"Path": "status", "Menu": "Best Before", "Description": "Account order page. Signs in with the management key."},

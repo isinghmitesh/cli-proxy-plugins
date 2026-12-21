@@ -1,10 +1,12 @@
-# Resets Next
+# Best Before
 
-Resets Next is a [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) plugin for a pool of Claude and Codex subscriptions. It decides which account a new session gets: the one whose weekly quota resets soonest. Quota left on an account is lost when its week resets, so that account should be used first. The 5-hour window breaks ties and holds back accounts close to their limit.
+Best Before is a [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) plugin for a pool of Claude and Codex subscriptions. It decides which account a new session gets: the one whose weekly quota resets soonest. Quota left on an account is lost when its week resets, so that account should be used first. The 5-hour window breaks ties and holds back accounts close to their limit.
 
 Running sessions keep their account. The core's session affinity stays in charge of existing sessions, and the core asks the plugin only when a session needs an account: its first request, or when the core replaces its binding because the account can no longer serve it.
 
 It works with the plain core and with EasyCLIProxyAPI, which runs the same core.
+
+Best Before was called Resets Next through version 0.5.0. Its ID is still `resetfirst`, so the config block, release tags, data files and the management route keep their names.
 
 ## How it ranks
 
@@ -13,7 +15,7 @@ When a session needs an account, the plugin ranks the accounts the core offers f
 1. Accounts at or over 90% of their 5-hour window, or 98% of their weekly window, are held back. So is an account whose provider refused requests in a window that hasn't reset yet.
 2. The remaining accounts are sorted by weekly reset, soonest first.
 3. Weekly resets within 12 hours of the first account in a group count as a tie. The tie goes to the account whose 5-hour window resets first. An account with no 5-hour window running goes last in its tie group, so a fresh window isn't opened while another account has one running.
-4. Accounts with no reading from either source come next, highest core priority first. Resets Next doesn't read quota for providers such as Antigravity, MiniMax and xAI.
+4. Accounts with no reading from either source come next, highest core priority first. Best Before doesn't read quota for providers such as Antigravity, MiniMax and xAI.
 5. Held-back accounts come last, the one that frees up first at the front.
 
 A window whose reset time has passed counts as empty, with no window running.
@@ -28,7 +30,7 @@ If no offered account has quota data, or the last quota read is too old, the plu
 - `routing.session-affinity: true` in `config.yaml`. Without session affinity the core never asks the plugin.
 - The management key. The core tells the plugin only the account IDs, so the plugin reads each account's quota from the core's `/v0/management/auth-files` route and its routing settings from `/v0/management/config`, about every 30 seconds.
 
-The core keeps the rate-limit headers on each OAuth account's last proxied response. Resets Next reads `anthropic-ratelimit-unified-5h-*` and `-7d-*` for Claude and `x-codex-primary-*` and `x-codex-secondary-*` for Codex. If a reading is missing or old, the plugin asks the core to check the provider's usage endpoint. This also covers accounts that haven't served a request since the core started. The plugin skips disabled accounts and API keys for these checks.
+The core keeps the rate-limit headers on each OAuth account's last proxied response. Best Before reads `anthropic-ratelimit-unified-5h-*` and `-7d-*` for Claude and `x-codex-primary-*` and `x-codex-secondary-*` for Codex. If a reading is missing or old, the plugin asks the core to check the provider's usage endpoint. This also covers accounts that haven't served a request since the core started. The plugin skips disabled accounts and API keys for these checks.
 
 The plugin runs on the same platforms as Fair Share: Linux (amd64, arm64), macOS on Apple silicon and Windows (amd64, arm64).
 
@@ -46,7 +48,7 @@ The plugin runs on the same platforms as Fair Share: Linux (amd64, arm64), macOS
        - "https://raw.githubusercontent.com/isinghmitesh/cli-proxy-plugins/main/registry.json"
    ```
 
-3. Open the plugin store in the Management Center, find Resets Next and install it.
+3. Open the plugin store in the Management Center, find Best Before and install it.
 4. Give it the management key, as the next section shows.
 
 ### By hand
@@ -83,17 +85,19 @@ If the plugin has no key, or the key is refused, it leaves every new session to 
 
 ## Status page
 
-Open Resets Next in the Management Center. The page uses the management key you saved with "Remember password" or asks you to sign in. It shows times in your local time zone. Refresh reads the plugin's latest snapshot without making extra provider requests.
+Open Best Before in the Management Center. The page uses the management key you saved with "Remember password" or asks you to sign in. It shows times in your local time zone. Refresh reads the plugin's latest snapshot without making extra provider requests.
+
+The page keeps its explanations behind eye buttons beside each heading, account and projected switch. Hover, focus or tap one to read what that part means.
 
 Each account's status is green, amber or red, with an icon and a label. Green is on track. Amber means a window is within 10 points of its gate, or on pace to reach the gate before it resets. Red means the account is held back, so new sessions go elsewhere.
 
 - Weekly use, at the top, draws every subscription with a weekly window running as one line in its own color, over the last 7 days and the next 7. The solid part is measured. The dashed part is where use is heading at the current pace, and it ends at the weekly reset, so the gap above that point is quota that goes unused. A strip under the chart shows each account's status over the same days. Hover or tap the chart for every account's use at that moment, and click or press Enter to pin it. Pick an account in the list beside the chart to bring its line forward, or jump to its card. Colors follow the account, not its place in the order: the first four accounts with a weekly reading, by provider, then priority, then ID, get blue, pink, violet and aqua, and any more are gray.
-- The next-session cards name the next account for each provider and explain why. When a reset or a gate would change the choice, the card estimates when and names the next account. This assumes the requested model can use all available accounts.
-- Routing shows whether session affinity is on and how often Resets Next picked an account or left the choice to the core. When session affinity is off, the core never asks Resets Next.
-- Each account has a card in routing order, with its status, core tier and the reason it's held back. One chart shows this week's use against an even pace, the gates and the projection to the reset. Another shows the 5-hour windows over the last 24 hours. Lines turn amber 10 points below a gate and red at it. Each card names where its readings came from and how old they are, and a failed provider check shows the error and retry time. Disabled accounts and accounts cooling down have cards too.
+- The next-session cards name the next account for each provider, with the reason behind an eye button. When a reset or a gate would change the choice, the card estimates when and names the next account. This assumes the requested model can use all available accounts.
+- Routing shows whether session affinity is on and how often Best Before picked an account or left the choice to the core. When session affinity is off, the core never asks Best Before.
+- Each account has a card in routing order, with its status, core tier and the reason it's held back. One chart shows this week's use against an even pace, the gates and the projection to the reset. Another shows the 5-hour windows over the last 24 hours. Lines turn amber 10 points below a gate and red at it. The eye beside each account's name says where its readings came from and how old they are, and a failed provider check shows the error and retry time. Disabled accounts and accounts cooling down have cards too.
 - Other providers lists accounts that use the core's tiers. Recent choices shows the last 40 answers to the core and the reason for each one.
 
-Every chart has a Table button with the same numbers, and the arrow keys move along a focused chart. A pin, a picked account and a table stay through each refresh, and the page waits to refresh while the pointer or keyboard is on a chart.
+Drag across any chart to zoom into that stretch of time. Double-click the chart or press Reset zoom to see the whole range again. On a focused chart, + zooms in around the crosshair, - zooms out and 0 resets. Every chart has a Table button with the same numbers, and the arrow keys move along a focused chart. A pin, a zoom, a picked account and a table stay through each refresh, and the page waits to refresh while the pointer or keyboard is on a chart.
 
 The page estimates use at reset from average use since the window began. It needs a reset time and at least an hour of a weekly window or five minutes of a 5-hour window, and until then the charts draw only what was measured. To predict a switch, the plugin ranks the accounts again at each known reset and estimated gate crossing. It doesn't predict when a new window will start after a reset.
 

@@ -8,7 +8,7 @@ const statusPage = `<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Resets Next</title>
+<title>Best Before</title>
 <style>
 :root{color-scheme:light;--bg:#f4f6fa;--panel:#fff;--ink:#152439;--muted:#53657b;--line:#dbe2eb;--track:#e7edf5;--bar:#257de0;--accent:#1757ac;--soft:#ebf3ff;--warn:#8c440c;--notice:#fff3dc;--good:#11644a;--ok:#e4f6ed;--g:#0aac23;--a:#fbb315;--r:#dc3c3d;--g-ink:#0b6b1d;--a-ink:#7a4800;--r-ink:#b0201c;--n-ink:#53657b;--g-bg:#e3f5e6;--a-bg:#fff1d1;--r-bg:#fde4e3;--n-bg:#eef1f5;--c1:#257de0;--c2:#ee7fac;--c3:#6a4ce2;--c4:#00b894;--grid:#e9eef4;--axis:#c9d3df;--tip:#152439;--tip-ink:#fff;--tip-muted:#b8c4d4}
 :root[data-theme=dark]{color-scheme:dark;--bg:#101620;--panel:#18202c;--ink:#f1f5fa;--muted:#aebdd0;--line:#354051;--track:#344257;--bar:#338ced;--accent:#94c7ff;--soft:#213a57;--warn:#ffca88;--notice:#402f21;--good:#92e6bd;--ok:#173c35;--g-ink:#7fe0a0;--a-ink:#ffd27a;--r-ink:#ff9e9b;--n-ink:#aebdd0;--g-bg:#173a26;--a-bg:#3d2f10;--r-bg:#4a1d20;--n-bg:#263142;--c1:#338ced;--c2:#e24d8b;--c3:#9887ef;--c4:#00a888;--grid:#263244;--axis:#3d4a5e;--tip:#eef3f9;--tip-ink:#101620;--tip-muted:#4c5d72}
@@ -153,6 +153,27 @@ summary{font-size:15px}details details{margin-top:12px}.choices summary{font-siz
 .sum .tc .xbands text{paint-order:stroke;stroke:var(--panel);stroke-width:4px;stroke-linejoin:round}
 .keys .rdot{width:8px;height:8px;border-radius:50%;background:var(--ink)}
 .keys .lanek{display:inline-flex;flex-direction:column;gap:2px;width:20px;height:auto;background:none}.keys .lanek b{display:block;height:3px;border-radius:2px;background:linear-gradient(90deg,var(--g) 0 55%,var(--a) 55% 80%,var(--r) 80%)}
+.titled{display:flex;align-items:center;gap:4px}
+.about{position:relative;display:inline-flex;vertical-align:middle;font-size:13px;font-weight:400;letter-spacing:0;line-height:1.5}
+.eye{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;padding:0;border:0;border-radius:50%;background:none;color:var(--muted)}
+.eye:hover,.about.open .eye{color:var(--accent);background:var(--soft)}
+.eye .ic{width:16px;height:16px;stroke-width:1.7}
+.about .pop{position:absolute;z-index:30;top:100%;left:-6px;margin-top:6px;width:max-content;max-width:min(360px,82vw);padding:11px 13px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink);box-shadow:0 8px 26px rgba(8,16,28,.18);visibility:hidden;opacity:0;transition:opacity .12s,visibility .12s;text-align:left}
+.about .pop::before{content:"";position:absolute;left:0;right:0;top:-8px;height:8px}
+.about.left .pop{left:auto;right:-6px}
+.about:hover .pop,.eye:focus-visible+.pop,.about.open .pop{visibility:visible;opacity:1}
+.pop p+p,.pop p+div,.pop div+p{margin-top:7px}
+.pop .keys,.pop .statuskey{flex-direction:column;align-items:flex-start;gap:5px;margin-top:9px;font-size:12.5px}
+.name-row .about{margin-left:-4px}
+.evto{display:flex;align-items:center;gap:6px;font-size:15px}.evto .ic{color:var(--accent)}
+.lmeter{position:relative;flex:1;max-width:150px;height:7px;border-radius:3px;background:var(--track)}
+.lmeter i{position:absolute;left:0;top:0;bottom:0;border-radius:3px}
+.lmeter i.pj{opacity:.35}
+.lmeter b{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--r);border-radius:1px}
+.sum-pick .n.m{display:flex;align-items:center;gap:8px}
+.tc-brush{fill:var(--accent);fill-opacity:.13;stroke:var(--accent);stroke-opacity:.55;stroke-width:1;pointer-events:none}
+.tc-zoom{position:absolute;top:0;right:14px;z-index:5;background:var(--panel)}
+.tc-zoom[hidden]{display:none}
 @media(max-width:900px){.sum-grid{grid-template-columns:1fr}}
 @media(max-width:800px){.wrap{padding:18px 16px 36px}.panel,.signin{padding:16px}.routing{grid-template-columns:1fr}.choice{grid-template-columns:80px 1fr 2fr;gap:5px}.choice>:last-child{grid-column:2/-1}}
 @media(max-width:600px){h2.lead{font-size:22px}.after-top{margin-top:24px}header{margin-bottom:16px;gap:8px}header .row{gap:6px}.version{display:none}#updated{font-size:11px}.brand{font-size:15px}.brand svg{width:19px}button{padding:6px 10px}.choice{grid-template-columns:1fr 1fr}.choice>:nth-child(n+3){grid-column:1/-1}.otherrow{grid-template-columns:1fr auto;gap:4px}.otherrow>:nth-child(2){grid-row:2;grid-column:1/-1}.keys{font-size:12px}.summary .event{padding:10px}.routing .spread{gap:6px}.card-h .row{width:100%}}
@@ -164,7 +185,7 @@ summary{font-size:15px}details details{margin-top:12px}.choices summary{font-siz
 <body>
 <div class="wrap">
 <header>
-<h1 class="brand"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 12a8.5 8.5 0 1 0 2.5-6M3.5 3.5V8H8"/><path d="M12 7.5V12l3 2"/></svg>Resets Next <span class="version">v{{version}}</span></h1>
+<h1 class="brand"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 12a8.5 8.5 0 1 0 2.5-6M3.5 3.5V8H8"/><path d="M12 7.5V12l3 2"/></svg>Best Before <span class="version">v{{version}}</span></h1>
 <div class="row"><span id="updated"></span><button id="refresh" type="button" hidden>Refresh</button></div>
 </header>
 <form id="signin" class="signin" hidden>
@@ -186,8 +207,8 @@ let key = "";
 try { key = sessionStorage.getItem("resetfirst-key") || ""; } catch (e) {}
 let last = null;
 const opened = {};
-// What the viewer picked, pinned or switched to a table outlives each refresh.
-const ui = { pick: null, pin: null, tables: {} };
+// What the viewer picked, pinned, zoomed into or switched to a table outlives each refresh.
+const ui = { pick: null, pin: null, tables: {}, zoom: {} };
 function applyTheme() {
   let t = "auto";
   try { t = JSON.parse(localStorage.getItem("cli-proxy-theme") || "{}").state.theme || "auto"; } catch (e) {}
@@ -247,6 +268,31 @@ function disclose(cls, title, ...body) {
   d.addEventListener("toggle", () => { opened[cls] = d.open; });
   return d;
 }
+// An eye button that keeps an explanation off the page until the viewer
+// hovers, focuses or taps it. Strings become paragraphs; nodes go in as they are.
+let aboutId = 0;
+function about(topic, ...body) {
+  const pop = div("pop", ...body.map(b => typeof b === "string" ? el("p", "", b) : b));
+  pop.setAttribute("id", "about" + ++aboutId);
+  pop.setAttribute("role", "tooltip");
+  const b = button("eye", "about:" + topic, icon("eye"));
+  b.setAttribute("aria-label", "About " + topic);
+  b.setAttribute("aria-describedby", "about" + aboutId);
+  const w = el("span", "about", b, pop);
+  // The popover opens to the left when it would run past the right edge.
+  const place = () => {
+    w.classList.remove("left");
+    try {
+      const r = pop.getBoundingClientRect(), vw = document.documentElement.clientWidth || window.innerWidth;
+      if (vw && r.right > vw - 8) w.classList.add("left");
+    } catch (e) {}
+  };
+  b.addEventListener("pointerenter", place);
+  b.addEventListener("focus", place);
+  b.addEventListener("click", () => { w.classList.toggle("open"); place(); });
+  return w;
+}
+const titled = (tag, cls, text, ab) => div("titled", el(tag, cls, text), ab);
 const brands = {claude:"Claude",codex:"Codex",antigravity:"Antigravity",gemini:"Gemini",qwen:"Qwen",iflow:"iFlow",kimi:"Kimi",minimax:"MiniMax",xai:"xAI",vertex:"Vertex"};
 const brand = p => brands[p] || p;
 const all = p => [...p.places, ...(p.not_offered || [])];
@@ -393,13 +439,41 @@ function hover(o) {
   const dotsG = S("g");
   const g = S("g", { class: "tc-hover", style: "display:none" }, ln, dotsG);
   o.svg.append(g);
+  // Dragging across the plot draws a brush; letting go zooms into it.
+  const brush = S("rect", { class: "tc-brush", x: 0, y: o.top, width: 0, height: Math.max(0, o.bottom - o.top), style: "display:none" });
   const hit = S("rect", { x: o.x0px, y: 0, width: Math.max(0, o.x1px - o.x0px), height: o.svg.getAttribute("height"), fill: "transparent", style: "cursor:crosshair" });
-  o.svg.append(hit);
-  const at = e => nearest(o.snaps, o.xInv(e.clientX - o.svg.getBoundingClientRect().left));
-  hit.addEventListener("pointermove", e => show(at(e), e));
-  hit.addEventListener("pointerdown", e => show(at(e), e));
-  hit.addEventListener("pointerleave", e => { if (e.pointerType === "mouse") hide(); });
-  if (grp) hit.addEventListener("click", () => togglePin());
+  o.svg.append(brush, hit);
+  const px = e => Math.max(o.x0px, Math.min(o.x1px, e.clientX - o.svg.getBoundingClientRect().left));
+  const at = e => nearest(o.snaps, o.xInv(px(e)));
+  let drag = null, dragged = false;
+  hit.addEventListener("pointerdown", e => {
+    drag = px(e);
+    dragged = false;
+    try { hit.setPointerCapture(e.pointerId); } catch (err) {}
+    show(at(e), e);
+  });
+  hit.addEventListener("pointermove", e => {
+    if (drag != null && Math.abs(px(e) - drag) > 4) {
+      dragged = true;
+      const a = Math.min(drag, px(e));
+      brush.setAttribute("x", a);
+      brush.setAttribute("width", Math.abs(px(e) - drag));
+      brush.style.display = "";
+    }
+    show(at(e), e);
+  });
+  const endDrag = (e, zoom) => {
+    const a = drag;
+    drag = null;
+    brush.style.display = "none";
+    if (zoom && dragged && a != null && Math.abs(px(e) - a) >= 8 && o.zoom) o.zoom(o.xInv(Math.min(a, px(e))), o.xInv(Math.max(a, px(e))));
+  };
+  hit.addEventListener("pointerup", e => endDrag(e, true));
+  hit.addEventListener("pointercancel", e => { dragged = false; endDrag(e, false); });
+  hit.addEventListener("pointerleave", e => { if (e.pointerType === "mouse" && drag == null) hide(); });
+  // A drag ends in a click too; only a plain click pins.
+  hit.addEventListener("click", () => { if (dragged) { dragged = false; return; } if (grp) togglePin(); });
+  hit.addEventListener("dblclick", () => { if (o.unzoom) o.unzoom(); });
   const tip = o.tip;
   let idx = -1;
   // A ghost draws the crosshair and labelled dots without the tooltip.
@@ -429,7 +503,7 @@ function hover(o) {
   // Back to the pinned moment, or to nothing.
   function rest() {
     const p = pinned();
-    if (p == null) clear();
+    if (p == null || p < o.snaps[0] || p > o.snaps[o.snaps.length - 1]) clear();
     else draw(nearest(o.snaps, p), grp.owner !== o.host);
   }
   function show(i, e) {
@@ -460,6 +534,14 @@ function hover(o) {
       else if (e.key === "End") { e.preventDefault(); show(o.snaps.length - 1); }
       else if (grp && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); if (idx < 0) show(nearest(o.snaps, o.focusAt ?? o.snaps[0])); togglePin(); }
       else if (e.key === "Escape") { if (grp && grp.pin != null) grp.setPin(null); hide(); }
+      // + zooms in around the crosshair, - zooms back out, 0 shows the whole chart.
+      else if (o.zoom && (e.key === "+" || e.key === "=")) {
+        e.preventDefault();
+        const t = idx < 0 ? o.focusAt ?? (o.domain[0] + o.domain[1]) / 2 : o.snaps[idx], half = (o.domain[1] - o.domain[0]) / 4;
+        o.zoom(t - half, t + half);
+      }
+      else if (o.zoom && e.key === "-") { e.preventDefault(); const [a, b] = o.domain, w = b - a; o.zoom(a - w / 2, b + w / 2); }
+      else if (o.zoom && e.key === "0") { e.preventDefault(); o.unzoom(); }
     },
     focus() { if (idx < 0) show(nearest(o.snaps, o.focusAt ?? o.snaps[o.snaps.length - 1])); },
   };
@@ -509,13 +591,52 @@ function timeChart(spec) {
   box.style.height = (spec.height || 160) + "px";
   const tip = div("tip");
   tip.hidden = true;
-  fig.append(box, tip);
+  const unzoom = button("tbtn tc-zoom", "zoom:" + spec.name, "Reset zoom");
+  unzoom.hidden = true;
+  unzoom.addEventListener("click", () => { zoomTo(fig, spec, null); box.focus({ preventScroll: true }); });
+  fig._unzoom = unzoom;
+  fig.append(box, tip, unzoom);
   if (spec.table) fig.append(tableOf(spec.table));
   box.addEventListener("keydown", e => fig._hover && fig._hover.key(e));
   box.addEventListener("focus", () => fig._hover && fig._hover.focus());
   box.addEventListener("blur", () => fig._hover && fig._hover.hide());
   fig._draw = () => drawTime(fig, box, tip, spec);
   return fig;
+}
+// The narrowest a chart zooms: 1/200 of its full span, and never under 15 minutes.
+const minSpan = spec => Math.max(15 * M, (spec.x[1] - spec.x[0]) / 200);
+// The zoomed range inside the chart's full range, or null for the whole chart.
+function zoomOf(spec) {
+  const z = ui.zoom[spec.name], [f0, f1] = spec.x;
+  if (!z) return null;
+  let a = Math.max(f0, z[0]), b = Math.min(f1, z[1]);
+  if (b - a < minSpan(spec)) {
+    const mid = (a + b) / 2, half = minSpan(spec) / 2;
+    a = Math.max(f0, mid - half);
+    b = Math.min(f1, a + 2 * half);
+    a = b - 2 * half;
+  }
+  return b - a >= f1 - f0 - 1 ? null : [a, b];
+}
+function zoomTo(fig, spec, z) {
+  if (z) ui.zoom[spec.name] = z; else delete ui.zoom[spec.name];
+  if (!zoomOf(spec)) delete ui.zoom[spec.name];
+  if (fig._hover) fig._hover.hide();
+  fig._w = 0;
+  fig._draw();
+}
+// Time ticks for a zoomed chart: the widest step that keeps labels 70px apart.
+function autoTicks(x0, x1, pw) {
+  const span = x1 - x0, step = [10 * M, 15 * M, 30 * M, H, 2 * H, 3 * H, 6 * H, 12 * H].find(s => pw * s / span >= 70);
+  if (!step) return dayTicks(x0, x1).map(t => ({ at: t, label: fmt.day(t), anchor: "start", dx: 3 }));
+  const out = [], d = new Date(x0);
+  d.setHours(0, 0, 0, 0);
+  for (let t = d.getTime(); t <= x1; t += step) {
+    if (t < x0) continue;
+    const midnight = new Date(t).getHours() === 0 && new Date(t).getMinutes() === 0;
+    out.push({ at: t, label: midnight ? fmt.day(t) : fmt.time(t), cls: midnight ? "rstlab" : null });
+  }
+  return out;
 }
 
 function drawTime(fig, box, tip, spec) {
@@ -524,7 +645,11 @@ function drawTime(fig, box, tip, spec) {
   fig._w = W;
   const HH = spec.height || 160;
   const pad = Object.assign({ l: 36, r: 14, t: 12, b: 24 }, spec.pad || {});
-  const [x0, x1] = spec.x, [y0, y1] = spec.y || [0, 100];
+  const zoom = zoomOf(spec);
+  fig.classList.toggle("zoomed", !!zoom);
+  fig._unzoom.hidden = !zoom;
+  const [x0, x1] = zoom || spec.x, [y0, y1] = spec.y || [0, 100];
+  const inX = t => t >= x0 && t <= x1;
   const pw = W - pad.l - pad.r, ph = HH - pad.t - pad.b;
   const X = t => pad.l + (t - x0) / (x1 - x0) * pw;
   const Xi = px => x0 + (px - pad.l) / pw * (x1 - x0);
@@ -547,8 +672,11 @@ function drawTime(fig, box, tip, spec) {
   const hatch = id + "h";
   defs.append(S("pattern", { id: hatch, width: 6, height: 6, patternUnits: "userSpaceOnUse", patternTransform: "rotate(45)" },
     S("line", { x1: 0, y1: 0, x2: 0, y2: 6, style: "stroke:var(--line);stroke-width:2" })));
-  const layer = cls => { const g = S("g", { class: cls }); svg.append(g); return g; };
-  const L = { xb: layer("xbands"), bands: layer("bands"), grid: layer("grid"), area: layer("areas"), ref: layer("refs"), line: layer("lines"), mark: layer("marks"), lab: layer("labels") };
+  // Data layers stay inside the plot, so a zoomed chart cuts its lines at the edges.
+  const clip = id + "c";
+  defs.append(S("clipPath", { id: clip }, S("rect", { x: pad.l, y: 0, width: pw, height: HH })));
+  const layer = (cls, clipped) => { const g = S("g", { class: cls, "clip-path": clipped ? "url(#" + clip + ")" : null }); svg.append(g); return g; };
+  const L = { xb: layer("xbands", 1), bands: layer("bands"), grid: layer("grid"), area: layer("areas", 1), ref: layer("refs", 1), line: layer("lines", 1), mark: layer("marks", 1), lab: layer("labels") };
 
   for (const b of spec.xbands || []) {
     const a = X(Math.max(x0, b.from)), c = X(Math.min(x1, b.to));
@@ -565,7 +693,7 @@ function drawTime(fig, box, tip, spec) {
   }
   const minGap = spec.tickGap || 34;
   let lastLab = -Infinity;
-  const xTicks = typeof spec.xTicks === "function" ? spec.xTicks(X, W) : spec.xTicks || [];
+  const xTicks = zoom ? autoTicks(x0, x1, pw) : typeof spec.xTicks === "function" ? spec.xTicks(X, W) : spec.xTicks || [];
   for (const tk of xTicks) {
     const px = X(tk.at);
     if (spec.vgrid) L.grid.append(S("line", { class: "gl", x1: px, x2: px, y1: pad.t, y2: pad.t + ph }));
@@ -579,7 +707,7 @@ function drawTime(fig, box, tip, spec) {
     L.ref.append(S("line", { class: r.cls || "ref", x1: X(r.from ?? x0), x2: X(r.to ?? x1), y1: Y(r.y0 ?? r.y), y2: Y(r.y1 ?? r.y) }));
     if (r.label) L.lab.append(S("text", { x: r.lx ?? W - pad.r, y: Y(r.y ?? r.y1) + (r.ly ?? -5), "text-anchor": r.anchor || "end" }, r.label));
   }
-  for (const v of spec.vrefs || []) {
+  for (const v of (spec.vrefs || []).filter(v => inX(v.t))) {
     const px = X(v.t);
     L.ref.append(S("line", { class: "nowl", x1: px, x2: px, y1: pad.t, y2: pad.t + ph }));
     if (v.label) L.lab.append(S("text", { x: px + (v.dx ?? 4), y: pad.t + (v.dy ?? 9), "text-anchor": v.anchor || "start", class: v.lcls || "" }, v.label));
@@ -592,7 +720,7 @@ function drawTime(fig, box, tip, spec) {
     const d = pathOf(s.pts, X, Y, gap);
     if (d) L.line.append(S("path", { d, class: s.dash ? "proj" : "ln", "data-k": s.key, style: "stroke:" + paint }));
   }
-  for (const m of spec.dots || []) {
+  for (const m of (spec.dots || []).filter(m => inX(m.t))) {
     const cx = X(m.t), cy = Y(m.v), fill = m.color || VAR[m.lv] || "var(--ink)";
     if (m.pulse) L.mark.append(S("circle", { cx, cy, r: 4.5, class: "pulse", "data-k": m.key, style: "fill:" + fill }));
     L.mark.append(S("circle", { cx, cy, r: m.r || 4.5, class: "dot", "data-k": m.key, style: "fill:" + fill }));
@@ -601,7 +729,7 @@ function drawTime(fig, box, tip, spec) {
       L.lab.append(S("text", { x: cx + (right ? -9 : 9), y: cy + (m.dy ?? -7), "text-anchor": right ? "end" : "start", class: "tc-lab" }, m.label));
     }
   }
-  for (const tx of spec.texts || []) {
+  for (const tx of (spec.texts || []).filter(tx => inX(tx.t))) {
     // flip: the label moves to the other side of its point when it would run past the plot.
     let x = X(tx.t) + (tx.dx || 0), anchor = tx.anchor || "start";
     if (tx.flip && anchor === "start" && x + tx.flip > W - pad.r) { x -= 2 * (tx.dx || 0); anchor = "end"; }
@@ -642,11 +770,18 @@ function drawTime(fig, box, tip, spec) {
     placed.push({ x: b.x, y: b.y + dy, width: b.width, height: b.height });
   }
   if (spec.onDraw) spec.onDraw(svg, fig);
-  const snaps = spec.snaps || [];
+  // A zoomed chart snaps to its own points in range, plus 150 steps across it.
+  let snaps = (spec.snaps || []).filter(inX);
+  if (zoom) {
+    const step = (x1 - x0) / 150, set = new Set(snaps);
+    for (let t = x0; t <= x1; t += step) set.add(Math.round(t));
+    snaps = [...set].sort((a, b) => a - b);
+  }
   fig._hover = null;
   if (snaps.length && spec.tip) fig._hover = hover({
     host: fig, tip, svg, snaps, X, xInv: Xi, x0px: pad.l, x1px: W - pad.r, top: pad.t, bottom,
-    content: spec.tip, tipY: spec.tipY, focusAt: spec.focusAt, group: spec.group,
+    content: spec.tip, tipY: spec.tipY, focusAt: spec.focusAt != null && inX(spec.focusAt) ? spec.focusAt : null, group: spec.group,
+    domain: [x0, x1], zoom: (a, b) => zoomTo(fig, spec, [a, b]), unzoom: () => zoomTo(fig, spec, null),
     dots: t => (spec.hoverDots ? spec.hoverDots(t) : []).filter(d => d.v != null).map(d => ({ y: Y(d.v), lv: d.lv, label: d.label, color: d.color, key: d.key })),
   });
 }
@@ -662,6 +797,7 @@ const ICON = {
   reset: '<path d="M2.9 8.3a5.1 5.1 0 1 0 1.5-3.9"/><path d="M2.7 2.6v3h3"/>',
   down: '<path d="M8 2.8v10M4.2 9.2L8 13l3.8-3.8"/>',
   pin: '<path d="M8 1.8v12.4"/><circle cx="8" cy="8" r="2.4"/>',
+  eye: '<path d="M1.3 8s2.5-4.6 6.7-4.6S14.7 8 14.7 8s-2.5 4.6-6.7 4.6S1.3 8 1.3 8z"/><circle cx="8" cy="8" r="2.1"/>',
 };
 function icon(name) {
   const s = S("svg", { viewBox: "0 0 16 16", class: "ic", "aria-hidden": "true" });
@@ -758,14 +894,17 @@ function summary(p, d, now) {
     card.append(div("name", p.places.length === 1 ? p.places[0].label : "The core decides"), sub(why));
     return card;
   }
-  card.append(div("name-row", div("name", x.label), statusPill(statusOf(x, d))), el("p", "", reason(x, p, d, now)),
+  const st = statusOf(x, d);
+  card.append(div("name-row", div("name", x.label), statusPill(st), about("why " + brand(p.provider) + " picks " + x.label, reason(x, p, d, now), st.text)),
     div("minis", mini("Weekly", x.week, d.rules.gate_7d), mini("5-hour", x.five_hour, d.rules.gate_5h)));
   const e = p.projected_switch;
   if (e) {
     const label = id => p.places.find(a => a.id === id)?.label || id;
     const subject = e.account === x.id ? "This account" : label(e.account);
     const cause = e.gate ? subject + " reaches the " + e.gate + "% " + e.window + " gate." : "The " + e.window + " window resets for " + (e.account === x.id ? "this account" : subject) + ".";
-    card.append(div("event" + (e.gate ? " ev-a" : ""), div("evh", icon(e.gate ? "a" : "reset"), el("strong", "", "In about " + until(e.at, now) + " · " + clock(e.at))), cause + " New sessions would go to ", bold(label(e.to)), "."));
+    card.append(div("event" + (e.gate ? " ev-a" : ""),
+      div("evh", icon(e.gate ? "a" : "reset"), el("strong", "", "In about " + until(e.at, now) + " · " + clock(e.at)), about("the " + brand(p.provider) + " switch", cause + " New sessions would go to " + label(e.to) + ".")),
+      div("evto", icon("next"), bold(label(e.to)))));
   } else {
     const measured = [x.week, x.five_hour].some(w => w?.projected_unused_percent != null);
     let why = measured ? "No switch expected before the known windows reset." : "Not enough usage or reset data to predict a switch.";
@@ -916,12 +1055,18 @@ function weekUse(ctx) {
   for (const l of lines) {
     const x = l.x, w = x.week, next = selected(l.p, d) === x;
     const pace_ = w.gate_at ? " · reaches " + g7 + "% " + clock(w.gate_at) : w.projected_unused_percent != null ? " · " + w.projected_unused_percent + "% unused at reset" : " · no estimate yet";
+    // A bar of this week's use: solid now, faint to the reset at this pace, a red tick at the gate.
+    const bar = el("span", "lmeter"), nowI = el("i"), endI = el("i", "pj"), gateB = el("b");
+    nowI.style.width = Math.min(100, w.used_percent) + "%";
+    nowI.style.background = endI.style.background = l.color;
+    endI.style.width = (l.endV == null ? 0 : Math.min(100, l.endV)) + "%";
+    gateB.style.left = "calc(" + g7 + "% - 1px)";
+    bar.append(endI, nowI, gateB);
     const pick = button("sum-pick", "pick:" + l.id,
       div("t", el("i", "sw-line"), bold(x.label)),
       div("p", statusPill(statusOf(x, d)), next ? nextPill() : null),
-      div("n", brand(l.p.provider) + " · resets " + clock(w.resets_at)),
-      div("n", el("strong", "", w.used_percent + "% now"), pace_));
-    pick.title = "Pick out this account's line";
+      div("n m", bar, el("strong", "", w.used_percent + "%"), "resets " + clock(w.resets_at)));
+    pick.title = brand(l.p.provider) + ", " + w.used_percent + "% now" + pace_ + ". Click to pick out this account's line.";
     pick.addEventListener("click", () => { ui.pick = picked = picked === l.id ? null : l.id; paint(); });
     pick.addEventListener("pointerenter", () => { hovered = l.id; paint(); });
     pick.addEventListener("pointerleave", () => { hovered = null; paint(); });
@@ -958,9 +1103,10 @@ function weekUse(ctx) {
     el("span", "", el("span", "lk gatek"), "Gate, " + g7 + "%"),
     el("span", "", el("i", "lanek", el("b"), el("b"), el("b")), "Status strips, one per account"));
   sec.append(
-    div("sum-head", el("h2", "", "Weekly use"), div("row", chip, tableButton(fig, "sum"))),
-    sub("One line per subscription in use, with the last 7 days measured and the next 7 at the current pace. Each line ends at its weekly reset, and the gap above that point is quota that goes unused. Hover the chart for every account at one moment, click to pin it, and pick an account to bring its line forward."),
-    keys,
+    div("sum-head", titled("h2", "", "Weekly use", about("weekly use",
+      "One line per subscription in use, with the last 7 days measured and the next 7 at the current pace. Each line ends at its weekly reset, and the gap above that point is quota that goes unused.",
+      "Hover the chart for every account at one moment, click to pin it, and drag across it to zoom in. Double-click or press Reset zoom to see the whole range. Pick an account on the right to bring its line forward.",
+      keys)), div("row", chip, tableButton(fig, "sum"))),
     div("sum-grid", fig, legend));
   return sec;
 }
@@ -1077,8 +1223,13 @@ function card(ctx, p, x) {
     sw.style.setProperty("--k", ctx.ids.get(x.id));
   }
   const week = w && w.running ? " · week resets " + clock(w.resets_at) + ", in " + until(w.resets_at, now) : w ? " · no week running" : "";
+  // Where each window's reading came from, once when both agree.
+  const say = v => (v.source === "provider" ? "Provider" : "Last proxied response") + (v.observed_at ? ", " + ago(v.observed_at, now) : ", time unknown");
+  const src = [["Weekly", w], ["5-hour", s]].filter(e => e[1]).map(([n, v]) => [n, say(v)]);
+  const readings = src.length ? "Readings: " + (src.length === 2 && src[0][1] === src[1][1] ? src[0][1] : src.map(e => e[0] + ": " + e[1]).join(" · ")) + "." : "";
+  const ab = st.text || readings ? about(x.label, st.text, readings) : null;
   c.append(div("card-h",
-    div("who", el("span", "nm", sw, bold(x.label)), sub(brand(p.provider) + week)),
+    div("who", el("span", "nm", sw, bold(x.label), ab), sub(brand(p.provider) + week)),
     div("row", statusPill(st), next ? nextPill() : null, tier(x), x.ahead_of_tier ? pill("Ahead of tier " + x.ahead_of_tier) : null)));
   if (st.lv === "r") {
     const red = segments(x, d, now).find(sg => sg.lv === "r" && sg.from <= now);
@@ -1104,10 +1255,6 @@ function card(ctx, p, x) {
   } else if (!x.why && !x.usage_error) {
     c.append(div("cempty", x.api_key ? "API keys report quota only on proxied responses. The proxy has no quota headers yet." : d.rules.usage_refresh_seconds === 0 ? "Provider checks are off. The proxy has no quota headers yet." : "The proxy has no quota headers yet. The plugin checks the provider in the background."));
   }
-  // Where each window's reading came from, once when both agree.
-  const say = v => (v.source === "provider" ? "Provider" : "Last proxied response") + (v.observed_at ? ", " + ago(v.observed_at, now) : ", time unknown");
-  const src = [["Weekly", w], ["5-hour", s]].filter(e => e[1]).map(([n, v]) => [n, say(v)]);
-  if (src.length) c.append(div("foot", src.length === 2 && src[0][1] === src[1][1] ? src[0][1] : src.map(e => e[0] + ": " + e[1]).join(" · ")));
   return c;
 }
 function cards(ctx) {
@@ -1117,8 +1264,8 @@ function cards(ctx) {
     el("span", "", el("span", "lk dash"), "At this pace"),
     el("span", "", el("span", "lk dot"), "Even pace"),
     el("span", "", el("span", "lk gatek"), "Gate, " + d.rules.gate_7d + "% weekly and " + d.rules.gate_5h + "% over 5 hours"));
-  const sec = el("section", "accounts", el("h2", "", "Accounts"),
-    sub("One card per subscription. Lines turn amber " + WARN + " points below a gate and red at the gate. Hover or tap a chart for the numbers."), legend);
+  const sec = el("section", "accounts", titled("h2", "", "Accounts", about("account cards",
+    "One card per subscription. Lines turn amber " + WARN + " points below a gate and red at the gate. Hover or tap a chart for the numbers, and drag across it to zoom in.", legend)));
   for (const p of ranked) {
     const list = all(p);
     sec.append(div("prov-h", el("h3", "", brand(p.provider)), sub(list.length + (list.length === 1 ? " account" : " accounts"))));
@@ -1131,7 +1278,7 @@ function cards(ctx) {
 function routing(d) {
   const r = d.routing, picked = d.decisions.filter(x => x.chosen).length, n = d.decisions.length;
   const strategy = r.strategy ? " with " + r.strategy : "";
-  const left = div("", el("h2", "", "Routing"), el("p", "sub", "The core uses its tiers" + strategy + " if the account list is stale or none of the offered accounts has quota data. With only one account, the core skips the plugin."));
+  const left = div("", titled("h2", "", "Routing", about("routing", "The core uses its tiers" + strategy + " if the account list is stale or none of the offered accounts has quota data. With only one account, the core skips the plugin.")));
   const right = div("");
   if (n) {
     const m = div("meter"), f = el("i");
@@ -1139,9 +1286,9 @@ function routing(d) {
     f.style.background = "var(--bar)";
     m.append(f);
     m.setAttribute("role", "img");
-    m.setAttribute("aria-label", picked + " picked by Resets Next, " + (n - picked) + " left to the core");
-    right.append(bold("Last " + n + (n === 1 ? " routing request" : " routing requests")), m, div("spread", el("span", "", "Resets Next picked " + picked), el("span", "sub", "Core tiers picked " + (n - picked))));
-  } else right.append(sub("The core hasn't asked Resets Next to pick an account yet."));
+    m.setAttribute("aria-label", picked + " picked by Best Before, " + (n - picked) + " left to the core");
+    right.append(bold("Last " + n + (n === 1 ? " routing request" : " routing requests")), m, div("spread", el("span", "", "Best Before picked " + picked), el("span", "sub", "Core tiers picked " + (n - picked))));
+  } else right.append(sub("The core hasn't asked Best Before to pick an account yet."));
   return el("section", "routing panel", left, right);
 }
 function choices(d, now) {
@@ -1153,7 +1300,7 @@ function choices(d, now) {
 }
 function others(other) {
   const rows = other.flatMap(p => all(p).map(x => div("otherrow", bold(brand(p.provider)), div("row", x.label, tier(x)), sub(x.why || "Available"))));
-  return disclose("other panel", "Other providers · " + rows.length + (rows.length === 1 ? " account" : " accounts"), el("p", "sub", "Resets Next doesn't read quota for these providers. The core uses its tiers."), ...rows);
+  return disclose("other panel", "Other providers · " + rows.length + (rows.length === 1 ? " account" : " accounts"), el("p", "sub", "Best Before doesn't read quota for these providers. The core uses its tiers."), ...rows);
 }
 
 function render(d) {
@@ -1170,16 +1317,15 @@ function render(d) {
   if (!d.fetched_at) out.append(div("alert", "Waiting for the first account list. The core decides for now."));
   else if (d.stale) out.append(div("alert", "The last account list is too old. The core decides until the next successful read."));
   if (d.fetched_at && !r.read) out.append(div("alert", "Could not read the core's routing settings. These picks assume session affinity is on. " + (r.error || "")));
-  if (r.read && !r.session_affinity) out.append(div("alert", "Session affinity is off. The core never asks Resets Next. Turn on routing.session-affinity in config.yaml."));
+  if (r.read && !r.session_affinity) out.append(div("alert", "Session affinity is off. The core never asks Best Before. Turn on routing.session-affinity in config.yaml."));
   const top = d.fetched_at && ranked.length ? weekUse(ctx) : null;
   if (top) out.append(top);
   if (d.fetched_at) {
     const heading = !ranked.length ? "Account routing" : d.stale ? "Last known accounts" : "Next new session";
-    out.append(div("spread" + (top ? " after-top" : ""), el("h2", "lead", heading), pill(r.read ? "Session affinity " + (r.session_affinity ? "on" : "off") : "Routing unknown", r.read && r.session_affinity ? "on" : "off")));
+    out.append(div("spread" + (top ? " after-top" : ""), titled("h2", "lead", heading, ranked.length ? about("the next session", "Running sessions keep their account. Picks assume the model can use all available accounts.", statusKey()) : null), pill(r.read ? "Session affinity " + (r.session_affinity ? "on" : "off") : "Routing unknown", r.read && r.session_affinity ? "on" : "off")));
   }
   if (ranked.length) {
-    out.append(sub("Running sessions keep their account. Picks assume the model can use all available accounts."), statusKey(),
-      el("section", "now", ...ranked.map(p => summary(p, d, now))));
+    out.append(el("section", "now", ...ranked.map(p => summary(p, d, now))));
   } else if (d.fetched_at && !other.length) out.append(div("alert", "No accounts found. Add a Claude or Codex account under Auth Files."));
   out.append(routing(d));
   if (ranked.length) out.append(cards(ctx));
@@ -1259,8 +1405,14 @@ $("#out").addEventListener("pointerout", flush);
 $("#out").addEventListener("focusout", flush);
 // A tap outside a chart closes its tooltip on touch screens.
 document.addEventListener("pointerdown", e => {
-  if (e.target && e.target.closest && e.target.closest(".tc-box")) return;
+  const inside = sel => e.target && e.target.closest && e.target.closest(sel);
+  const ab = inside(".about");
+  for (const a of document.querySelectorAll("#out .about.open")) if (a !== ab) a.classList.remove("open");
+  if (inside(".tc-box")) return;
   for (const f of document.querySelectorAll("#out [data-chart]")) if (f._hover) f._hover.hide();
+});
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape") for (const a of document.querySelectorAll("#out .about.open")) a.classList.remove("open");
 });
 if (!key) key = appKey();
 if (key) refresh(); else $("#signin").hidden = false;

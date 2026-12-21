@@ -140,6 +140,9 @@ async function loaded(body, more = []) {
 }
 const byFk = (root, fk) => root.findAll(n => n.attrs["data-fk"] === fk)[0];
 const lines = sum => sum.findAll(n => n.tagName === "path" && n.has("ln"));
+// The text a reader sees before opening an eye button: popovers and hidden elements left out.
+const seen = n => n.text !== undefined ? n.text : n.hidden || n.has("pop") ? "" : [n.ownText, ...n.nodes.map(seen)].filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
+const pops = n => n.findAll(c => c.has("pop")).map(c => c.textContent);
 const key = (k, extra = {}) => ({ key: k, preventDefault() {}, stopPropagation() {}, ...extra });
 
 const now = "2026-12-19T20:15:00+05:30";
@@ -240,20 +243,83 @@ await test("pinning a moment shows every account, survives a refresh, and Escape
   assert(out.find("pinchip").hidden && out.find("sum").find("tip").hidden);
 });
 
+await test("dragging across a chart zooms into that range, survives a refresh, and resets", async () => {
+  const { out, els } = await loaded(ranking, [{ status: 200, body: ranking }]);
+  const fig = () => out.find("sum").find("tc");
+  const hit = () => { const svg = fig().find("tc-box").children[0]; return svg.children[svg.children.length - 1]; };
+  const labels = () => fig().find("tc-box").children[0].find("grid").children.filter(n => n.tagName === "text").map(n => n.textContent);
+  const days = labels();
+  assert(!fig().has("zoomed") && byFk(out, "zoom:sum").hidden);
+  hit().listeners.pointerdown({ clientX: 200, pointerId: 1, pointerType: "mouse" });
+  hit().listeners.pointermove({ clientX: 260, pointerType: "mouse" });
+  const brush = fig().find("tc-brush");
+  assert(brush.style.display === "" && +brush.attrs.width === 60, "the brush follows the drag");
+  hit().listeners.pointerup({ clientX: 260, pointerType: "mouse" });
+  hit().listeners.click();
+  const zoomed = () => {
+    assert(fig().has("zoomed") && !byFk(out, "zoom:sum").hidden);
+    assert(labels().some(t => /\d:\d\d/.test(t)), "a zoomed axis labels hours, not just days");
+    assert(out.find("pinchip").hidden, "a drag doesn't pin a moment");
+  };
+  zoomed();
+  assert(fig().find("lines").attrs["clip-path"], "lines are cut at the plot's edges");
+  await els["#refresh"].listeners.click();
+  zoomed();
+  hit().listeners.dblclick();
+  assert(!fig().has("zoomed") && byFk(out, "zoom:sum").hidden);
+  assert.deepEqual(labels(), days);
+  // A short drag is a click, which pins.
+  hit().listeners.pointerdown({ clientX: 300, pointerId: 1, pointerType: "mouse" });
+  hit().listeners.pointerup({ clientX: 302, pointerType: "mouse" });
+  hit().listeners.click();
+  assert(!fig().has("zoomed") && !out.find("pinchip").hidden);
+  // The keyboard zooms too: + in, - out, 0 back to the whole chart.
+  const box = byFk(out, "chart:week:a"), week = () => box.parent;
+  box.focus();
+  box.listeners.keydown(key("+"));
+  assert(week().has("zoomed"));
+  box.listeners.keydown(key("0"));
+  assert(!week().has("zoomed"));
+  box.listeners.keydown(key("+"));
+  byFk(out, "zoom:week:a").listeners.click();
+  assert(!week().has("zoomed"));
+});
+
+await test("explanations sit behind eye buttons", async () => {
+  const { out, doc } = await loaded(ranking);
+  const eyes = out.findAll(n => n.has("eye"));
+  assert(eyes.length >= 9, "one per section, summary and card");
+  for (const e of eyes) {
+    const pop = e.parent.find("pop");
+    assert(pop && pop.attrs.role === "tooltip" && e.attrs["aria-describedby"] === pop.attrs.id && /^About /.test(e.attrs["aria-label"]));
+  }
+  const weekly = byFk(out, "about:weekly use");
+  assert.match(weekly.parent.find("pop").textContent, /drag across it to zoom in.*Measured At this pace/);
+  assert.match(seen(out.find("sum")), /^Weekly use Table/, "the chart's heading has no paragraph under it");
+  weekly.listeners.click();
+  assert(weekly.parent.has("open"));
+  doc.listeners.pointerdown({ target: out });
+  assert(!weekly.parent.has("open"), "a tap elsewhere closes it");
+  assert.match(pops(out.find("summary"))[0], /Its week resets first among ready accounts|5-hour reset breaks the tie/);
+});
+
 await test("account cards: status, charts, alerts and where readings came from", async () => {
   const { out } = await loaded(ranking);
   const [a, b, c, d, e] = out.findAll(n => n.has("card"));
   assert(a.has("next") && d.has("next") && !b.has("next"));
-  assert.match(a.textContent, /^alex@example.com Claude · week resets .*, in 22h 15m Fast pace Next Tier 2 Ahead of tier 1 This week 59% used · 32% unused at reset Table/);
-  assert.match(a.textContent, /5-hour windows, last 24 hours 76% used · resets in 1h 55m Table .*Last proxied response, 40s ago$/);
+  assert.match(seen(a), /^alex@example.com Claude · week resets .*, in 22h 15m Fast pace Next Tier 2 Ahead of tier 1 This week 59% used · 32% unused at reset Table/);
+  assert.match(seen(a), /5-hour windows, last 24 hours 76% used · resets in 1h 55m Table /);
+  // The eye beside the name explains the status and where the readings came from.
+  assert.deepEqual(pops(a), ["At this pace it reaches 90% " + new Date(at(34)).toLocaleString(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" }) + ", before it resets. Readings: Last proxied response, 40s ago."]);
   assert.equal(a.findAll(n => n.tagName === "svg" && n.attrs.width).length, 2, "both charts draw");
   assert.match(b.textContent, /No history yet/);
-  assert.match(b.textContent, /Provider, 3m ago$/);
-  assert.match(c.textContent, /backup@example.com Claude Cooling down Tier 3 Provider check failed\. The provider returned HTTP 429\. Next check in 8m\.$/);
+  assert.match(pops(b)[0], /Readings: Provider, 3m ago\.$/);
+  assert.match(seen(c), /^backup@example.com Claude Cooling down Tier 3 Provider check failed\. The provider returned HTTP 429\. Next check in 8m\.$/);
   assert.match(e.textContent, /Held back Tier 1 5-hour window 99% used, limit 90%\. New sessions go elsewhere until .*\. This week/);
   assert(e.find("alert").has("held"));
   // Amber starts 10 points below the gate: d's week reaches 98% before its reset.
-  assert.match(out.find("accounts").textContent, /Lines turn amber 10 points below a gate/);
+  assert.match(pops(out.find("accounts"))[0], /Lines turn amber 10 points below a gate/);
+  assert(!/Lines turn amber/.test(seen(out)), "explanations stay behind the eye buttons");
 });
 
 await test("the status of each window: on track, near a gate, fast pace, at the gate", async () => {
@@ -278,14 +344,14 @@ await test("a week that began minutes ago has no estimate yet", async () => {
   const sum = out.find("sum");
   assert.equal(lines(sum).length, 1);
   assert.equal(sum.findAll(n => n.has("proj")).length, 0, "no projection before an hour of the week");
-  assert.match(sum.find("sum-item").textContent, /1% now · no estimate yet/);
+  assert.match(sum.find("sum-pick").title, /1% now · no estimate yet/);
   assert.match(out.find("card").textContent, /This week 1% used Table/);
 });
 
 await test("missing quota, disabled accounts and headers-only mode", async () => {
   const p = { provider: "claude", quota_supported: true, places: [{ id: "1", label: "First", group: "no data" }, { id: "2", label: "Second", group: "no data", usage_error: "The core's api-call route returned HTTP 404" }, { id: "k", label: "Key", group: "no data", api_key: true }], not_offered: [{ id: "3", label: "Third", why: "Disabled" }] };
   const { out } = await loaded({ ...ranking, providers: [p] });
-  assert.match(out.textContent, /Weekly use No subscription has a weekly window running\..*The core decides.*No account has a quota reading.*First.*background.*Second.*HTTP 404.*Key.*API keys report quota only on proxied responses.*Third Claude Disabled/);
+  assert.match(seen(out), /Weekly use No subscription has a weekly window running\..*The core decides.*No account has a quota reading.*First.*background.*Second.*HTTP 404.*Key.*API keys report quota only on proxied responses.*Third Claude Disabled/);
   assert(!lines(out).length && !out.find("next"));
   const off = await loaded({ ...ranking, providers: [p], rules: { ...ranking.rules, usage_refresh_seconds: 0 } });
   assert.match(off.out.textContent, /Provider checks are off/);
@@ -318,7 +384,7 @@ await test("no forecast, all held, one account, no reset and refusal", async () 
 await test("routing totals and recent decisions", async () => {
   const { out } = await loaded(ranking);
   assert.match(out.textContent, /Session affinity on/);
-  assert.match(out.find("routing").textContent, /fill-first.*Resets Next picked 2.*Core tiers picked 1/);
+  assert.match(out.find("routing").textContent, /fill-first.*Best Before picked 2.*Core tiers picked 1/);
   assert.match(out.find("choices").textContent, /Antigravity Left to the core No offered account has quota data/);
   const full = await loaded({ ...ranking, decisions: Array(40).fill(ranking.decisions[0]) });
   assert.match(full.out.textContent, /Last 40 routing requests.*Show 35 more/);

@@ -117,7 +117,7 @@ func registration() map[string]any {
 	return map[string]any{
 		"schema_version": pluginSchema,
 		"metadata": map[string]any{
-			"Name":             "Resets Next",
+			"Name":             "Best Before",
 			"Version":          pluginVersion,
 			"Author":           "isinghmitesh",
 			"Logo":             logoURL,
@@ -233,7 +233,7 @@ func registerManagement() ([]byte, error) {
 			{"Method": "GET", "Path": "resetfirst/ranking", "Description": "Each provider's accounts in the order new sessions get them, with the reasons."},
 		},
 		"resources": []map[string]string{
-			{"Path": "status", "Menu": "Resets Next", "Description": "Account order page. Signs in with the management key."},
+			{"Path": "status", "Menu": "Best Before", "Description": "Account order page. Signs in with the management key."},
 		},
 	})
 }

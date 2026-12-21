@@ -167,6 +167,85 @@ func TestModelsAndConcurrency(t *testing.T) {
 	}
 }
 
+func rejectMessage(t *testing.T, r map[string]any) string {
+	t.Helper()
+	raw, _ := json.Marshal(r["ResponseBody"])
+	var b64 []byte
+	json.Unmarshal(raw, &b64)
+	var body struct{ Error struct{ Message string } }
+	json.Unmarshal(b64, &body)
+	return body.Error.Message
+}
+
+func TestFable(t *testing.T) {
+	// The indented line belongs to bob, the last user in setup's config.
+	setup(t, "    fable: false\nfable_limit_5h: 0.5\n")
+	r := intercept(t, "fairshare:bob", "b1", "claude-fable-5-2")
+	if r["Terminate"] != true || r["StatusCode"].(float64) != 403 || !strings.Contains(rejectMessage(t, r), "Fable is turned off for bob") {
+		t.Fatalf("Fable should be off for bob: %v", r)
+	}
+	if r := intercept(t, "fairshare:bob", "b2", "claude-sonnet-5-5"); r["Terminate"] == true {
+		t.Fatalf("bob's other models blocked: %v", r)
+	}
+
+	if r := intercept(t, "fairshare:alice", "a1", "claude-fable-5-2"); r["Terminate"] == true {
+		t.Fatalf("alice's first Fable request blocked: %v", r)
+	}
+	call(t, "request.complete", map[string]any{"RequestID": "a1"})
+	// 50k input at $8/M = $0.40; 5k output at $40/M = $0.20; $0.60 is over the $0.50 Fable limit
+	// and under the $1 limit for every model.
+	usage(t, "fairshare:alice", "a1", "claude-fable-5-2", 50_000, 5_000)
+	r = intercept(t, "fairshare:alice", "a2", "claude-fable-5-2-thinking")
+	if r["Terminate"] != true || r["StatusCode"].(float64) != 429 {
+		t.Fatalf("expected 429 at the Fable limit, got %v", r)
+	}
+	if m := rejectMessage(t, r); !strings.Contains(m, "$0.60 of the $0.5 Fable limit for the last 5 hours") || !strings.Contains(m, "Other models still work.") {
+		t.Fatalf("message: %s", m)
+	}
+	if r := intercept(t, "fairshare:alice", "a3", "claude-opus-5-5"); r["Terminate"] == true {
+		t.Fatalf("the Fable limit blocked another model: %v", r)
+	}
+
+	st.Lock()
+	var alice, bob report
+	for _, u := range st.cfg.users {
+		if u.Name == "alice" {
+			alice = reportFor(u, time.Now())
+		} else {
+			bob = reportFor(u, time.Now())
+		}
+	}
+	st.Unlock()
+	if !alice.Fable || alice.FableSpend5h != 0.6 || alice.FableRequests7d != 1 || alice.FableLimit5h != 0.5 || alice.FableBlocked == "" || alice.Blocked != "" {
+		t.Fatalf("alice's report: %+v", alice)
+	}
+	if bob.Fable || bob.FableBlocked != "" {
+		t.Fatalf("bob's report: %+v", bob)
+	}
+}
+
+func TestFableDefaults(t *testing.T) {
+	p, err := parseConfig([]byte("users: [{name: a, key: " + aliceKey + "}]"))
+	if err != nil || !p.users[0].Fable {
+		t.Fatalf("Fable should be on when the config doesn't say: %v", err)
+	}
+	p, err = parseConfig([]byte("fable: false\nfable_limit_7d: 20\nusers: [{name: a, key: " + aliceKey + "}, {name: b, key: " + bobKey + ", fable: true, fable_limit_7d: 0}]"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a, b := p.users[0], p.users[1]; a.Fable || a.FableLimit7d != 20 || !b.Fable || b.FableLimit7d != 0 {
+		t.Fatalf("a %+v, b %+v", a, b)
+	}
+	for _, m := range []string{"claude-fable-5-2", "Claude-Fable-5-2-thinking", "anthropic/claude-fable-5-2"} {
+		if !isFable(m) {
+			t.Errorf("%s should be Fable", m)
+		}
+	}
+	if isFable("claude-opus-5-5") {
+		t.Error("opus is not Fable")
+	}
+}
+
 func TestLedgerSurvivesReload(t *testing.T) {
 	setup(t, "")
 	usage(t, "fairshare:alice", "x1", "claude-sonnet-5-5", 100_000, 0) // $0.20
@@ -196,6 +275,8 @@ func TestConfigErrors(t *testing.T) {
 		"users: [{name: a, key: " + aliceKey + "}, {name: b, key: " + aliceKey + "}]",
 		"users: [{name: 'a b', key: " + aliceKey + "}]",
 		"limit_5h: -1",
+		"fable_limit_5h: -1",
+		"users: [{name: a, key: " + aliceKey + ", fable_limit_7d: -1}]",
 		"public_url: mac-mini.example.ts.net",
 		"public_url: 'https://h.example/$(touch x)'",
 		"public_url: \"https://h.example/'; calc; '\"",

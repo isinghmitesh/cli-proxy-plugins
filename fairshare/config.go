@@ -15,13 +15,19 @@ import (
 // Config is plugins.configs.fairshare in the core's config.yaml.
 // Limits are US dollars at API list prices. 0 means no limit.
 type Config struct {
-	DataFile      string     `yaml:"data_file"`
-	Limit5h       float64    `yaml:"limit_5h"`
-	Limit7d       float64    `yaml:"limit_7d"`
-	MaxConcurrent int        `yaml:"max_concurrent"`
-	RPM           int        `yaml:"rpm"`
-	Users         []UserConf `yaml:"users"`
-	Prices        []Price    `yaml:"prices"`
+	DataFile      string  `yaml:"data_file"`
+	Limit5h       float64 `yaml:"limit_5h"`
+	Limit7d       float64 `yaml:"limit_7d"`
+	MaxConcurrent int     `yaml:"max_concurrent"`
+	RPM           int     `yaml:"rpm"`
+	// Fable is whether people may use Fable models. Unset means on.
+	Fable *bool `yaml:"fable"`
+	// FableLimit5h and FableLimit7d cap each person's Fable spend in dollars.
+	// Fable spend also counts toward limit_5h and limit_7d.
+	FableLimit5h float64    `yaml:"fable_limit_5h"`
+	FableLimit7d float64    `yaml:"fable_limit_7d"`
+	Users        []UserConf `yaml:"users"`
+	Prices       []Price    `yaml:"prices"`
 	// PublicURL is the address teammates use to reach the proxy.
 	// The usage page puts it in the setup lines for a new person.
 	PublicURL string `yaml:"public_url"`
@@ -49,6 +55,9 @@ type UserConf struct {
 	RPM           *int     `yaml:"rpm"`
 	Models        []string `yaml:"models"`
 	Disabled      bool     `yaml:"disabled"`
+	Fable         *bool    `yaml:"fable"`
+	FableLimit5h  *float64 `yaml:"fable_limit_5h"`
+	FableLimit7d  *float64 `yaml:"fable_limit_7d"`
 }
 
 // Price is US dollars per million tokens for models matching a glob.
@@ -87,6 +96,9 @@ type user struct {
 	RPM           int
 	Models        []string
 	Disabled      bool
+	Fable         bool
+	FableLimit5h  float64
+	FableLimit7d  float64
 }
 
 // principalFor is what the core records as the caller for this person.
@@ -124,7 +136,7 @@ func parseConfig(raw []byte) (*parsedConfig, error) {
 			return nil, fmt.Errorf("fairshare config: %w", err)
 		}
 	}
-	if cfg.Limit5h < 0 || cfg.Limit7d < 0 || cfg.MaxConcurrent < 0 || cfg.RPM < 0 {
+	if cfg.Limit5h < 0 || cfg.Limit7d < 0 || cfg.MaxConcurrent < 0 || cfg.RPM < 0 || cfg.FableLimit5h < 0 || cfg.FableLimit7d < 0 {
 		return nil, fmt.Errorf("fairshare config: limits must be 0 (no limit) or positive")
 	}
 	// These values are written into setup.sh and setup.ps1, so keep them to plain characters.
@@ -167,8 +179,11 @@ func parseConfig(raw []byte) (*parsedConfig, error) {
 			MaxConcurrent: pick(uc.MaxConcurrent, cfg.MaxConcurrent),
 			RPM:           pick(uc.RPM, cfg.RPM),
 			Disabled:      uc.Disabled,
+			Fable:         pick(uc.Fable, cfg.Fable == nil || *cfg.Fable),
+			FableLimit5h:  pick(uc.FableLimit5h, cfg.FableLimit5h),
+			FableLimit7d:  pick(uc.FableLimit7d, cfg.FableLimit7d),
 		}
-		if u.Limit5h < 0 || u.Limit7d < 0 || u.MaxConcurrent < 0 || u.RPM < 0 {
+		if u.Limit5h < 0 || u.Limit7d < 0 || u.MaxConcurrent < 0 || u.RPM < 0 || u.FableLimit5h < 0 || u.FableLimit7d < 0 {
 			return nil, fmt.Errorf("fairshare config: limits for %q must be 0 (no limit) or positive", name)
 		}
 		for _, m := range uc.Models {
@@ -250,6 +265,12 @@ func (u *user) modelAllowed(models ...string) bool {
 		}
 	}
 	return false
+}
+
+// isFable says whether a model name is a Fable model, such as
+// claude-fable-5-2, claude-fable-5-2-thinking or anthropic/claude-fable-5-2.
+func isFable(model string) bool {
+	return strings.Contains(strings.ToLower(model), "claude-fable")
 }
 
 // glob matches * against any run of characters, including "/".

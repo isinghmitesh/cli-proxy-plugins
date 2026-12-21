@@ -310,22 +310,43 @@ func interceptBefore(body []byte) ([]byte, error) {
 		return reject(req.SourceFormat, http.StatusForbidden, "permission_error", "fairshare_model_not_allowed",
 			fmt.Sprintf("fairshare: %s may not use model %s. Allowed: %s", u.Name, m, strings.Join(u.Models, ", ")), 0, false)
 	}
+	fable := isFable(req.RequestedModel) || isFable(req.Model)
+	if fable && !u.Fable {
+		return reject(req.SourceFormat, http.StatusForbidden, "permission_error", "fairshare_fable_off",
+			fmt.Sprintf("fairshare: Fable is turned off for %s. Use another model, or ask an admin to turn Fable on.", u.Name), 0, false)
+	}
 	if st.led != nil {
-		for _, w := range []struct {
+		type budget struct {
 			limit  float64
 			window time.Duration
 			label  string
-		}{{u.Limit5h, window5h, "5 hours"}, {u.Limit7d, window7d, "7 days"}} {
+			match  func(string) bool
+			code   string
+		}
+		budgets := []budget{
+			{u.Limit5h, window5h, "5 hours", nil, "fairshare_budget_exceeded"},
+			{u.Limit7d, window7d, "7 days", nil, "fairshare_budget_exceeded"},
+		}
+		if fable {
+			budgets = append(budgets,
+				budget{u.FableLimit5h, window5h, "5 hours", isFable, "fairshare_fable_budget_exceeded"},
+				budget{u.FableLimit7d, window7d, "7 days", isFable, "fairshare_fable_budget_exceeded"})
+		}
+		for _, w := range budgets {
 			if w.limit <= 0 {
 				continue
 			}
-			used, _ := st.led.spend(u.Name, w.window, now)
+			used, _ := st.led.spendOn(u.Name, w.window, now, w.match)
 			if used >= w.limit {
-				at := st.led.freesUpAt(u.Name, w.window, w.limit, now)
+				at := st.led.freesUpAt(u.Name, w.window, w.limit, now, w.match)
 				wait := int(math.Ceil(at.Sub(now).Seconds()))
-				return reject(req.SourceFormat, http.StatusTooManyRequests, "rate_limit_error", "fairshare_budget_exceeded",
-					fmt.Sprintf("fairshare: %s has used $%.2f of the $%s limit for the last %s. Usage frees up from %s.",
-						u.Name, used, money(w.limit), w.label, at.Local().Format("Mon 15:04 MST")), max(wait, 1), false)
+				what, other := "", ""
+				if w.match != nil {
+					what, other = " Fable", " Other models still work."
+				}
+				return reject(req.SourceFormat, http.StatusTooManyRequests, "rate_limit_error", w.code,
+					fmt.Sprintf("fairshare: %s has used $%.2f of the $%s%s limit for the last %s. Usage frees up from %s.%s",
+						u.Name, used, money(w.limit), what, w.label, at.Local().Format("Mon 15:04 MST"), other), max(wait, 1), false)
 			}
 		}
 	}
@@ -585,6 +606,17 @@ type report struct {
 	Models        []string  `json:"models,omitempty"`
 	Blocked       string    `json:"blocked_until,omitempty"`
 
+	// Fable is whether the person may use Fable models. Fable spend is
+	// part of spend_5h and spend_7d too.
+	Fable           bool    `json:"fable"`
+	FableSpend5h    float64 `json:"fable_spend_5h"`
+	FableLimit5h    float64 `json:"fable_limit_5h"`
+	FableSpend7d    float64 `json:"fable_spend_7d"`
+	FableLimit7d    float64 `json:"fable_limit_7d"`
+	FableRequests5h int     `json:"fable_requests_5h"`
+	FableRequests7d int     `json:"fable_requests_7d"`
+	FableBlocked    string  `json:"fable_blocked_until,omitempty"`
+
 	DollarsPerHour float64 `json:"dollars_per_hour"`
 	Projected5hMS  int64   `json:"projected_5h_ms,omitempty"`
 }
@@ -592,7 +624,8 @@ type report struct {
 // reportFor needs st locked.
 func reportFor(u *user, now time.Time) report {
 	r := report{Name: u.Name, Disabled: u.Disabled, Limit5h: u.Limit5h, Limit7d: u.Limit7d,
-		MaxConcurrent: u.MaxConcurrent, RPM: u.RPM, Models: u.Models}
+		MaxConcurrent: u.MaxConcurrent, RPM: u.RPM, Models: u.Models,
+		Fable: u.Fable, FableLimit5h: u.FableLimit5h, FableLimit7d: u.FableLimit7d}
 	if st.led != nil {
 		r.AsOfMS = now.UnixMilli()
 		r.Costs15m, r.Requests15m = st.led.quarters(u.Name, now)
@@ -601,13 +634,12 @@ func reportFor(u *user, now time.Time) report {
 		r.Series = st.led.series(u.Name, now)
 		r.Spend5h, r.Requests5h = st.led.spend(u.Name, window5h, now)
 		r.Spend7d, r.Requests7d = st.led.spend(u.Name, window7d, now)
-		var until time.Time
-		if u.Limit5h > 0 && r.Spend5h >= u.Limit5h {
-			until = st.led.freesUpAt(u.Name, window5h, u.Limit5h, now)
-		}
-		if u.Limit7d > 0 && r.Spend7d >= u.Limit7d {
-			if t := st.led.freesUpAt(u.Name, window7d, u.Limit7d, now); t.After(until) {
-				until = t
+		r.FableSpend5h, r.FableRequests5h = st.led.spendOn(u.Name, window5h, now, isFable)
+		r.FableSpend7d, r.FableRequests7d = st.led.spendOn(u.Name, window7d, now, isFable)
+		until := blockedUntil(u.Name, now, nil, u.Limit5h, r.Spend5h, u.Limit7d, r.Spend7d)
+		if u.Fable {
+			if t := blockedUntil(u.Name, now, isFable, u.FableLimit5h, r.FableSpend5h, u.FableLimit7d, r.FableSpend7d); !t.IsZero() {
+				r.FableBlocked = t.Format(time.RFC3339)
 			}
 		}
 		if !until.IsZero() {
@@ -619,12 +651,29 @@ func reportFor(u *user, now time.Time) report {
 	}
 	r.Spend5h = math.Round(r.Spend5h*100) / 100
 	r.Spend7d = math.Round(r.Spend7d*100) / 100
+	r.FableSpend5h = math.Round(r.FableSpend5h*100) / 100
+	r.FableSpend7d = math.Round(r.FableSpend7d*100) / 100
 	for _, a := range st.active {
 		if a.user == u.Name {
 			r.Running++
 		}
 	}
 	return r
+}
+
+// blockedUntil is when the person can spend on the models match accepts again,
+// or zero if neither limit blocks them. It needs st locked.
+func blockedUntil(name string, now time.Time, match func(string) bool, limit5h, spend5h, limit7d, spend7d float64) time.Time {
+	var until time.Time
+	if limit5h > 0 && spend5h >= limit5h {
+		until = st.led.freesUpAt(name, window5h, limit5h, now, match)
+	}
+	if limit7d > 0 && spend7d >= limit7d {
+		if t := st.led.freesUpAt(name, window7d, limit7d, now, match); t.After(until) {
+			until = t
+		}
+	}
+	return until
 }
 
 func registerManagement() ([]byte, error) {

@@ -58,7 +58,7 @@ type savedKey struct {
 	Person string
 }
 
-// ctxKey is one hour of one context-mode event type in one chat.
+// ctxKey is one hour of one context-mode tool or event type in one chat.
 type ctxKey struct {
 	Hour                  int64
 	Person, Session, Kind string
@@ -241,7 +241,7 @@ func groupKind(id string) groupInfo {
 // [hour start, tokens saved, commands].
 //
 // C holds what context-mode kept out of the model's context:
-// [hour start, session ID, event type, events, bytes kept out, bytes returned].
+// [hour start, session ID, tool or event type, events, bytes kept out, bytes returned].
 //
 // S and C carry each hour's full totals, so sending an hour again replaces it.
 type localReport struct {

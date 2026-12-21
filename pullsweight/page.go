@@ -462,7 +462,7 @@ function notApproved(d) {
 
 function rtkPanel(d) {
   const reporting = d.people.filter(p => p.rtk_report), silent = d.people.filter(p => p.known && !p.rtk_report);
-  const how = "rtk rewrites shell commands on each teammate's computer, where the proxy can't see them. Fair Share's setup command installs a reporter that sends rtk's and context-mode's own counts after each Claude Code turn, if sqlite3 is installed. Teammates who ran it before Pulls Weight was on this proxy run it again.";
+  const how = "rtk rewrites shell commands on each teammate's computer, where the proxy can't see them. The setup command of Fair Share 0.12.0 or newer installs a reporter that sends rtk's and context-mode's own counts after each Claude Code turn, if sqlite3 is installed. Teammates who ran setup before both plugins were on this proxy run it again. ~/.config/pullsweight/report.log on their computer says what each run sent.";
   if (!rtkSeen(d)) {
     return div("panel", div("head", el("h2", "", "rtk")), el("p", "sub", (reporting.length ? "No rtk reports in the last " + rangeLabel[d.range] + ". " : "No rtk reports yet. ") + how));
   }

@@ -410,6 +410,10 @@ for tool in node python; do
   [ "$(stop_hooks "$R")" = "$want" ] && grep -q "rtk and context-mode: Claude Code sends their counts to Pulls Weight" "$T/rtk-$tool.txt" \
     && ok "$tool: the Stop hook is added once, next to yours" || { bad "$tool: rtk Stop hook"; stop_hooks "$R"; cat "$T/rtk-$tool.txt"; }
   [ "$(ls -l "$R/.config/pullsweight/local-report.sh" | cut -c1-10)" = "-rwx------" ] && ok "$tool: the reporter is saved, mode 700" || bad "$tool: reporter file"
+  # What the reporter leaves after a run, which undo removes too.
+  printf 'decisions=1\ncommands=1\n' > "$R/.config/pullsweight/rtk-cursor"
+  printf '1\n' > "$R/.config/pullsweight/ctx-stamp"
+  printf 'local-report: sent 1 reports\n' > "$R/.config/pullsweight/report.log"
   rtksh "$R" "$T/rtkbin:" pw "$tool" --undo > "$T/rtk-$tool-undo.txt"
   [ "$(stop_hooks "$R")" = '[{"hooks":[{"type":"command","command":"say done"}]}]' ] && [ ! -e "$R/.config/pullsweight" ] \
     && node -e 'process.exit(JSON.parse(require("fs").readFileSync(process.argv[1])).hooks.PreToolUse[0].hooks[0].command === "rtk hook claude" ? 0 : 1)' "$R/.claude/settings.json" \
@@ -420,6 +424,13 @@ R="$T/rtk-none"; sh "$P/setuptest/fixture.sh" "$R"
 env -i PATH="$T/bin:/usr/bin:/bin" HOME="$R" SHELL=/bin/zsh FAIRSHARE_OS=Linux FAIRSHARE_URL="$MURL/pw" FAIRSHARE_KEY="$KEY" FAIRSHARE_NO_INSTALL=1 \
   FAIRSHARE_JSON_TOOL=python FAIRSHARE_PULLSWEIGHT_SCRIPTS="$MURL/pwscripts" sh "$P/setup.sh" > "$T/rtk-none.txt" 2>&1
 [ "$(stop_hooks "$R")" = null ] && ! grep -q '^  rtk and context-mode:' "$T/rtk-none.txt" && ok "no rtk on this computer: no hook" || { bad "hook without rtk"; cat "$T/rtk-none.txt"; }
+# context-mode 2 without rtk: its logs are in ~/.context-mode/projects.
+mkdir -p "$T/sqlbin"; cp "$T/rtkbin/sqlite3" "$T/sqlbin/sqlite3"
+R="$T/rtk-ctx2"; sh "$P/setuptest/fixture.sh" "$R"; mkdir -p "$R/.context-mode/projects/0123456789abcdef"
+env -i PATH="$T/sqlbin:$T/bin:/usr/bin:/bin" HOME="$R" SHELL=/bin/zsh FAIRSHARE_OS=Linux FAIRSHARE_URL="$MURL/pw" FAIRSHARE_KEY="$KEY" FAIRSHARE_NO_INSTALL=1 \
+  FAIRSHARE_JSON_TOOL=python FAIRSHARE_PULLSWEIGHT_SCRIPTS="$MURL/pwscripts" sh "$P/setup.sh" > "$T/rtk-ctx2.txt" 2>&1
+[ "$(stop_hooks "$R")" = '[{"hooks":[{"type":"command","command":"sh \"'"$R"'/.config/pullsweight/local-report.sh\""}]}]' ] \
+  && ok "context-mode 2 without rtk: the Stop hook is added" || { bad "hook for context-mode 2"; stop_hooks "$R"; cat "$T/rtk-ctx2.txt"; }
 R="$T/rtk-nopw"; sh "$P/setuptest/fixture.sh" "$R"
 rtksh "$R" "$T/rtkbin:" models-a node > "$T/rtk-nopw.txt"
 [ "$(stop_hooks "$R")" = null ] && [ ! -e "$R/.config/pullsweight" ] && ok "a proxy without Pulls Weight: no hook" || { bad "hook without Pulls Weight"; cat "$T/rtk-nopw.txt"; }

@@ -224,21 +224,38 @@ INSERT INTO session_events (session_id, type, category, data, bytes_avoided, sou
   ('smoke-session-1', 'read-redirected', 'redirect', '', 60000, 'PreToolUse', '$ctxnow'),
   ('smoke-session-1', 'cwd', 'cwd', '', 0, 'PostToolUse', '$ctxnow');
 SQL
-  report() { HOME="$H" PULLSWEIGHT_RTK_DB="$(native "$W/history.db")" PULLSWEIGHT_CTX_DIR="$(native "$W/ctx")" sh local-report.sh --now; }
+  # context-mode 2 logs each tool call in a database per project. It kept
+  # 25000 bytes of a shell command's output out of context, and a search
+  # returned 2000 bytes. The cost row and the ctx_stats call don't count.
+  mkdir -p "$W/ctx2/projects/0123456789abcdef"
+  ms=$(($(date +%s) * 1000))
+  sqlite3 "$W/ctx2/projects/0123456789abcdef/context.db" <<SQL || fail "could not build the context-mode 2 log"
+CREATE TABLE events (seq INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL, worktree TEXT NOT NULL, agent TEXT NOT NULL,
+  kind TEXT NOT NULL, tool TEXT, key TEXT, path TEXT, ok INTEGER, exit_code INTEGER, bytes INTEGER, body TEXT, turn INTEGER NOT NULL,
+  sandbox_bytes INTEGER NOT NULL DEFAULT 0, returned_bytes INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, accessed_at INTEGER NOT NULL,
+  subagent TEXT, call_id TEXT);
+INSERT INTO events (session_id, worktree, agent, kind, tool, turn, sandbox_bytes, returned_bytes, created_at, accessed_at) VALUES
+  ('smoke-session-1', '/repo', 'claude-code', 'cmd', 'Bash', 1, 30000, 5000, $ms, $ms),
+  ('smoke-session-1', '/repo', 'claude-code', 'cmd', 'ctx_search', 1, 0, 2000, $ms, $ms),
+  ('smoke-session-1', '/repo', 'claude-code', 'cost', 'Bash', 1, 9000, 0, $ms, $ms),
+  ('smoke-session-1', '/repo', 'claude-code', 'cmd', 'ctx_stats', 1, 0, 700, $ms, $ms),
+  ('smoke-session-1', '/repo', 'claude-code', 'prompt', NULL, 1, 0, 0, $ms, $ms);
+SQL
+  report() { HOME="$H" PULLSWEIGHT_RTK_DB="$(native "$W/history.db")" PULLSWEIGHT_CTX_DIR="$(native "$W/ctx")" CONTEXT_MODE_DATA_DIR="$(native "$W/ctx2")" sh local-report.sh --now; }
   out=$(report) || fail "local-report.sh failed: $out"
   case "$out" in *"sent 3 reports"*) ;; *) fail "local-report.sh: $out" ;; esac
   # A second run sends nothing new for rtk, and context-mode's hour again,
   # which replaces it.
   sleep 1
-  touch "$W/ctx/abc__smoke.db"
+  touch "$W/ctx/abc__smoke.db" "$W/ctx2/projects/0123456789abcdef/context.db"
   out=$(report)
   case "$out" in *"sent 1 reports"*) ;; *) fail "local-report.sh again: $out" ;; esac
   get "/v0/management/pullsweight/report?range=24h"
   [ "$(js '[d.rtk.rewritten, d.rtk.passed, d.rtk.saved_tokens, d.rtk.chats, d.rtk.programs.map(p => p.name + ":" + p.rewritten).join("+")].join(",")')" = "2,1,900,1,git:2+make:0" ] \
     || fail "rtk numbers: $(js 'JSON.stringify(d.rtk)')"
-  [ "$(js '[d.context_mode.bytes_kept_out, d.context_mode.chats, d.context_mode.kinds.map(k => k.name + ":" + k.events).join("+")].join(",")')" = "100000,1,read-redirected:2" ] \
+  [ "$(js '[d.context_mode.bytes_kept_out, d.context_mode.chats, d.context_mode.kinds.map(k => k.name + ":" + k.events).join("+")].join(",")')" = "125000,1,read-redirected:2+Bash:1+ctx_search:1" ] \
     || fail "context-mode numbers: $(js 'JSON.stringify(d.context_mode)')"
-  echo "ok: local-report.sh sent rtk's rewrites and savings and context-mode's, and a second run counted nothing twice"
+  echo "ok: local-report.sh sent rtk's rewrites and savings and context-mode's, from both its log formats, and a second run counted nothing twice"
 else
   echo "skip: no sqlite3 with JSON functions, so the rtk reporter wasn't tested"
 fi

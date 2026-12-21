@@ -70,7 +70,7 @@ type ctxView struct {
 }
 
 type ctxKind struct {
-	Name     string `json:"name"` // context-mode's event type, such as read-redirected
+	Name     string `json:"name"` // context-mode 2's tool, such as Bash, or an earlier version's event type, such as read-redirected
 	Events   int64  `json:"events"`
 	Kept     int64  `json:"bytes_kept_out"`
 	Returned int64  `json:"bytes_returned"`

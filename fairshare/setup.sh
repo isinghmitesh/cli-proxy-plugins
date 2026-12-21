@@ -20,7 +20,9 @@
 #                ~/.config/environment.d/fairshare.conf on Linux, or from a launchd agent on a Mac.
 #   T3 Code      ~/.t3/userdata/settings.json, if T3 Code is set up on this computer: its Antigravity
 #                provider signs in with the team key and gets GOOGLE_GEMINI_BASE_URL. Its model picker
-#                hides the Gemini models the proxy's model list doesn't have.
+#                hides the Gemini models the proxy's model list doesn't have. T3 Code keeps Antigravity
+#                off until it's turned on. --enable-t3-antigravity or FAIRSHARE_ENABLE_T3_ANTIGRAVITY=1
+#                turns it on, and --undo turns it off again.
 #   rtk and      if the proxy runs the Pulls Weight plugin and rtk or context-mode is here, a Claude
 #   context-mode Code Stop hook runs ~/.config/pullsweight/local-report.sh after each turn. Both work
 #                on this computer, where the proxy can't see them, and the reporter sends their own
@@ -45,12 +47,19 @@ NO_INSTALL=0
 case "${FAIRSHARE_NO_INSTALL:-0}" in
   1|true|TRUE|yes|YES) NO_INSTALL=1 ;;
 esac
+# Older versions of this script exit on an unknown option but ignore an unknown
+# variable, so a caller that may get an older version sets the variable.
+T3_ON=0
+case "${FAIRSHARE_ENABLE_T3_ANTIGRAVITY:-0}" in
+  1|true|TRUE|yes|YES) T3_ON=1 ;;
+esac
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --undo|undo) MODE=undo ;;
     --no-install) NO_INSTALL=1 ;;
+    --enable-t3-antigravity) T3_ON=1 ;;
     "") ;;
-    *) echo "usage: setup.sh [--undo] [--no-install]" >&2; exit 2 ;;
+    *) echo "usage: setup.sh [--undo] [--no-install] [--enable-t3-antigravity]" >&2; exit 2 ;;
   esac
   shift
 done
@@ -79,6 +88,8 @@ T3_CACHE="${T3CODE_HOME:-$HOME/.t3}/caches/antigravity.json"
 T3_HIDDEN='"providerModelPreferences","antigravity","hiddenModels"'
 T3_HIDE=""
 T3_OLD_HIDE=""
+# 1 when a run of this script turned Antigravity on in T3 Code, so --undo turns it off.
+T3_OLD_ON=""
 T3_DONE=0
 # agy model ID and the label agy's settings take for it, best first.
 AGY_DEFAULTS='gemini-4-hydrogen|Gemini 4 Hydrogen (High)
@@ -111,6 +122,7 @@ if [ "$MODE" = undo ]; then
   s=$(state_get agy_model); [ -n "$s" ] && AGY_MODEL="$s"
 fi
 T3_OLD_HIDE=$(state_get t3_hidden)
+T3_OLD_ON=$(state_get t3_enabled)
 
 # ---- JSON editing: osascript (macOS), node or python3. Same edit logic in each. ----
 JS_EDIT='function fairshareEdit(text, ops) {
@@ -617,22 +629,28 @@ t3_hide_ops() {
 # T3 Code ignores agy's settings and the shell profile. Its Antigravity provider signs in
 # with its own method and key, and adds its own environment variables to agy's. T3 Code
 # reloads this file while it runs, and moves the key into its secret store.
-# It leaves "enabled" alone, so it never turns Antigravity on in T3 Code.
+# T3 Code keeps Antigravity off until "enabled" is true. This leaves "enabled" alone
+# unless T3_ON is 1.
 t3_install() {
   f="$T3_FILE"
+  on=""
+  if [ "$T3_ON" = 1 ]; then on=",[\"set\",[$T3_AGY,\"enabled\"],true]"; fi
   backup "$f"
-  json_edit "$f" "[[\"set\",[$T3_AGY,\"driver\"],\"antigravity\"],[\"set\",[$T3_AGY,\"config\",\"authMethod\"],\"gemini-api-key\"],[\"set\",[$T3_AGY,\"config\",\"apiKey\"],\"$KEY\"],[\"setentry\",[$T3_AGY,\"environment\"],\"GOOGLE_GEMINI_BASE_URL\",\"$BASE\"]$(t3_hide_ops "$T3_HIDE")]" || return 1
+  json_edit "$f" "[[\"set\",[$T3_AGY,\"driver\"],\"antigravity\"]$on,[\"set\",[$T3_AGY,\"config\",\"authMethod\"],\"gemini-api-key\"],[\"set\",[$T3_AGY,\"config\",\"apiKey\"],\"$KEY\"],[\"setentry\",[$T3_AGY,\"environment\"],\"GOOGLE_GEMINI_BASE_URL\",\"$BASE\"]$(t3_hide_ops "$T3_HIDE")]" || return 1
   chmod 600 "$f"
   T3_DONE=1
   say "  T3 Code: $f (Antigravity signs in with the team key)"
+  [ "$T3_ON" != 1 ] || say "  T3 Code: turned Antigravity on"
   [ -z "$T3_HIDE" ] || say "  T3 Code: hid the Antigravity models the team proxy doesn't serve: $T3_HIDE"
 }
 t3_undo() {
   f="$T3_FILE"
   [ -n "$BASE" ] && [ -f "$f" ] || return 0
   grep -q '"gemini-api-key"' "$f" && grep -qF "\"$BASE\"" "$f" || return 0
+  off=""
+  if [ "$T3_OLD_ON" = 1 ]; then off=",[\"del\",[$T3_AGY,\"enabled\"],true]"; fi
   backup "$f"
-  json_edit "$f" "[[\"del\",[$T3_AGY,\"config\",\"authMethod\"],\"gemini-api-key\"],[\"del\",[$T3_AGY,\"config\",\"apiKey\"]],[\"delentry\",[$T3_AGY,\"environment\"],\"GOOGLE_GEMINI_BASE_URL\",\"$BASE\"],[\"prune\",[$T3_AGY,\"config\"]]$(t3_hide_ops "")]" || return 1
+  json_edit "$f" "[[\"del\",[$T3_AGY,\"config\",\"authMethod\"],\"gemini-api-key\"],[\"del\",[$T3_AGY,\"config\",\"apiKey\"]],[\"delentry\",[$T3_AGY,\"environment\"],\"GOOGLE_GEMINI_BASE_URL\",\"$BASE\"]$off,[\"prune\",[$T3_AGY,\"config\"]]$(t3_hide_ops "")]" || return 1
   say "  T3 Code: removed from $f"
 }
 
@@ -701,12 +719,18 @@ case "$code" in
   *) die "could not reach $BASE (HTTP $code). Check the address, and that this computer can reach the proxy (VPN or tailnet)." ;;
 esac
 choose_agy_model
-if [ -d "$(dirname "$T3_FILE")" ]; then t3_unserved; fi
+# A run without T3_ON keeps the record that an earlier run turned Antigravity on.
+T3_NEW_ON=""
+if [ "$T3_OLD_ON" = 1 ]; then T3_NEW_ON=1; fi
+if [ -d "$(dirname "$T3_FILE")" ]; then
+  t3_unserved
+  if [ "$T3_ON" = 1 ]; then T3_NEW_ON=1; fi
+fi
 
 mkdir -p "$DIR"
 chmod 700 "$DIR"
 ( umask 077; printf '%s' "$KEY" > "$KEYFILE" )
-( umask 077; printf 'base=%s\nagy_model=%s\nt3_hidden=%s\n' "$BASE" "$AGY_MODEL" "$T3_HIDE" > "$STATE" )
+( umask 077; printf 'base=%s\nagy_model=%s\nt3_hidden=%s\nt3_enabled=%s\n' "$BASE" "$AGY_MODEL" "$T3_HIDE" "$T3_NEW_ON" > "$STATE" )
 
 say "Setting up the team proxy at $BASE:"
 found=0
@@ -758,5 +782,6 @@ else
 fi
 if [ "$T3_DONE" = 1 ]; then
   say "In T3 Code, pick ${AGY_MODEL:-a Gemini model the team proxy serves} as the Antigravity model."
+  [ "$T3_ON" = 1 ] || say "If Antigravity is off in T3 Code, turn it on in T3 Code's provider settings first."
 fi
 say "Backups end in .fairshare-$STAMP. To undo: curl -fsSL https://raw.githubusercontent.com/isinghmitesh/cli-proxy-plugins/main/fairshare/setup.sh | sh -s -- --undo"

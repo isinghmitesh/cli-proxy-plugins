@@ -18,12 +18,14 @@
 #                model and team models, plus the GOOGLE_GEMINI_BASE_URL and GEMINI_API_KEY variables.
 #   T3 Code      %USERPROFILE%\.t3\userdata\settings.json, if T3 Code is set up on this computer: its
 #                Antigravity provider signs in with the team key and gets GOOGLE_GEMINI_BASE_URL.
+#                T3 Code keeps Antigravity off until it's turned on. -EnableT3Antigravity or
+#                FAIRSHARE_ENABLE_T3_ANTIGRAVITY=1 turns it on, and -Undo turns it off again.
 # agy's default model is -AgyModel if the proxy's model list has it, else the first one in
 # $AgyDefaults below that the list has. agy's own default may not be in the pool.
 # Environment variables are set for your Windows user, so new terminals get them. -Undo puts back
 # any value they replaced. Each file is copied to <file>.fairshare-<time> before it changes.
 # Run it again to change the key. With -NoInstall, the only network request is the key check against the team proxy.
-param([string]$Key = "", [switch]$Undo, [string]$Url = "", [string]$AgyModel = "", [string]$AgyModels = "", [switch]$NoInstall)
+param([string]$Key = "", [switch]$Undo, [string]$Url = "", [string]$AgyModel = "", [string]$AgyModels = "", [switch]$NoInstall, [switch]$EnableT3Antigravity)
 
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
@@ -34,6 +36,9 @@ if (-not $Base -and $env:FAIRSHARE_URL) { $Base = $env:FAIRSHARE_URL }
 if (-not $PSBoundParameters.ContainsKey("AgyModel") -and $env:FAIRSHARE_AGY_MODEL) { $AgyModel = $env:FAIRSHARE_AGY_MODEL }
 if (-not $PSBoundParameters.ContainsKey("AgyModels") -and $env:FAIRSHARE_AGY_MODELS) { $AgyModels = $env:FAIRSHARE_AGY_MODELS }
 $SkipInstall = $NoInstall.IsPresent -or ($env:FAIRSHARE_NO_INSTALL -match '^(?i:1|true|yes)$')
+# Older versions of this script stop on an unknown parameter but ignore an unknown
+# variable, so a caller that may get an older version sets the variable.
+$T3On = $EnableT3Antigravity.IsPresent -or ($env:FAIRSHARE_ENABLE_T3_ANTIGRAVITY -match '^(?i:1|true|yes)$')
 $ClaudeInstallUrl = if ($env:FAIRSHARE_CLAUDE_INSTALL_URL) { $env:FAIRSHARE_CLAUDE_INSTALL_URL } else { "https://claude.ai/install.ps1" }
 $CodexInstallUrl = if ($env:FAIRSHARE_CODEX_INSTALL_URL) { $env:FAIRSHARE_CODEX_INSTALL_URL } else { "https://chatgpt.com/codex/install.ps1" }
 $AgyInstallUrl = if ($env:FAIRSHARE_AGY_INSTALL_URL) { $env:FAIRSHARE_AGY_INSTALL_URL } else { "https://antigravity.google/cli/install.ps1" }
@@ -610,10 +615,12 @@ function Add-T3HideOps($ops, $add) {
 # T3 Code ignores agy's settings and the user variables. Its Antigravity provider signs in
 # with its own method and key, and adds its own environment variables to agy's. T3 Code
 # reloads this file while it runs, and moves the key into its secret store.
-# It leaves "enabled" alone, so it never turns Antigravity on in T3 Code.
+# T3 Code keeps Antigravity off until "enabled" is true. This leaves "enabled" alone
+# unless $T3On is set.
 function Install-T3 {
   $ops = New-Ops
   [void]$ops.Add(@("set", ($T3Agy + "driver"), "antigravity"))
+  if ($T3On) { [void]$ops.Add(@("set", ($T3Agy + "enabled"), $true)) }
   [void]$ops.Add(@("set", ($T3Agy + @("config", "authMethod")), "gemini-api-key"))
   [void]$ops.Add(@("set", ($T3Agy + @("config", "apiKey")), $Key))
   [void]$ops.Add(@("setentry", ($T3Agy + "environment"), "GOOGLE_GEMINI_BASE_URL", $Base))
@@ -622,6 +629,7 @@ function Install-T3 {
   Edit-JsonFile $T3File $ops
   $script:t3Done = $true
   Say ("  T3 Code: " + $T3File + " (Antigravity signs in with the team key)")
+  if ($T3On) { Say "  T3 Code: turned Antigravity on" }
   if ($script:t3Hide.Count -gt 0) { Say ("  T3 Code: hid the Antigravity models the team proxy doesn't serve: " + ($script:t3Hide -join " ")) }
 }
 function Undo-T3 {
@@ -631,6 +639,7 @@ function Undo-T3 {
   [void]$ops.Add(@("del", ($T3Agy + @("config", "authMethod")), "gemini-api-key"))
   [void]$ops.Add(@("del", ($T3Agy + @("config", "apiKey"))))
   [void]$ops.Add(@("delentry", ($T3Agy + "environment"), "GOOGLE_GEMINI_BASE_URL", $Base))
+  if ($script:t3OldOn -ceq "1") { [void]$ops.Add(@("del", ($T3Agy + "enabled"), $true)) }
   [void]$ops.Add(@("prune", ($T3Agy + "config")))
   Add-T3HideOps $ops @()
   Backup $T3File
@@ -684,6 +693,8 @@ function Invoke-Setup {
   }
   $old = Read-State
   $script:t3OldHide = [string]$old["t3_hidden"]
+  # "1" when a run of this script turned Antigravity on in T3 Code, so -Undo turns it off.
+  $script:t3OldOn = [string]$old["t3_enabled"]
   $script:t3Hide = @()
   if ($Undo) {
     if ($old["base"]) { $Base = $old["base"] }
@@ -746,9 +757,14 @@ function Invoke-Setup {
   $script:agyUnserved = ""
   $AgyModel = Select-AgyModel $modelList $AgyModel
 
-  if ([IO.Directory]::Exists([IO.Path]::GetDirectoryName($T3File))) { $script:t3Hide = @(Get-T3Unserved $modelList) }
+  # A run without $T3On keeps the record that an earlier run turned Antigravity on.
+  $t3NewOn = if ($script:t3OldOn -ceq "1") { "1" } else { "" }
+  if ([IO.Directory]::Exists([IO.Path]::GetDirectoryName($T3File))) {
+    $script:t3Hide = @(Get-T3Unserved $modelList)
+    if ($T3On) { $t3NewOn = "1" }
+  }
 
-  $State = [ordered]@{ base = $Base; agy_model = $AgyModel; t3_hidden = ($script:t3Hide -join " ") }
+  $State = [ordered]@{ base = $Base; agy_model = $AgyModel; t3_hidden = ($script:t3Hide -join " "); t3_enabled = $t3NewOn }
   foreach ($n in $EnvNames) {
     foreach ($k in @(("prev." + $n), ("set." + $n))) { if ($old.ContainsKey($k)) { $State[$k] = $old[$k] } }
   }
@@ -777,6 +793,7 @@ function Invoke-Setup {
   if ($script:t3Done) {
     $pick = if ($AgyModel) { $AgyModel } else { "a Gemini model the team proxy serves" }
     Say ("In T3 Code, pick " + $pick + " as the Antigravity model.")
+    if (-not $T3On) { Say "If Antigravity is off in T3 Code, turn it on in T3 Code's provider settings first." }
   }
   Say ("Backups end in .fairshare-" + $Stamp + ". To undo:")
   Say "  & ([scriptblock]::Create((irm https://raw.githubusercontent.com/isinghmitesh/cli-proxy-plugins/main/fairshare/setup.ps1))) -Undo"

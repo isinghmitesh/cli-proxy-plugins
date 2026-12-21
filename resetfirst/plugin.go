@@ -49,6 +49,11 @@ var st = struct {
 	lastErrAt  time.Time
 	decisions  []decision          // newest first
 	history    map[string][]sample // by account ID, oldest first
+	// The history file the history in memory was loaded from and is written
+	// to, and the last error reading or writing it.
+	historyOpen bool
+	historyPath string
+	historyErr  string
 }{}
 
 func handleMethod(method string, body []byte) ([]byte, error) {
@@ -59,6 +64,7 @@ func handleMethod(method string, body []byte) ([]byte, error) {
 		return okEnvelope(struct{}{})
 	case "plugin.shutdown":
 		stopPoller()
+		saveHistory()
 		return okEnvelope(struct{}{})
 	case "scheduler.pick":
 		return advise(body, time.Now())
@@ -98,6 +104,7 @@ func configure(body []byte) ([]byte, error) {
 	st.cfg = cfg
 	st.configured = true
 	st.Unlock()
+	openHistory(cfg.historyFile, time.Now())
 	// Outside the lock: a restart waits for the old loop, which takes it.
 	startPoller(cfg)
 	return okEnvelope(registration())
@@ -124,6 +131,7 @@ func registration() map[string]any {
 				field("gate_5h", "number", defaultGate5h, "Percent of the 5-hour window at which an account takes no new sessions."),
 				field("gate_7d", "number", defaultGate7d, "Percent of the weekly window at which an account takes no new sessions."),
 				field("tie_hours", "number", defaultTieHours, "Weekly resets this close together count as a tie, and the soonest 5-hour reset wins it."),
+				field("history_file", "string", defaultHistoryFile, "Where the last 7 days of quota use are kept for the status page's charts, so they survive a restart."),
 			},
 		},
 		"capabilities": map[string]any{
@@ -238,12 +246,14 @@ type mgmtRequest struct {
 type notOffered struct {
 	ID         string      `json:"id"`
 	Label      string      `json:"label"`
+	Priority   int         `json:"priority"`
 	Tier       int         `json:"tier,omitempty"`
 	Why        string      `json:"why"`
 	Week       *windowView `json:"week,omitempty"`
 	FiveHour   *windowView `json:"five_hour,omitempty"`
 	UsageError string      `json:"usage_error,omitempty"`
 	RetryAt    time.Time   `json:"retry_at,omitzero"`
+	History    [][]any     `json:"history,omitempty"` // as in place
 }
 
 // routingView is the core's routing as the status page shows it.
@@ -271,6 +281,7 @@ type status struct {
 	Stale         bool              `json:"stale"`
 	Error         string            `json:"error,omitempty"`
 	ErrorAt       time.Time         `json:"error_at,omitzero"`
+	HistoryError  string            `json:"history_error,omitempty"` // history_file couldn't be read or written
 	ManagementURL string            `json:"management_url"`
 	KeySource     string            `json:"key_source"`
 	Rules         map[string]any    `json:"rules"`
@@ -304,6 +315,10 @@ func report(now time.Time) status {
 	if st.lastErr != "" {
 		out.ErrorAt = st.lastErrAt
 	}
+	out.HistoryError = st.historyErr
+	if st.historyOpen && st.historyPath == "" {
+		out.HistoryError = "The core has no home folder, so history lasts only until it restarts. Set history_file to keep it."
+	}
 	if st.snap == nil {
 		st.Unlock()
 		return out
@@ -328,7 +343,7 @@ func report(now time.Time) status {
 			names = append(names, a.provider)
 		}
 		if a.disabled || a.unavailable {
-			x := notOffered{ID: id, Label: a.label, Tier: tierOf(tiers, a.priority), Why: "Cooling down", Week: view(effective(a.week, now)), FiveHour: view(effective(a.short, now))}
+			x := notOffered{ID: id, Label: a.label, Priority: a.priority, Tier: tierOf(tiers, a.priority), Why: "Cooling down", Week: view(effective(a.week, now)), FiveHour: view(effective(a.short, now)), History: historyOf(id)}
 			if a.disabled {
 				x.Why = "Disabled"
 			} else if a.usage.err != "" {

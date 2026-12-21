@@ -77,6 +77,7 @@ plugins:
 | `gate_5h` | 90 | Percent of the 5-hour window at which an account takes no new sessions. |
 | `gate_7d` | 98 | The same for the weekly window. |
 | `tie_hours` | 12 | Weekly resets this close together count as a tie. 0 turns ties off. |
+| `history_file` | `~/.config/resetfirst/history.json` | Where the plugin keeps the last 7 days of each account's quota use for the status page's charts, so they survive a restart. An absolute path, or one that starts with `~/`. |
 
 If the plugin has no key, or the key is refused, it leaves every new session to the core and the status page shows the error.
 
@@ -84,15 +85,19 @@ If the plugin has no key, or the key is refused, it leaves every new session to 
 
 Open Resets Next in the Management Center. The page uses the management key you saved with "Remember password" or asks you to sign in. It shows times in your local time zone. Refresh reads the plugin's latest snapshot without making extra provider requests.
 
-- The top cards name the next account for each provider and explain why. When a reset or a gate would change the choice, the card estimates when and names the next account. This assumes the requested model can use all available accounts.
-- The timeline puts the earliest weekly reset first across providers. A bar shows the time left until that reset. A diamond marks the 5-hour reset. The percentage estimates how much of the week's quota will expire unused at the current pace.
+Each account's status is green, amber or red, with an icon and a label. Green is on track. Amber means a window is within 10 points of its gate, or on pace to reach the gate before it resets. Red means the account is held back, so new sessions go elsewhere.
+
+- Weekly use, at the top, draws every subscription with a weekly window running as one line in its own color, over the last 7 days and the next 7. The solid part is measured. The dashed part is where use is heading at the current pace, and it ends at the weekly reset, so the gap above that point is quota that goes unused. A strip under the chart shows each account's status over the same days. Hover or tap the chart for every account's use at that moment, and click or press Enter to pin it. Pick an account in the list beside the chart to bring its line forward, or jump to its card. Colors follow the account, not its place in the order: the first four accounts with a weekly reading, by provider, then priority, then ID, get blue, pink, violet and aqua, and any more are gray.
+- The next-session cards name the next account for each provider and explain why. When a reset or a gate would change the choice, the card estimates when and names the next account. This assumes the requested model can use all available accounts.
 - Routing shows whether session affinity is on and how often Resets Next picked an account or left the choice to the core. When session affinity is off, the core never asks Resets Next.
-- Account details show the routing order, core tiers and reasons for holding accounts back. Each bar shows how much quota the account has used. The solid tick marks time elapsed and the dashed line marks the gate. Each window names its source and the age of the reading. A failed provider check shows the error and retry time. The list also includes disabled accounts and accounts cooling down.
+- Each account has a card in routing order, with its status, core tier and the reason it's held back. One chart shows this week's use against an even pace, the gates and the projection to the reset. Another shows the 5-hour windows over the last 24 hours. Lines turn amber 10 points below a gate and red at it. Each card names where its readings came from and how old they are, and a failed provider check shows the error and retry time. Disabled accounts and accounts cooling down have cards too.
 - Other providers lists accounts that use the core's tiers. Recent choices shows the last 40 answers to the core and the reason for each one.
 
-The page estimates use at reset from average use since the window began. It needs a reset time and at least an hour of a weekly window or five minutes of a 5-hour window. To predict a switch, the plugin ranks the accounts again at each known reset and estimated gate crossing. It doesn't predict when a new window will start after a reset.
+Every chart has a Table button with the same numbers, and the arrow keys move along a focused chart. A pin, a picked account and a table stay through each refresh, and the page waits to refresh while the pointer or keyboard is on a chart.
 
-`GET /v0/management/resetfirst/ranking` requires the management key. Each window can include `source`, `observed_at`, `gate_at` and `projected_unused_percent`. The provider's `projected_switch` gives the time, cause and destination when the plugin can predict a change. A failed check adds `usage_error` and `retry_at` to that account. The JSON still includes up to 24 hours of usage history. A core restart clears that history.
+The page estimates use at reset from average use since the window began. It needs a reset time and at least an hour of a weekly window or five minutes of a 5-hour window, and until then the charts draw only what was measured. To predict a switch, the plugin ranks the accounts again at each known reset and estimated gate crossing. It doesn't predict when a new window will start after a reset.
+
+`GET /v0/management/resetfirst/ranking` requires the management key. Each window can include `source`, `observed_at`, `gate_at` and `projected_unused_percent`. The provider's `projected_switch` gives the time, cause and destination when the plugin can predict a change. A failed check adds `usage_error` and `retry_at` to that account. Each account's `history` holds up to 7 days of `[unix seconds, weekly %, 5-hour %]` readings: one per 10 minutes for the last day and one per half hour before that. The plugin keeps them in `history_file`, so a restart keeps them. `history_error` says why the file couldn't be read or written.
 
 The plugin's ID is still `resetfirst`, from its first name, Reset First. The ID is what `config.yaml`, the routes and the release tags use.
 
@@ -114,7 +119,9 @@ A separate worker asks the core to fetch usage through [the upstream management 
 
 A failed request, including HTTP 404 or an unreadable response, leaves existing readings intact. The worker doubles that account's retry delay after each failure up to an hour, or the configured interval if longer. Header reads continue while the worker waits.
 
-The plugin uses the Go standard library plus `gopkg.in/yaml.v3`. It connects only to `management_url`. The status page loads nothing from other sites. The C interface follows CLIProxyAPI's `examples/plugin`, ABI version 1.
+The poller records each account's use at every read. A read in the same 10 minutes as the last sample replaces it, and readings older than a day thin out to the last one in each half hour. When it adds a sample, it rewrites `history_file`: a temporary file in the same folder, renamed over the old one, outside the lock that answers the core. Shutdown writes it once more. At startup the plugin loads the file and drops what is older than 7 days.
+
+The plugin uses the Go standard library plus `gopkg.in/yaml.v3`. It connects only to `management_url`. The status page loads nothing from other sites. Its design lives in [design/mockups](../design/mockups), where `resetfirst-status.html` draws the same page from sample data. The C interface follows CLIProxyAPI's `examples/plugin`, ABI version 1.
 
 ## Building and testing
 
@@ -129,7 +136,7 @@ go build -trimpath -buildmode=c-shared -o resetfirst.dylib .   # resetfirst.so o
 bash scripts/smoke.sh /path/to/cli-proxy-api resetfirst.dylib darwin arm64
 ```
 
-The smoke test gives the core three Claude API keys pointed at [scripts/mock](scripts/mock/main.go), which answers with the key that served the request. The mock also plays the management API. It supplies the first winning account's quota only through `api-call`, then sends newer headers that put the account over its gate. It checks that new sessions bind to the account the plugin ranks first, that a running session keeps its account after the ranking changes, and that the next new session moves. The mock also serves the repository's `registry.json` to the core's plugin store, which checks it the way a real install would. Nothing leaves the machine.
+The smoke test gives the core three Claude API keys pointed at [scripts/mock](scripts/mock/main.go), which answers with the key that served the request. The mock also plays the management API. It supplies the first winning account's quota only through `api-call`, then sends newer headers that put the account over its gate. It checks that new sessions bind to the account the plugin ranks first, that a running session keeps its account after the ranking changes, that the next new session moves, and that `history_file` holds every account's history. The mock also serves the repository's `registry.json` to the core's plugin store, which checks it the way a real install would. Nothing leaves the machine.
 
 [The build workflow](../.github/workflows/resetfirst.yml) runs all of this on every platform. Pushing a tag such as `resetfirst-v1.2.3` publishes a release and adds that version to the repository's `registry.json`.
 

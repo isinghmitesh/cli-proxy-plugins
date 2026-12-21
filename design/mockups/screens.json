@@ -1,15 +1,51 @@
 {
   "responsive": true,
-  "layouts": ["desktop", "mobile"],
+  "layouts": [
+    "desktop",
+    "mobile"
+  ],
   "screens": [
+    {
+      "id": "resetfirst-status",
+      "num": "RN",
+      "title": "Resets Next status page",
+      "group": "Resets Next",
+      "app": {
+        "routes": [
+          "/v0/resource/plugins/resetfirst/status",
+          "/v0/management/resetfirst/ranking"
+        ],
+        "code": [
+          "resetfirst/page.go",
+          "resetfirst/plugin.go",
+          "resetfirst/forecast.go",
+          "resetfirst/history.go"
+        ]
+      },
+      "desktop": "resetfirst-status.html",
+      "notes": {
+        "desktop": "The page the Management Center opens under Resets Next. It is responsive, so Phone shows the same page at phone width. The sample data follows a real snapshot from Sun Dec 20, 21:56, with placeholder emails."
+      }
+    },
     {
       "id": "plugin-branding",
       "num": "BR",
       "title": "Plugin branding",
       "group": "Branding",
       "app": {
-        "routes": ["/v0/management/plugin-store", "/v0/resource/plugins/toolusage/usage"],
-        "code": ["toolusage/store.json", "toolusage/logo.svg", "toolusage/page.go", "fairshare/store.json", "fairshare/logo.svg", "resetfirst/store.json", "resetfirst/logo.svg"]
+        "routes": [
+          "/v0/management/plugin-store",
+          "/v0/resource/plugins/toolusage/usage"
+        ],
+        "code": [
+          "toolusage/store.json",
+          "toolusage/logo.svg",
+          "toolusage/page.go",
+          "fairshare/store.json",
+          "fairshare/logo.svg",
+          "resetfirst/store.json",
+          "resetfirst/logo.svg"
+        ]
       },
       "desktop": "plugin-branding.html",
       "notes": {

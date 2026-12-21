@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -33,15 +34,17 @@ func call(t *testing.T, method string, body any) env {
 }
 
 // register configures the plugin against a closed port, so the poller never
-// reaches a real core.
+// reaches a real core, with its history file in a temporary folder.
 func register(t *testing.T, yaml string) env {
 	t.Helper()
 	t.Cleanup(func() {
 		stopPoller()
 		st.Lock()
 		st.configured, st.snap, st.lastErr, st.decisions = false, nil, "", nil
+		st.history, st.historyOpen, st.historyPath, st.historyErr = nil, false, "", ""
 		st.Unlock()
 	})
+	yaml += fmt.Sprintf("\nhistory_file: %q\n", filepath.Join(t.TempDir(), "history.json"))
 	return call(t, "plugin.register", map[string]any{"schema_version": 16, "config_yaml": []byte(yaml)})
 }
 
@@ -79,11 +82,14 @@ func TestConfig(t *testing.T) {
 	if s.url != defaultURL || s.refresh != 30*time.Second || s.rules != (rules{gate5h: 90, gate7d: 98, tie: 12 * time.Hour}) {
 		t.Errorf("defaults: %+v", s)
 	}
-	s, err = parseConfig([]byte("management_url: https://proxy.example.com/\nrefresh_seconds: 10\ngate_5h: 80\ngate_7d: 95\ntie_hours: 0\nmanagement_key_file: ~/k\n"))
+	if !filepath.IsAbs(s.historyFile) || !strings.HasSuffix(s.historyFile, filepath.Join(".config", "resetfirst", "history.json")) {
+		t.Errorf("default history file: %q", s.historyFile)
+	}
+	s, err = parseConfig([]byte("management_url: https://proxy.example.com/\nrefresh_seconds: 10\ngate_5h: 80\ngate_7d: 95\ntie_hours: 0\nmanagement_key_file: ~/k\nhistory_file: ~/h.json\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.url != "https://proxy.example.com" || s.refresh != 10*time.Second || s.rules.gate5h != 80 || s.rules.gate7d != 95 || s.rules.tie != 0 || strings.HasPrefix(s.keyFile, "~") {
+	if s.url != "https://proxy.example.com" || s.refresh != 10*time.Second || s.rules.gate5h != 80 || s.rules.gate7d != 95 || s.rules.tie != 0 || strings.HasPrefix(s.keyFile, "~") || !filepath.IsAbs(s.historyFile) {
 		t.Errorf("parsed: %+v", s)
 	}
 	for _, bad := range []string{
@@ -94,6 +100,7 @@ func TestConfig(t *testing.T) {
 		"gate_7d: 101",
 		"tie_hours: -1",
 		"gate_5h: [",
+		"history_file: history.json",
 	} {
 		if _, err := parseConfig([]byte(bad)); err == nil {
 			t.Errorf("%q should be refused", bad)
@@ -185,13 +192,14 @@ func TestManagement(t *testing.T) {
 	now := time.Now()
 	setSnapshot(now,
 		account{id: "a", provider: "claude", label: "a", priority: 20, week: window{known: true, used: 10, resetAt: now.Add(48 * time.Hour)}},
-		account{id: "b", provider: "claude", label: "b", priority: 30, unavailable: true},
+		account{id: "b", provider: "claude", label: "b", priority: 30, unavailable: true, week: window{known: true, used: 20, resetAt: now.Add(72 * time.Hour)}},
 		account{id: "c", provider: "claude", label: "c", priority: 30},
 		account{id: "g", provider: "antigravity", label: "g"},
 		account{id: "x", provider: "codex", label: "x", disabled: true},
 	)
 	st.Lock()
 	st.snap.routing = routingConfig{read: true, sessionAffinity: true, strategy: "fill-first", keyPriorities: []int{5}}
+	recordHistory(st.snap)
 	st.Unlock()
 	resp := func(path string) (int, http.Header, []byte) {
 		e := call(t, "management.handle", map[string]any{"Method": "GET", "Path": path})
@@ -222,6 +230,10 @@ func TestManagement(t *testing.T) {
 	if c := s.Providers[0]; len(c.Places) != 2 || c.Places[0].ID != "a" || c.Places[0].Tier != 2 || c.Places[0].AheadOf != 1 ||
 		c.Places[1].Tier != 1 || c.Places[1].AheadOf != 0 || len(c.NotOffered) != 1 || c.NotOffered[0].Why != "Cooling down" || c.NotOffered[0].Tier != 1 {
 		t.Errorf("claude: %+v", c)
+	}
+	// An account cooling down keeps its history, so its card can chart it.
+	if c := s.Providers[0]; len(c.Places[0].History) != 1 || len(c.NotOffered[0].History) != 1 || c.Places[1].History != nil || s.HistoryError != "" {
+		t.Errorf("history: a %v, b %v, c %v, error %q", c.Places[0].History, c.NotOffered[0].History, c.Places[1].History, s.HistoryError)
 	}
 	if r := s.Routing; !r.Read || !r.SessionAffinity || r.Strategy != "fill-first" || fmt.Sprint(r.Tiers) != "[30 20 5 0]" {
 		t.Errorf("routing: %+v", r)

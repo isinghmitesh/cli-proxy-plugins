@@ -386,10 +386,10 @@ func pollOnce(ctx context.Context, s settings, first bool) bool {
 		return false
 	}
 	st.Lock()
-	defer st.Unlock()
 	if err != nil {
 		st.lastErr = err.Error()
 		st.lastErrAt = time.Now()
+		st.Unlock()
 		return false
 	}
 	if !first && s.usageRefresh > 0 && st.snap != nil {
@@ -403,7 +403,12 @@ func pollOnce(ctx context.Context, s settings, first bool) bool {
 	}
 	st.snap = snap
 	st.lastErr = ""
-	recordHistory(snap)
+	added := recordHistory(snap)
+	st.Unlock()
+	// Outside the lock, so a slow disk never delays an answer to the core.
+	if added {
+		saveHistory()
+	}
 	return true
 }
 

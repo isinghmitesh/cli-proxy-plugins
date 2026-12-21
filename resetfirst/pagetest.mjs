@@ -1,169 +1,386 @@
 // Runs the status page script against a fake DOM. Usage: node pagetest.mjs page.go
+// The fake DOM has just enough of the real one for the page: elements and SVG
+// nodes, a small selector engine (tags, ids, classes, attributes, descendants),
+// events, focus, and an 800px layout so the charts draw.
 import fs from "node:fs";
 import assert from "node:assert/strict";
 
 const src = fs.readFileSync(process.argv[2], "utf8");
 const js = src.slice(src.indexOf("<script>") + 8, src.indexOf("</script>"));
 
+// Selectors: groups of descendant chains of compounds. :hover and other
+// states never match.
+function compile(sel) {
+  return sel.split(",").map(g => g.trim().split(/\s+/).map(part => {
+    const m = { tag: null, id: null, cls: [], attrs: [], never: false };
+    const re = /([#.]?)([\w-]+)|\[([\w-]+)(?:="([^"]*)")?\]|:([\w-]+)/g;
+    for (let x; (x = re.exec(part));) {
+      if (x[2] != null) { if (x[1] === "#") m.id = x[2]; else if (x[1] === ".") m.cls.push(x[2]); else m.tag = x[2].toLowerCase(); }
+      else if (x[3] != null) m.attrs.push([x[3], x[4]]);
+      else m.never = true;
+    }
+    return m;
+  }));
+}
+function matchOne(n, m) {
+  if (m.never || (m.tag && n.tagName.toLowerCase() !== m.tag) || (m.id && n.attrs.id !== m.id)) return false;
+  if (!m.cls.every(c => n.has(c))) return false;
+  return m.attrs.every(([k, v]) => k in n.attrs && (v == null || n.attrs[k] === v));
+}
+function matches(n, sel) {
+  return compile(sel).some(chain => {
+    if (!matchOne(n, chain[chain.length - 1])) return false;
+    let i = chain.length - 2;
+    for (let p = n.parent; i >= 0 && p; p = p.parent) if (matchOne(p, chain[i])) i--;
+    return i < 0;
+  });
+}
+
+let doc;
+class Style { setProperty(k, v) { this[k] = v; } }
 class Node_ {
-  constructor(tag) { this.tagName = tag; this.children = []; this.attrs = {}; this.className = ""; this.hidden = false; this.ownText = ""; this.listeners = {}; this.value = ""; }
-  append(...kids) { for (const k of kids) this.children.push(typeof k === "string" ? { text: k } : k); }
-  replaceChildren(...kids) { this.children = []; this.append(...kids); }
-  setAttribute(k, v) { this.attrs[k] = String(v); }
-  addEventListener(type, fn) { this.listeners[type] = fn; }
-  set textContent(v) { this.ownText = String(v); this.children = []; }
-  get textContent() { return [this.ownText, ...this.children.map(c => c.text !== undefined ? c.text : c.textContent)].filter(Boolean).join(" "); }
+  constructor(tag) { this.tagName = tag; this.nodes = []; this.parent = null; this.attrs = {}; this.hidden = false; this.ownText = ""; this.listeners = {}; this.handlers = {}; this.value = ""; this.style = new Style(); }
+  get className() { return this.attrs.class || ""; }
+  set className(v) { this.attrs.class = String(v); }
   has(cls) { return this.className.split(" ").includes(cls); }
-  findAll(pred, out = []) { for (const c of this.children) { if (c.tagName) { if (pred(c)) out.push(c); c.findAll(pred, out); } } return out; }
-  find(cls) { return this.findAll(n=>n.has(cls))[0]; }
+  get classList() {
+    const set = list => { this.className = list.filter(Boolean).join(" "); };
+    const list = () => this.className.split(" ").filter(Boolean);
+    return {
+      contains: c => this.has(c),
+      add: c => { if (!this.has(c)) set([...list(), c]); },
+      remove: c => set(list().filter(x => x !== c)),
+      toggle: (c, on = !this.has(c)) => { if (on) this.classList.add(c); else this.classList.remove(c); return on; },
+    };
+  }
+  get dataset() {
+    const name = k => "data-" + k.replace(/[A-Z]/g, c => "-" + c.toLowerCase());
+    return new Proxy({}, { get: (_, k) => this.attrs[name(k)], set: (_, k, v) => { this.attrs[name(k)] = String(v); return true; } });
+  }
+  get children() { return this.nodes.filter(n => n.tagName); }
+  append(...kids) {
+    for (let k of kids) {
+      if (typeof k === "string" || typeof k === "number") k = { text: String(k) };
+      else if (k.parent) k.remove();
+      k.parent = this;
+      this.nodes.push(k);
+    }
+  }
+  before(k) { const p = this.parent; if (k.parent) k.remove(); k.parent = p; p.nodes.splice(p.nodes.indexOf(this), 0, k); }
+  remove() { if (this.parent) { this.parent.nodes.splice(this.parent.nodes.indexOf(this), 1); this.parent = null; } }
+  replaceChildren(...kids) { for (const n of this.nodes) n.parent = null; this.nodes = []; this.append(...kids); }
+  setAttribute(k, v) { this.attrs[k] = String(v); }
+  getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; }
+  addEventListener(type, fn) {
+    (this.handlers[type] = this.handlers[type] || []).push(fn);
+    this.listeners[type] = ev => { let r; for (const f of this.handlers[type]) r = f(ev || {}); return r; };
+  }
+  set textContent(v) { this.ownText = String(v); this.nodes = []; }
+  get textContent() { return [this.ownText, ...this.nodes.map(c => c.text !== undefined ? c.text : c.textContent)].filter(Boolean).join(" ").replace(/\s+/g, " ").trim(); }
+  set innerHTML(v) { this.html = String(v); this.nodes = []; }
+  get isConnected() { let n = this; while (n.parent) n = n.parent; return n === doc.body; }
+  matches(sel) { return matches(this, sel); }
+  closest(sel) { for (let n = this; n; n = n.parent) if (n.tagName && n.matches(sel)) return n; return null; }
+  querySelectorAll(sel) { return this.findAll(n => n.matches(sel)); }
+  querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
+  findAll(pred, out = []) { for (const c of this.children) { if (pred(c)) out.push(c); c.findAll(pred, out); } return out; }
+  find(cls) { return this.findAll(n => n.has(cls))[0]; }
+  // Layout: everything is 800px wide unless hidden or switched to a table.
+  get clientWidth() { return this.hidden || this.closest(".as-table") ? 0 : 800; }
+  get offsetWidth() { return 120; }
+  getBoundingClientRect() { return { left: 0, top: 0, right: 800, bottom: 100, width: 800, height: 100 }; }
+  getBBox() { return { x: +this.attrs.x || 0, y: (+this.attrs.y || 0) - 10, width: this.textContent.length * 6, height: 12 }; }
+  focus() { doc.activeElement = this; if (this.listeners.focus) this.listeners.focus({}); }
+  scrollIntoView() { this.scrolled = true; }
+  createTHead() { const t = new Node_("thead"); this.append(t); return t; }
+  createTBody() { const t = new Node_("tbody"); this.append(t); return t; }
+  insertRow() { const r = new Node_("tr"); this.append(r); return r; }
+  insertCell() { const c = new Node_("td"); this.append(c); return c; }
 }
 
 function page({ session = {}, local = {}, responses }) {
   const els = {};
-  for (const [id, tag] of [["#signin", "form"], ["#key", "input"], ["#msg", "p"], ["#out", "main"], ["#updated", "span"], ["#refresh", "button"]]) els[id] = new Node_(tag);
+  const body = new Node_("body");
+  doc = { body, activeElement: body, hidden: false, documentElement: new Node_("html"), listeners: {} };
+  for (const [id, tag] of [["#signin", "form"], ["#key", "input"], ["#msg", "p"], ["#out", "main"], ["#updated", "span"], ["#refresh", "button"]]) {
+    els[id] = new Node_(tag);
+    els[id].attrs.id = id.slice(1);
+    body.append(els[id]);
+  }
   els["#signin"].hidden = els["#refresh"].hidden = true;
+  Object.assign(doc, {
+    createElement: t => new Node_(t), createElementNS: (ns, t) => new Node_(t),
+    querySelector: s => els[s] || body.querySelector(s), querySelectorAll: s => body.querySelectorAll(s),
+    addEventListener: (t, f) => { doc.listeners[t] = f; },
+  });
   const calls = [];
   const store = m => ({ getItem: k => (k in m ? m[k] : null), setItem: (k, v) => { m[k] = String(v); }, removeItem: k => { delete m[k]; } });
   const env = {
-    document: { querySelector: s => els[s], createElement: t => new Node_(t), createElementNS: (ns, t) => new Node_(t), documentElement: new Node_("html"), hidden: false },
+    document: doc, window: { self: 1, top: 1, addEventListener() {} },
     sessionStorage: store(session), localStorage: store(local), location: { host: "proxy.example:8317" }, navigator: { userAgent: "test-agent" },
     setInterval: () => 0,
     fetch: async (url, opts) => {
       calls.push({ url, auth: opts.headers.Authorization });
       const r = responses.shift();
       if (r.throws) throw new Error(r.throws);
-      return { ok: r.status === 200, status: r.status, json: async () => r.body };
+      return { ok: r.status === 200, status: r.status, json: async () => JSON.parse(JSON.stringify(r.body)) };
     },
   };
   new Function(...Object.keys(env), js)(...Object.values(env));
-  return { els, calls, out:els["#out"], root: env.document.documentElement };
+  return { els, calls, doc, out: els["#out"], root: doc.documentElement };
 }
-const tick = () => new Promise(r => setTimeout(r, 0));
-async function test(name, f) { await f(); console.log("PASS " + name); }
+const tick = (ms = 0) => new Promise(r => setTimeout(r, ms));
+let passed = 0;
+async function test(name, f) { await f(); passed++; console.log("PASS " + name); }
 async function loaded(body, more = []) {
   const p = page({ session: { "resetfirst-key": "k1" }, responses: [{ status: 200, body }, ...more] });
   await tick();
   assert.equal(p.els["#msg"].textContent, "");
   return p;
 }
+const byFk = (root, fk) => root.findAll(n => n.attrs["data-fk"] === fk)[0];
+const lines = sum => sum.findAll(n => n.tagName === "path" && n.has("ln"));
+const key = (k, extra = {}) => ({ key: k, preventDefault() {}, stopPropagation() {}, ...extra });
 
 const now = "2026-12-19T20:15:00+05:30";
-const at = minutes => new Date(Date.parse(now)+minutes*60000).toISOString();
-const win = (used,mins,unused,source="headers") => ({used_percent:used,running:true,resets_at:at(mins),starts_at:at(mins-(unused==null?300:10080)),projected_unused_percent:unused,source,observed_at:at(source==="headers"?-2/3:-3)});
+const at = minutes => new Date(Date.parse(now) + minutes * 60000).toISOString();
+const unix = minutes => Date.parse(now) / 1000 + minutes * 60;
+const win = (used, mins, unused, source = "headers") => ({ used_percent: used, running: true, resets_at: at(mins), starts_at: at(mins - (unused == null ? 300 : 10080)), projected_unused_percent: unused, source, observed_at: at(source === "headers" ? -2 / 3 : -3) });
+// A day of 10-minute readings, rising to the weekly use, with a 5-hour window in the last few hours.
+const day = (week, short) => Array.from({ length: 145 }, (_, i) => [unix(-1440 + i * 10), Math.round(week * (0.6 + 0.4 * i / 144) * 10) / 10, i > 120 ? short : 0]);
 const ranking = {
-  version:"dev",now,fetched_at:at(-1/6),stale:false,
-  rules:{gate_5h:90,gate_7d:98,tie_hours:12,refresh_seconds:30,usage_refresh_seconds:300},
-  routing:{read:true,session_affinity:true,strategy:"fill-first",tiers:[30,20,0]},
-  providers:[
-    {provider:"claude",quota_supported:true,next:"a",projected_switch:{at:at(34),to:"b",account:"a",window:"5-hour",gate:90},places:[
-      {id:"a",label:"alex@example.com",tier:2,ahead_of_tier:1,group:"ready",week:win(59,1335,32),five_hour:{...win(76,115),gate_at:at(34)}},
-      {id:"b",label:"work@example.com",tier:1,group:"ready",week:win(18,6930,42,"provider"),five_hour:win(12,138,null,"provider")}
-    ],not_offered:[{id:"c",label:"backup@example.com",tier:3,why:"Cooling down",usage_error:"The provider returned HTTP 429",retry_at:at(8)}]},
-    {provider:"codex",quota_supported:true,next:"d",projected_switch:{at:at(91),account:"e",window:"5-hour",to:"e"},places:[
-      {id:"d",label:"team@example.com",tier:1,group:"ready",week:win(31,5670,29),five_hour:win(19,180)},
-      {id:"e",label:"studio@example.com",tier:1,group:"held back",reason:"5-hour window 99% used, limit 90%",week:win(74,2480,2,"provider"),five_hour:win(99,91,null,"provider")}
-    ]},
-    ...["antigravity","minimax","xai"].map(provider=>({provider,quota_supported:false,places:[{label:provider+"@example.com",tier:1}]}))
+  version: "dev", now, fetched_at: at(-1 / 6), stale: false,
+  rules: { gate_5h: 90, gate_7d: 98, tie_hours: 12, refresh_seconds: 30, usage_refresh_seconds: 300 },
+  routing: { read: true, session_affinity: true, strategy: "fill-first", tiers: [30, 20, 0] },
+  providers: [
+    { provider: "claude", quota_supported: true, next: "a", projected_switch: { at: at(34), to: "b", account: "a", window: "5-hour", gate: 90 }, places: [
+      { id: "a", label: "alex@example.com", priority: 20, tier: 2, ahead_of_tier: 1, group: "ready", week: win(59, 1335, 32), five_hour: { ...win(76, 115), gate_at: at(34) }, history: day(59, 76) },
+      { id: "b", label: "work@example.com", priority: 30, tier: 1, group: "ready", week: win(18, 6930, 42, "provider"), five_hour: win(12, 138, null, "provider") },
+    ], not_offered: [{ id: "c", label: "backup@example.com", priority: 0, tier: 3, why: "Cooling down", usage_error: "The provider returned HTTP 429", retry_at: at(8) }] },
+    { provider: "codex", quota_supported: true, next: "d", projected_switch: { at: at(91), account: "e", window: "5-hour", to: "e" }, places: [
+      { id: "d", label: "team@example.com", priority: 30, tier: 1, group: "ready", week: win(31, 5670, 29), five_hour: win(19, 180), history: day(31, 19) },
+      { id: "e", label: "studio@example.com", priority: 30, tier: 1, group: "held back", reason: "5-hour window 99% used, limit 90%", week: win(74, 2480, 2, "provider"), five_hour: win(99, 91, null, "provider") },
+    ] },
+    ...["antigravity", "minimax", "xai"].map(provider => ({ provider, quota_supported: false, places: [{ label: provider + "@example.com", tier: 1 }] })),
   ],
-  decisions:[
-    {at:at(-1),providers:"claude",chosen:"a",label:"alex@example.com",tier:2,reason:"Ordered by weekly reset"},
-    {at:at(-5),providers:"antigravity",reason:"No offered account has quota data"},
-    {at:at(-8),providers:"codex",chosen:"d",label:"team@example.com",tier:1,reason:"Ordered by weekly reset"}
-  ]
+  decisions: [
+    { at: at(-1), providers: "claude", chosen: "a", label: "alex@example.com", tier: 2, reason: "Ordered by weekly reset" },
+    { at: at(-5), providers: "antigravity", reason: "No offered account has quota data" },
+    { at: at(-8), providers: "codex", chosen: "d", label: "team@example.com", tier: 1, reason: "Ordered by weekly reset" },
+  ],
 };
 
-await test("next accounts, gate forecast, reset forecast and local times",async()=>{
-  const {els,calls,out}=await loaded(ranking);
-  assert.deepEqual(calls,[{url:"/v0/management/resetfirst/ranking",auth:"Bearer k1"}]);
+await test("next accounts, status, gate forecast, reset forecast and local times", async () => {
+  const { els, calls, out } = await loaded(ranking);
+  assert.deepEqual(calls, [{ url: "/v0/management/resetfirst/ranking", auth: "Bearer k1" }]);
   assert(els["#signin"].hidden && !els["#refresh"].hidden);
-  assert.match(els["#updated"].textContent,/10s ago/);
-  const [c,x]=out.findAll(n=>n.has("summary")).map(n=>n.textContent);
-  assert.match(c,/Claude alex@example.com.*22h 15m.*34m.*90% 5-hour gate.*work@example.com/);
-  assert(c.includes(new Date(at(34)).toLocaleString(undefined,{weekday:"short",hour:"2-digit",minute:"2-digit"})));
-  assert.match(x,/Codex team@example.com.*1h 31m.*5-hour window resets for studio@example.com/);
+  assert.match(els["#updated"].textContent, /10s ago/);
+  const [c, x] = out.findAll(n => n.has("summary")).map(n => n.textContent);
+  assert.match(c, /Claude alex@example.com Fast pace .*22h 15m.*Weekly 59%.*5-hour 76%.*34m.*90% 5-hour gate.*work@example.com/);
+  assert(c.includes(new Date(at(34)).toLocaleString(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" })));
+  assert.match(x, /Codex team@example.com On track.*1h 31m.*5-hour window resets for studio@example.com/);
+  assert(out.find("summary").find("ev-a") && !out.findAll(n => n.has("summary"))[1].find("ev-a"), "a gate crossing is amber, a reset is not");
+  // The summary chart comes first, so "Next new session" is a heading below it.
+  const kids = out.children;
+  assert(kids[0].has("sum") && kids[1].has("after-top") && kids[1].textContent.startsWith("Next new session"));
 });
-await test("timeline sorts by reset, not by routing order",async()=>{
-  const {out}=await loaded(ranking), chart=out.find("timeline");
-  assert.match(chart.textContent,/alex@.*32% unused.*studio@.*team@.*work@/);
-  assert.equal(chart.findAll(n=>n.tagName==="path").length,4);
-  assert.match(chart.find("plot").attrs["aria-label"],/5-hour reset/);
+
+await test("weekly use: one line per account in use, in the account's color", async () => {
+  const { out } = await loaded(ranking);
+  const sum = out.find("sum");
+  const color = id => lines(sum).find(p => p.attrs["data-k"] === id).attrs.style;
+  // Colors follow provider order, then priority, then ID: c has no weekly reading, so it takes none.
+  assert.deepEqual(["b", "a", "d", "e"].map(color), ["stroke:var(--c1)", "stroke:var(--c2)", "stroke:var(--c3)", "stroke:var(--c4)"]);
+  assert.equal(sum.findAll(n => n.has("sum-item")).length, 4);
+  assert.equal(sum.findAll(n => n.has("strip")).length, 4);
+  assert.deepEqual(sum.findAll(n => n.has("dlab")).map(n => n.textContent), ["Claude alex", "Claude work", "Codex team", "Codex studio"]);
+  assert.match(sum.find("sum-idle").textContent, /Not in use: Claude backup@example.com, no week running\./);
+  assert.match(sum.find("tc-box").attrs["aria-label"], /Claude alex: 59% now, 32% unused at the reset.*Codex studio: 74% now/);
+  // Every card of an account in use carries its color.
+  const swatch = out.findAll(n => n.has("card")).map(c => c.find("sw-line") && c.find("sw-line").style["--k"]);
+  assert.deepEqual(swatch, ["var(--c2)", "var(--c1)", undefined, "var(--c3)", "var(--c4)"]);
+  // The table twin lists every account at noon and midnight over the 14 days.
+  assert.match(sum.find("tc-table").textContent, /Time Claude alex Claude work Codex team Codex studio/);
 });
-await test("provider-only quota, response age, gates, tiers and failed check",async()=>{
-  const {out}=await loaded(ranking);
-  const [a,b,c,,e]=out.findAll(n=>n.has("acct"));
-  assert.match(a.textContent,/Next Tier 2 Ahead of tier 1.*59% used.*Last proxied response, 40s ago.*76% used/);
-  assert.match(a.find("plot").attrs["aria-label"],/gate at 98%.*87% of the window elapsed/);
-  assert.equal(a.find("plot").findAll(n=>n.tagName==="line").length,4);
-  assert.match(b.textContent,/18% used.*Provider, 3m ago.*12% used.*Provider, 3m ago/);
-  assert.match(c.textContent,/Cooling down.*HTTP 429.*8m/);
-  assert.match(e.textContent,/Held back.*5-hour window 99% used, limit 90%/);
+
+await test("picking an account brings its line forward and survives a refresh", async () => {
+  const { out, els } = await loaded(ranking, [{ status: 200, body: ranking }]);
+  const pick = byFk(out, "pick:d");
+  pick.listeners.click();
+  const check = () => {
+    const sum = out.find("sum"), fig = sum.find("tc");
+    assert(fig.has("focus"));
+    assert(lines(sum).every(p => p.has("off") === (p.attrs["data-k"] !== "d")));
+    assert(sum.findAll(n => n.has("sum-item")).every(i => i.has("on") === (i.attrs["data-k"] === "d")));
+    assert.equal(byFk(sum, "pick:d").attrs["aria-pressed"], "true");
+  };
+  check();
+  await els["#refresh"].listeners.click();
+  check();
+  byFk(out, "pick:d").listeners.click();
+  assert(!out.find("sum").find("tc").has("focus"));
 });
-await test("missing quota, disabled accounts and headers-only mode",async()=>{
-  const p={provider:"claude",quota_supported:true,places:[{id:"1",label:"First",group:"no data"},{id:"2",label:"Second",group:"no data",usage_error:"The core's api-call route returned HTTP 404"}],not_offered:[{label:"Third",why:"Disabled"}]};
-  const {out}=await loaded({...ranking,providers:[p]});
-  assert.match(out.textContent,/The core decides.*No account has a quota reading.*First.*background.*Second.*HTTP 404.*Third Disabled/);
-  assert(!out.find("timeline") && !out.find("next"));
-  const off=await loaded({...ranking,providers:[p],rules:{...ranking.rules,usage_refresh_seconds:0}});
-  assert.match(off.out.textContent,/Provider checks are off/);
+
+await test("pinning a moment shows every account, survives a refresh, and Escape clears it", async () => {
+  const { out, els } = await loaded(ranking, [{ status: 200, body: ranking }]);
+  const hit = () => { const svg = out.find("sum").find("tc-box").children[0]; return svg.children[svg.children.length - 1]; };
+  hit().listeners.pointermove({ clientX: 200, pointerType: "mouse" });
+  hit().listeners.click();
+  const shown = () => {
+    const sum = out.find("sum"), tip = sum.find("tip");
+    assert(!sum.find("pinchip").hidden && /Pinned at/.test(sum.find("pinchip").textContent));
+    assert(!tip.hidden && tip.findAll(n => n.has("tr")).length === 4, "the tooltip lists every account");
+  };
+  shown();
+  const pinned = out.find("pinchip").textContent;
+  await els["#refresh"].listeners.click();
+  shown();
+  assert.equal(out.find("pinchip").textContent, pinned);
+  out.find("sum").find("tc-box").listeners.keydown(key("Escape"));
+  assert(out.find("pinchip").hidden && out.find("sum").find("tip").hidden);
 });
-await test("no account list, stale data and disabled or unknown routing",async()=>{
-  const empty=await loaded({...ranking,fetched_at:null,providers:[],decisions:[]});
-  assert.match(empty.out.textContent,/Waiting for the first account list.*None yet/);
-  for(const body of [{stale:true,error:"timeout"},{routing:{read:true,session_affinity:false}}]) {
-    const {out}=await loaded({...ranking,...body});
-    assert.match(out.textContent,body.stale?/timeout.*too old/:/Session affinity is off/);
-    assert(!out.find("next") && !out.find("event"));
+
+await test("account cards: status, charts, alerts and where readings came from", async () => {
+  const { out } = await loaded(ranking);
+  const [a, b, c, d, e] = out.findAll(n => n.has("card"));
+  assert(a.has("next") && d.has("next") && !b.has("next"));
+  assert.match(a.textContent, /^alex@example.com Claude · week resets .*, in 22h 15m Fast pace Next Tier 2 Ahead of tier 1 This week 59% used · 32% unused at reset Table/);
+  assert.match(a.textContent, /5-hour windows, last 24 hours 76% used · resets in 1h 55m Table .*Last proxied response, 40s ago$/);
+  assert.equal(a.findAll(n => n.tagName === "svg" && n.attrs.width).length, 2, "both charts draw");
+  assert.match(b.textContent, /No history yet/);
+  assert.match(b.textContent, /Provider, 3m ago$/);
+  assert.match(c.textContent, /backup@example.com Claude Cooling down Tier 3 Provider check failed\. The provider returned HTTP 429\. Next check in 8m\.$/);
+  assert.match(e.textContent, /Held back Tier 1 5-hour window 99% used, limit 90%\. New sessions go elsewhere until .*\. This week/);
+  assert(e.find("alert").has("held"));
+  // Amber starts 10 points below the gate: d's week reaches 98% before its reset.
+  assert.match(out.find("accounts").textContent, /Lines turn amber 10 points below a gate/);
+});
+
+await test("the status of each window: on track, near a gate, fast pace, at the gate", async () => {
+  const p = (id, week, five) => ({ id, label: id, group: "ready", week, five_hour: five });
+  const fast = { ...win(40, 3000, 0), gate_at: at(2000) };
+  const body = { ...ranking, providers: [{ provider: "claude", quota_supported: true, next: "g", places: [
+    p("g", win(40, 3000, 30), win(20, 100)), p("near", win(89, 3000, 5), win(20, 100)), p("fast", fast, win(20, 100)),
+    { ...p("gate", win(99, 3000, 0), win(20, 100)), group: "held back", reason: "Weekly window 99% used, limit 98%" },
+    p("unused", { used_percent: 0, running: false }, { used_percent: 0, running: false }),
+    p("refused", win(10, 3000, 80), { ...win(5, 100), blocked: true }),
+  ] }] };
+  const { out } = await loaded(body);
+  const pills = out.find("accounts").findAll(n => n.has("card")).map(c => c.find("pill").className.split(" ")[1] + " " + c.find("pill").textContent);
+  assert.deepEqual(pills, ["st-g On track", "st-a Near limit", "st-a Fast pace", "st-r Held back", "st-g Unused", "st-r Refused"]);
+});
+
+await test("a week that began minutes ago has no estimate yet", async () => {
+  const fresh = { used_percent: 1, running: true, starts_at: at(-20), resets_at: at(10080 - 20), source: "headers", observed_at: at(-1) };
+  const body = { ...ranking, history_error: "open /x/history.json.tmp: permission denied", providers: [{ provider: "claude", quota_supported: true, next: "f", places: [{ id: "f", label: "fresh@example.com", group: "ready", week: fresh, five_hour: win(1, 280) }] }] };
+  const { out } = await loaded(body);
+  assert.match(out.textContent, /Could not keep the usage history on disk\. open \/x\/history\.json\.tmp: permission denied/);
+  const sum = out.find("sum");
+  assert.equal(lines(sum).length, 1);
+  assert.equal(sum.findAll(n => n.has("proj")).length, 0, "no projection before an hour of the week");
+  assert.match(sum.find("sum-item").textContent, /1% now · no estimate yet/);
+  assert.match(out.find("card").textContent, /This week 1% used Table/);
+});
+
+await test("missing quota, disabled accounts and headers-only mode", async () => {
+  const p = { provider: "claude", quota_supported: true, places: [{ id: "1", label: "First", group: "no data" }, { id: "2", label: "Second", group: "no data", usage_error: "The core's api-call route returned HTTP 404" }, { id: "k", label: "Key", group: "no data", api_key: true }], not_offered: [{ id: "3", label: "Third", why: "Disabled" }] };
+  const { out } = await loaded({ ...ranking, providers: [p] });
+  assert.match(out.textContent, /Weekly use No subscription has a weekly window running\..*The core decides.*No account has a quota reading.*First.*background.*Second.*HTTP 404.*Key.*API keys report quota only on proxied responses.*Third Claude Disabled/);
+  assert(!lines(out).length && !out.find("next"));
+  const off = await loaded({ ...ranking, providers: [p], rules: { ...ranking.rules, usage_refresh_seconds: 0 } });
+  assert.match(off.out.textContent, /Provider checks are off/);
+});
+
+await test("no account list, stale data and disabled or unknown routing", async () => {
+  const empty = await loaded({ ...ranking, fetched_at: null, providers: [], decisions: [] });
+  assert.match(empty.out.textContent, /Waiting for the first account list.*None yet/);
+  assert(!empty.out.find("sum"));
+  for (const body of [{ stale: true, error: "timeout" }, { routing: { read: true, session_affinity: false } }]) {
+    const { out } = await loaded({ ...ranking, ...body });
+    assert.match(out.textContent, body.stale ? /timeout.*too old.*Last known accounts/ : /Session affinity is off/);
+    assert(!out.find("next") && !out.find("event") && !out.find("nextp"));
   }
-  const unknown=await loaded({...ranking,routing:{read:false,error:"HTTP 404"}});
-  assert.match(unknown.out.textContent,/routing settings.*HTTP 404/);
+  const unknown = await loaded({ ...ranking, routing: { read: false, error: "HTTP 404" } });
+  assert.match(unknown.out.textContent, /routing settings.*HTTP 404/);
 });
-await test("no forecast, all held, one account, no reset and refusal",async()=>{
-  const held=ranking.providers[1].places[1];
-  const p={provider:"codex",quota_supported:true,next:held.id,places:[held,{...held,id:"f",week:{used_percent:99,running:false}}]};
-  const {out}=await loaded({...ranking,providers:[p]});
-  assert.match(out.textContent,/Every account is held back.*No switch.*Reset time unknown/);
-  const fresh=await loaded({...ranking,providers:[{...p,places:[{...held,group:"ready",week:null,five_hour:{used_percent:0,running:false}},{...held,id:"f"}]}]});
-  assert.match(fresh.out.textContent,/Not enough usage or reset data.*Starts on the next request/);
-  const one=await loaded({...ranking,providers:[{...p,places:[held]}]});
-  assert.match(one.out.textContent,/only one available account/);
+
+await test("no forecast, all held, one account, no reset and refusal", async () => {
+  const held = ranking.providers[1].places[1];
+  const p = { provider: "codex", quota_supported: true, next: held.id, places: [held, { ...held, id: "f", week: { used_percent: 99, running: false } }] };
+  const { out } = await loaded({ ...ranking, providers: [p] });
+  assert.match(out.textContent, /Every account is held back.*No switch.*99% used · reset time unknown.*The weekly reset time is unknown/);
+  const fresh = await loaded({ ...ranking, providers: [{ ...p, places: [{ ...held, group: "ready", week: null, five_hour: { used_percent: 0, running: false } }, { ...held, id: "f" }] }] });
+  assert.match(fresh.out.textContent, /Not enough usage or reset data.*No reading for the weekly window yet.*No window running/);
+  const one = await loaded({ ...ranking, providers: [{ ...p, places: [held] }] });
+  assert.match(one.out.textContent, /only one available account/);
 });
-await test("routing totals and recent decisions",async()=>{
-  const {out}=await loaded(ranking);
-  assert.match(out.textContent,/Session affinity on/);
-  assert.match(out.find("routing").textContent,/fill-first.*Resets Next picked 2.*Core tiers picked 1/);
-  assert.match(out.find("choices").textContent,/Antigravity Left to the core No offered account has quota data/);
-  const full=await loaded({...ranking,decisions:Array(40).fill(ranking.decisions[0])});
-  assert.match(full.out.textContent,/Last 40 routing requests.*Show 35 more/);
+
+await test("routing totals and recent decisions", async () => {
+  const { out } = await loaded(ranking);
+  assert.match(out.textContent, /Session affinity on/);
+  assert.match(out.find("routing").textContent, /fill-first.*Resets Next picked 2.*Core tiers picked 1/);
+  assert.match(out.find("choices").textContent, /Antigravity Left to the core No offered account has quota data/);
+  const full = await loaded({ ...ranking, decisions: Array(40).fill(ranking.decisions[0]) });
+  assert.match(full.out.textContent, /Last 40 routing requests.*Show 35 more/);
 });
-await test("preserves other providers across refreshes and keeps last result on error",async()=>{
-  const {out,els}=await loaded(ranking,[{status:200,body:ranking},{throws:"Failed to fetch"}]);
-  const other=out.find("other");
-  assert.match(other.textContent,/3 accounts.*Antigravity.*MiniMax.*xAI/);
-  other.open=true; other.listeners.toggle();
+
+await test("tables, focus and a redraw that waits for the keyboard", async () => {
+  const { out, els, doc } = await loaded(ranking, [{ status: 200, body: ranking }, { status: 200, body: ranking }, { status: 200, body: ranking }]);
+  byFk(out, "table:sum").listeners.click();
+  assert(out.find("sum").find("tc").has("as-table"));
+  const go = byFk(out, "card:d");
+  go.listeners.click();
+  assert(out.findAll(n => n.has("card"))[3].scrolled && doc.activeElement === out.findAll(n => n.has("card"))[3]);
+  byFk(out, "pick:b").focus();
   await els["#refresh"].listeners.click();
-  assert(out.find("other")!==other && out.find("other").open);
+  assert(out.find("sum").find("tc").has("as-table") && byFk(out, "table:sum").textContent === "Chart", "the table stays a table");
+  assert(doc.activeElement === byFk(out, "pick:b") && doc.activeElement.isConnected, "focus comes back to the same button");
+  // With focus on a chart, a refresh waits until focus leaves it.
+  byFk(out, "table:sum").listeners.click();
+  const box = byFk(out, "chart:week:a"), before = out.find("sum");
+  box.focus();
   await els["#refresh"].listeners.click();
-  assert.match(els["#msg"].textContent,/Failed to fetch/);
-  assert.match(out.textContent,/alex@example.com/);
+  assert.equal(out.find("sum"), before, "no redraw under the keyboard");
+  doc.activeElement = doc.body;
+  out.listeners.focusout();
+  await tick(100);
+  assert.notEqual(out.find("sum"), before);
+  assert(!out.find("sum").find("tc").has("as-table"));
 });
-await test("sign-in, typed key and 401 cleanup",async()=>{
-  const session={};
-  const {els,calls,out}=page({session,responses:[{status:200,body:ranking},{status:401}]});
+
+await test("preserves other providers across refreshes and keeps last result on error", async () => {
+  const { out, els } = await loaded(ranking, [{ status: 200, body: ranking }, { throws: "Failed to fetch" }]);
+  const other = out.find("other");
+  assert.match(other.textContent, /3 accounts.*Antigravity.*MiniMax.*xAI/);
+  other.open = true; other.listeners.toggle();
+  await els["#refresh"].listeners.click();
+  assert(out.find("other") !== other && out.find("other").open);
+  await els["#refresh"].listeners.click();
+  assert.match(els["#msg"].textContent, /Failed to fetch/);
+  assert.match(out.textContent, /alex@example.com/);
+});
+
+await test("sign-in, typed key and 401 cleanup", async () => {
+  const session = {};
+  const { els, calls, out } = page({ session, responses: [{ status: 200, body: ranking }, { status: 401 }] });
   assert(!els["#signin"].hidden && !calls.length);
-  els["#key"].value=" typed ";
-  els["#signin"].listeners.submit({preventDefault(){}}); await tick();
-  assert(calls[0].auth==="Bearer typed" && session["resetfirst-key"]==="typed" && els["#signin"].hidden && !els["#key"].value);
+  els["#key"].value = " typed ";
+  els["#signin"].listeners.submit({ preventDefault() {} }); await tick();
+  assert(calls[0].auth === "Bearer typed" && session["resetfirst-key"] === "typed" && els["#signin"].hidden && !els["#key"].value);
   await els["#refresh"].listeners.click();
   assert(!els["#signin"].hidden && els["#refresh"].hidden && !("resetfirst-key" in session) && !out.children.length);
 });
-await test("Management Center remembered key and theme",async()=>{
+
+await test("Management Center remembered key and theme", async () => {
   const seed = new TextEncoder().encode("cli-proxy-api-webui::secure-storage|proxy.example:8317");
   const plain = new TextEncoder().encode(JSON.stringify({ state: { managementKey: "panel-key" } }));
   const enc = "enc::v2::" + btoa(String.fromCharCode(...plain.map((b, i) => b ^ seed[i % seed.length])));
-  for(const theme of ["dark","white"]) {
-    const {calls,root}=page({local:{"cli-proxy-auth":enc,"cli-proxy-theme":JSON.stringify({state:{theme}})},responses:[{status:200,body:ranking}]});
+  for (const theme of ["dark", "white"]) {
+    const { calls, root } = page({ local: { "cli-proxy-auth": enc, "cli-proxy-theme": JSON.stringify({ state: { theme } }) }, responses: [{ status: 200, body: ranking }] });
     await tick();
-    assert.equal(calls[0].auth,"Bearer panel-key");
-    assert.equal(root.attrs["data-theme"],theme==="dark"?"dark":"light");
+    assert.equal(calls[0].auth, "Bearer panel-key");
+    assert.equal(root.attrs["data-theme"], theme === "dark" ? "dark" : "light");
   }
 });
+
+console.log(passed + " tests passed");

@@ -72,6 +72,7 @@ plugins:
       management_url: "$MOCK"
       management_key: "$MGMT"
       refresh_seconds: 5
+      history_file: "$(native "$W/history.json")"
 EOF
 
 "$MOCK_BIN" -listen "127.0.0.1:$MPORT" -key "$MGMT" -registry "$(native "$(cd .. && pwd)/registry.json")" >"$W/mock.log" 2>&1 &
@@ -207,5 +208,15 @@ ask s4
 decisions
 [ "$(js 'd.decisions[0].chosen')" = "${IDS[0]}" ] || fail "the plugin should have chosen ${IDS[0]}: ${BODY:0:400}"
 echo "ok: a new session went to the next account ($SERVED)"
+
+# Each account's quota history goes to history_file, so the status page's
+# charts survive a restart. An account's first reading is written at once.
+history_has() { node -e 'const fs = require("fs"); const h = fs.existsSync(process.argv[1]) ? JSON.parse(fs.readFileSync(process.argv[1], "utf8")).accounts || {} : {}; process.stdout.write(String(process.argv.slice(2).every(id => (h[id] || []).length > 0)))' "$(native "$W/history.json")" "$@"; }
+for _ in $(seq 1 20); do
+  [ "$(history_has "${IDS[@]}")" = true ] && break
+  sleep 1
+done
+[ "$(history_has "${IDS[@]}")" = true ] || fail "the history file should hold all three accounts: $(cat "$W/history.json" 2>&1 | head -c 600)"
+echo "ok: the plugin keeps each account's quota history in its history file"
 
 echo "smoke test passed on $OS/$ARCH"

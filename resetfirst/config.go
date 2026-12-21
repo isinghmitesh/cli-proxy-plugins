@@ -22,6 +22,7 @@ type Config struct {
 	Gate5h              *float64 `yaml:"gate_5h"`
 	Gate7d              *float64 `yaml:"gate_7d"`
 	TieHours            *float64 `yaml:"tie_hours"`
+	HistoryFile         string   `yaml:"history_file"`
 }
 
 const (
@@ -31,6 +32,7 @@ const (
 	defaultGate5h       = 90
 	defaultGate7d       = 98
 	defaultTieHours     = 12
+	defaultHistoryFile  = "~/.config/resetfirst/history.json"
 )
 
 // rules are the ranking settings.
@@ -48,6 +50,7 @@ type settings struct {
 	refresh      time.Duration
 	usageRefresh time.Duration
 	rules        rules
+	historyFile  string // absolute; empty when the default needs a home folder the core doesn't have
 }
 
 func parseConfig(raw []byte) (settings, error) {
@@ -110,6 +113,16 @@ func parseConfig(raw []byte) (settings, error) {
 			return settings{}, fmt.Errorf("resetfirst config: tie_hours must be between 0 and 168")
 		}
 		s.rules.tie = time.Duration(*c.TieHours * float64(time.Hour))
+	}
+	hf := strings.TrimSpace(c.HistoryFile)
+	if hf == "" {
+		// Without a home folder the default can't resolve, and history stays
+		// in memory. The status page says so.
+		if p := expandHome(defaultHistoryFile); filepath.IsAbs(p) {
+			s.historyFile = p
+		}
+	} else if s.historyFile = expandHome(hf); !filepath.IsAbs(s.historyFile) {
+		return settings{}, fmt.Errorf("resetfirst config: history_file %q must be an absolute path or start with ~/", hf)
 	}
 	return s, nil
 }

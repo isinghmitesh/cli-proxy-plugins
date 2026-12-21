@@ -339,7 +339,9 @@ fetch() {
 }
 rtk_install() {
   [ -n "$PW_VERSION" ] || return 0
-  command -v rtk >/dev/null 2>&1 || [ -d "$CLAUDE_DIR/context-mode/sessions" ] || return 0
+  # context-mode 2 logs to $CONTEXT_MODE_DATA_DIR or ~/.context-mode, earlier versions to Claude Code's folder.
+  command -v rtk >/dev/null 2>&1 || [ -d "${CONTEXT_MODE_DATA_DIR:-$HOME/.context-mode}/projects" ] \
+    || [ -d "$CLAUDE_DIR/context-mode/sessions" ] || return 0
   claude_installed || [ -d "$CLAUDE_DIR" ] || return 0
   if ! command -v sqlite3 >/dev/null 2>&1 || [ "$(sqlite3 :memory: 'select json_array(1)' 2>/dev/null)" != "[1]" ]; then
     say "  rtk and context-mode: Pulls Weight can't read their logs here without sqlite3 3.38 or newer, skipped"
@@ -375,7 +377,8 @@ rtk_undo() {
     json_edit "$f" "[[\"delhook\",[\"hooks\",\"Stop\"],\"$PW_HOOK\"],[\"prune\",[\"hooks\"]]]" || return 1
     say "  rtk and context-mode: removed the Pulls Weight reporter from $f"
   fi
-  rm -f "$PW_REPORTER" "$PW_DIR/rtk-cursor" "$PW_DIR/ctx-stamp" "$PW_DIR/.ctx-start" "$PW_DIR/.ctx-files" "$PW_DIR/.ctx-rows"
+  rm -f "$PW_REPORTER" "$PW_DIR/rtk-cursor" "$PW_DIR/ctx-stamp" "$PW_DIR/.ctx-start" "$PW_DIR/.ctx-files" "$PW_DIR/.ctx-rows" \
+    "$PW_DIR/.ctx-sql" "$PW_DIR/report.log" "$PW_DIR/report.log.tmp"
   rmdir "$PW_DIR/.rtk-lock" 2>/dev/null || true
   rmdir "$PW_DIR" 2>/dev/null || true
 }

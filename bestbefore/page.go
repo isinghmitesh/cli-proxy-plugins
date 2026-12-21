@@ -25,6 +25,7 @@ h1,h2,h3,p{margin:0}h2{font-size:18px;letter-spacing:-.25px}h3{font-size:15px}
 h2.lead{font-size:26px;letter-spacing:-.7px}.after-top{margin-top:30px}
 button,input{font:inherit;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);padding:7px 14px}
 button,summary{cursor:pointer;font-weight:600}button:hover,summary:hover{color:var(--accent)}
+button:disabled,button:disabled:hover{cursor:default;color:var(--muted)}#refresh{min-width:9.5em}
 :focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 .signin{max-width:470px;margin:48px auto}.signin p{margin:6px 0 20px}.signin .row{margin-top:6px}.signin input{flex:1}.primary,.primary:hover{background:var(--ink);color:var(--panel)}
 #msg:not(:empty),.alert{padding:11px 15px;margin:12px 0;border-radius:9px}.alert,.err{color:var(--warn);background:var(--notice)}
@@ -1361,10 +1362,23 @@ function show(d) {
   render(d);
 }
 const flush = () => setTimeout(() => { if (pending && !interacting()) show(pending); }, 60);
-let busy = false;
+// The page rereads the plugin every 10 minutes while it's visible. The
+// Refresh button rereads it sooner, but only a minute after the last read.
+const AUTO = 10 * M, LOCK = M;
+let busy = false, triedAt = 0, gotAt = 0;
+function lock() {
+  const b = $("#refresh"), wait = Math.ceil((triedAt + LOCK - Date.now()) / 1000);
+  b.disabled = wait > 0;
+  b.textContent = wait > 0 ? "Refresh in " + wait + "s" : "Refresh";
+}
+function stamp() {
+  if (last) $("#updated").textContent = last.fetched_at ? "Updated " + ago(last.fetched_at, Date.parse(last.now) + Date.now() - gotAt) : "No update yet";
+}
 async function refresh() {
   if (!key || busy) return;
   busy = true;
+  triedAt = Date.now();
+  lock();
   if (!last) message("Loading the account order...");
   try {
     const r = await fetch("/v0/management/bestbefore/ranking", { cache: "no-store", headers: { Authorization: "Bearer " + key } });
@@ -1383,6 +1397,7 @@ async function refresh() {
     if (!r.ok) throw new Error("HTTP " + r.status);
     const d = await r.json();
     last = d;
+    gotAt = Date.now();
     $("#signin").hidden = true;
     $("#refresh").hidden = false;
     message("");
@@ -1400,7 +1415,7 @@ $("#signin").addEventListener("submit", e => {
   try { sessionStorage.setItem("bestbefore-key", key); } catch (e) {}
   refresh();
 });
-$("#refresh").addEventListener("click", refresh);
+$("#refresh").addEventListener("click", () => Date.now() < triedAt + LOCK ? undefined : refresh());
 $("#out").addEventListener("pointerout", flush);
 $("#out").addEventListener("focusout", flush);
 // A tap outside a chart closes its tooltip on touch screens.
@@ -1416,7 +1431,13 @@ document.addEventListener("keydown", e => {
 });
 if (!key) key = appKey();
 if (key) refresh(); else $("#signin").hidden = false;
-setInterval(() => { if (!document.hidden) refresh(); }, 15000);
+// Each second counts down the lock and ages "Updated". A tab that was
+// hidden past its 10 minutes rereads as soon as it's shown.
+setInterval(() => {
+  lock();
+  stamp();
+  if (!document.hidden && Date.now() - triedAt >= AUTO) refresh();
+}, 1000);
 </script>
 </body>
 </html>

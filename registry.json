@@ -6,7 +6,7 @@
       "name": "Fair Share",
       "description": "Gives each teammate their own API key, with dollar, running-request, per-minute and model limits, plus a Fable switch and Fable budget on top of the pooled accounts. Includes a usage page and one-command agent setup for Mac, Linux and Windows.",
       "author": "isinghmitesh",
-      "version": "0.15.0",
+      "version": "0.15.1",
       "repository": "https://github.com/isinghmitesh/cli-proxy-plugins",
       "logo": "https://raw.githubusercontent.com/isinghmitesh/cli-proxy-plugins/main/fairshare/logo.svg",
       "homepage": "https://github.com/isinghmitesh/cli-proxy-plugins/tree/main/fairshare",
@@ -22,36 +22,74 @@
           {
             "goos": "darwin",
             "goarch": "arm64",
-            "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/fairshare-v0.15.0/fairshare_0.15.0_darwin_arm64.zip",
-            "sha256": "4983520f3dec5a68f045ec484432f8dad381c4b211f4ea6fb9e5c3c2884841f9"
+            "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/fairshare-v0.15.1/fairshare_0.15.1_darwin_arm64.zip",
+            "sha256": "330a504fed7a83d19e9b508cd50bc6dafb487f3798e4080654501e699febd93a"
           },
           {
             "goos": "linux",
             "goarch": "amd64",
-            "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/fairshare-v0.15.0/fairshare_0.15.0_linux_amd64.zip",
-            "sha256": "f56840c8dfae684db296a27d1730ea42b32085ca5bedae650f5ec0a74c667f8d"
+            "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/fairshare-v0.15.1/fairshare_0.15.1_linux_amd64.zip",
+            "sha256": "9646c36a974734e1be1d95cc47f3a03c6553a80d62744807e0dbe9a547382671"
           },
           {
             "goos": "linux",
             "goarch": "arm64",
-            "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/fairshare-v0.15.0/fairshare_0.15.0_linux_arm64.zip",
-            "sha256": "4e87afa26ff3cdb78bfffbe5f55d1e0bf707923280ede2858dad3d830efc78fe"
+            "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/fairshare-v0.15.1/fairshare_0.15.1_linux_arm64.zip",
+            "sha256": "36bf224fa74b63f8c37ddea99bd06f9bc15e1d8eae1d871f7d67de964d2689fc"
           },
           {
             "goos": "windows",
             "goarch": "amd64",
-            "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/fairshare-v0.15.0/fairshare_0.15.0_windows_amd64.zip",
-            "sha256": "5b258035f9b423bff458da15f03cf805ade3e9a88a2722e12fccd6742772c3c7"
+            "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/fairshare-v0.15.1/fairshare_0.15.1_windows_amd64.zip",
+            "sha256": "d35e9379ab5afe93172ed752d6bdd61f58e340669e64e043b2ec3d9b801d6a65"
           },
           {
             "goos": "windows",
             "goarch": "arm64",
-            "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/fairshare-v0.15.0/fairshare_0.15.0_windows_arm64.zip",
-            "sha256": "ea5de60a02ac95df85e0fff2e63de327cd386e23056225cd0deaee1f45aad65a"
+            "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/fairshare-v0.15.1/fairshare_0.15.1_windows_arm64.zip",
+            "sha256": "b9a2d47dedfa7912ab6038fd6f7dbe22ae84a9b45365c97dee1e8ddc8f20bd93"
           }
         ]
       },
       "versions": [
+        {
+          "version": "0.15.0",
+          "install": {
+            "type": "direct",
+            "artifacts": [
+              {
+                "goos": "darwin",
+                "goarch": "arm64",
+                "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/fairshare-v0.15.0/fairshare_0.15.0_darwin_arm64.zip",
+                "sha256": "4983520f3dec5a68f045ec484432f8dad381c4b211f4ea6fb9e5c3c2884841f9"
+              },
+              {
+                "goos": "linux",
+                "goarch": "amd64",
+                "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/fairshare-v0.15.0/fairshare_0.15.0_linux_amd64.zip",
+                "sha256": "f56840c8dfae684db296a27d1730ea42b32085ca5bedae650f5ec0a74c667f8d"
+              },
+              {
+                "goos": "linux",
+                "goarch": "arm64",
+                "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/fairshare-v0.15.0/fairshare_0.15.0_linux_arm64.zip",
+                "sha256": "4e87afa26ff3cdb78bfffbe5f55d1e0bf707923280ede2858dad3d830efc78fe"
+              },
+              {
+                "goos": "windows",
+                "goarch": "amd64",
+                "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/fairshare-v0.15.0/fairshare_0.15.0_windows_amd64.zip",
+                "sha256": "5b258035f9b423bff458da15f03cf805ade3e9a88a2722e12fccd6742772c3c7"
+              },
+              {
+                "goos": "windows",
+                "goarch": "arm64",
+                "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/fairshare-v0.15.0/fairshare_0.15.0_windows_arm64.zip",
+                "sha256": "ea5de60a02ac95df85e0fff2e63de327cd386e23056225cd0deaee1f45aad65a"
+              }
+            ]
+          }
+        },
         {
           "version": "0.14.0",
           "install": {
@@ -494,7 +532,7 @@
       "name": "Best Before",
       "description": "Binds each new session to the pooled Claude or Codex account whose weekly quota resets soonest, so quota left on an account gets used before it resets. The 5-hour window breaks ties and holds back accounts near their limit. Running sessions keep their account. The status page charts each account's weekly use over the last 7 days and the next 7, marks each account green, amber or red, and shows the next account, projected switches and how much quota may expire unused.",
       "author": "isinghmitesh",
-      "version": "0.7.1",
+      "version": "0.8.0",
       "repository": "https://github.com/isinghmitesh/cli-proxy-plugins",
       "logo": "https://raw.githubusercontent.com/isinghmitesh/cli-proxy-plugins/main/bestbefore/logo.svg",
       "homepage": "https://github.com/isinghmitesh/cli-proxy-plugins/tree/main/bestbefore",
@@ -510,36 +548,74 @@
           {
             "goos": "darwin",
             "goarch": "arm64",
-            "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/bestbefore-v0.7.1/bestbefore_0.7.1_darwin_arm64.zip",
-            "sha256": "5db65a1910a72a756f6c1a611e86f837a6aabdb64e92b010c02aa16f37419b66"
+            "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/bestbefore-v0.8.0/bestbefore_0.8.0_darwin_arm64.zip",
+            "sha256": "e57c55ea4f8386dcf4def3a83e72a51b26232f66f65460a7c7691838254afa40"
           },
           {
             "goos": "linux",
             "goarch": "amd64",
-            "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/bestbefore-v0.7.1/bestbefore_0.7.1_linux_amd64.zip",
-            "sha256": "41e94e3b381b39981f8d109e77cf2f1933d15c0cfa16b4bb532c32bb407dda94"
+            "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/bestbefore-v0.8.0/bestbefore_0.8.0_linux_amd64.zip",
+            "sha256": "925ddeba9de6a41f16aa6d74fdf9e8039e3d7e1772feb5fdafb266c3209b4879"
           },
           {
             "goos": "linux",
             "goarch": "arm64",
-            "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/bestbefore-v0.7.1/bestbefore_0.7.1_linux_arm64.zip",
-            "sha256": "18de197ad39789916348bd0b3301abe757a2b9d1a4b3de3d2f06500584bb1b00"
+            "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/bestbefore-v0.8.0/bestbefore_0.8.0_linux_arm64.zip",
+            "sha256": "e5c9aeded45290d53b9f745b16c1dae41bfa7ad609aab033494ac5b66f6654d4"
           },
           {
             "goos": "windows",
             "goarch": "amd64",
-            "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/bestbefore-v0.7.1/bestbefore_0.7.1_windows_amd64.zip",
-            "sha256": "a65ebc5d6a2f9c6517b6466b9e22f14d2b8ccf75dba127ae4255e2d8cea45ac3"
+            "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/bestbefore-v0.8.0/bestbefore_0.8.0_windows_amd64.zip",
+            "sha256": "dc989f29829929cf72887b4036b87f6d98c38e46d25d5317da52712ff098d5ab"
           },
           {
             "goos": "windows",
             "goarch": "arm64",
-            "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/bestbefore-v0.7.1/bestbefore_0.7.1_windows_arm64.zip",
-            "sha256": "129bc711458486b895d024dde1fb6c1bf427ed44000b86993626b7dc893772d8"
+            "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/bestbefore-v0.8.0/bestbefore_0.8.0_windows_arm64.zip",
+            "sha256": "f511f30eac5c4f95d9f7708a695df4dc42c002a6b87ecd578392d9b3a82d2eff"
           }
         ]
       },
       "versions": [
+        {
+          "version": "0.7.1",
+          "install": {
+            "type": "direct",
+            "artifacts": [
+              {
+                "goos": "darwin",
+                "goarch": "arm64",
+                "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/bestbefore-v0.7.1/bestbefore_0.7.1_darwin_arm64.zip",
+                "sha256": "5db65a1910a72a756f6c1a611e86f837a6aabdb64e92b010c02aa16f37419b66"
+              },
+              {
+                "goos": "linux",
+                "goarch": "amd64",
+                "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/bestbefore-v0.7.1/bestbefore_0.7.1_linux_amd64.zip",
+                "sha256": "41e94e3b381b39981f8d109e77cf2f1933d15c0cfa16b4bb532c32bb407dda94"
+              },
+              {
+                "goos": "linux",
+                "goarch": "arm64",
+                "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/bestbefore-v0.7.1/bestbefore_0.7.1_linux_arm64.zip",
+                "sha256": "18de197ad39789916348bd0b3301abe757a2b9d1a4b3de3d2f06500584bb1b00"
+              },
+              {
+                "goos": "windows",
+                "goarch": "amd64",
+                "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/bestbefore-v0.7.1/bestbefore_0.7.1_windows_amd64.zip",
+                "sha256": "a65ebc5d6a2f9c6517b6466b9e22f14d2b8ccf75dba127ae4255e2d8cea45ac3"
+              },
+              {
+                "goos": "windows",
+                "goarch": "arm64",
+                "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/bestbefore-v0.7.1/bestbefore_0.7.1_windows_arm64.zip",
+                "sha256": "129bc711458486b895d024dde1fb6c1bf427ed44000b86993626b7dc893772d8"
+              }
+            ]
+          }
+        },
         {
           "version": "0.7.0",
           "install": {

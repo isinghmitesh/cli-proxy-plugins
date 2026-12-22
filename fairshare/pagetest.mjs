@@ -26,11 +26,11 @@ class Node_ {
   // Only tag names, which is all the page asks for.
   querySelector(tag) { for (const c of this.children) { const r = c.find?.(n => n.tagName === tag); if (r) return r; } return null; }
 }
-function makeEnv({ stored, usageStatus = 200, putStatus = 200, publicURL = "", weakEtag = false, conflict = false, users, me, accepted = true, prices, prefs = {}, framed = false }) {
+function makeEnv({ stored, usageStatus = 200, putStatus = 200, weakEtag = false, conflict = false, users, me, accepted = true, prices, prefs = {}, framed = false }) {
   const ids = {};
   for (const id of ["signin", "key", "admin", "msg", "out", "editor", "who", "bar", "updated", "refresh", "signout"]) ids[id] = Object.assign(new Node_(id), { id });
   const calls = [];
-  const cfg = { enabled: true, limit_5h: 40, limit_7d: 400, users: [{ name: "alice", key: "k".repeat(30) }], ...(publicURL ? { public_url: publicURL, agy_model: "Gemini 4 Hydrogen (High)", agy_models: ["claude-opus-5-5", "gpt-6.1-sol"] } : {}) };
+  const cfg = { enabled: true, limit_5h: 40, limit_7d: 400, users: [{ name: "alice", key: "k".repeat(30) }] };
   const store = { ...(stored === undefined ? {} : { "cli-proxy-auth": stored }), ...prefs };
   const handlers = {}, copied = [];
   const media = { matches: false, addEventListener: (event, fn) => { handlers[event] = fn; } };
@@ -102,45 +102,23 @@ const submit = ids => ids.editor.find(n => n.tagName === "form").onsubmit({ prev
 const escape = ids => { let stop = false; ids.editor.listeners.cancel({ preventDefault() { stop = true; } }); if (!stop) ids.editor.close(); };
 const puts = calls => calls.filter(c => c.method === "PUT").length;
 
-await run("app key signs in as admin", { stored: MK, publicURL: "https://host.example.ts.net/" }, async ({ ids, calls, api }) => {
+await run("app key signs in as admin", { stored: MK }, async ({ ids, calls, api, copied }) => {
   assert(calls[0]?.path === "/v0/management/fairshare/usage" && calls[0].auth === "Bearer mgmt-key-123", "first call " + JSON.stringify(calls[0]));
   assert(ids.signin.hidden === true, "sign-in form should be hidden");
   assert(ids.out.text.includes("Last 7 days") && button(ids, "Edit")?.ariaLabel === "Edit alice", "admin columns missing");
   await api.addUser("carol");
   const t = ids.out.text;
-  assert(t.includes("ANTHROPIC_BASE_URL=https://host.example.ts.net\n"), "base url not public_url: " + t.slice(t.indexOf("Claude"), t.indexOf("Claude") + 120));
-  assert(t.includes("checks for Claude Code, Codex and agy, installs any missing ones"), "setup install/skip text missing");
-  assert(t.includes("replace sh with sh -s -- --no-install") && t.includes("add -NoInstall before the closing quote"), "opt-out hint missing");
-  assert(t.includes("Usage page: https://host.example.ts.net/v0/resource/plugins/fairshare/usage"), "usage link wrong");
-  const vars = "FAIRSHARE_URL=https://host.example.ts.net FAIRSHARE_KEY=sk-team-" + "ab".repeat(24) +
-    " FAIRSHARE_AGY_MODEL='Gemini 4 Hydrogen (High)' FAIRSHARE_AGY_MODELS='claude-opus-5-5 gpt-6.1-sol' sh";
-  assert(t.includes("curl -fsSL " + SCRIPTS + "setup.sh | " + vars + "\n"), "one-line setup missing: " + t.slice(t.indexOf("curl"), t.indexOf("curl") + 260));
-  assert(t.includes("export GOOGLE_GEMINI_BASE_URL=https://host.example.ts.net\n") && t.includes('"model": "Gemini 4 Hydrogen (High)"'), "agy lines missing");
-  assert(t.includes("The one-step setup does this if T3 Code has run on this computer.") &&
-    t.includes("sign-in method to \"Gemini API key\" and its API key to sk-team-" + "ab".repeat(24) + "\n") &&
-    t.includes("add GOOGLE_GEMINI_BASE_URL=https://host.example.ts.net to the provider's environment variables.") &&
-    t.includes("Then pick the model the one-step setup printed, or another Gemini model the proxy serves."), "T3 Code lines missing");
-  const ps = 'powershell -NoProfile -Command "[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072; & ([scriptblock]::Create((irm ' + SCRIPTS + 'setup.ps1))) ';
-  const psLine = t.split("\n").find(l => l.startsWith("  " + ps + "-Url "));
-  assert(psLine === "  " + ps + "-Url https://host.example.ts.net -Key sk-team-" + "ab".repeat(24) +
-    " -AgyModel 'Gemini 4 Hydrogen (High)' -AgyModels 'claude-opus-5-5 gpt-6.1-sol'\"", "Windows setup line wrong: " + psLine);
-  // Command Prompt and PowerShell would change these inside the quotes.
-  assert(!/[$%`]/.test(psLine) && psLine.split('"').length === 3, "Windows line has characters a shell would change: " + psLine);
-  assert(t.includes("  Undo: " + ps + '-Undo"\n'), "Windows undo line missing");
-  assert(t.includes("wget -qO- " + SCRIPTS + "setup.sh | " + vars + "\n"), "wget line missing");
-  assert(t.includes("  Undo: curl -fsSL " + SCRIPTS + "setup.sh | sh -s -- --undo\n"), "Mac undo line missing");
-  assert(!t.includes("/v0/resource/plugins/fairshare/setup"), "a setup line still points at the plugin");
-  for (const label of ["Copy Mac or Linux command", "Copy Windows command", "Copy all"]) {
-    assert(ids.out.find(n => n.tagName === "button" && n.ariaLabel === label), "button missing: " + label);
-  }
+  const newKey = "sk-team-" + "ab".repeat(24);
+  assert(t.split(newKey).length === 2, "the new key should show once");
+  assert(!/curl|powershell|setup/i.test(t), "setup commands are back on the page");
+  await ids.out.find(n => n.tagName === "button" && n.ariaLabel === "Copy carol's API key").onclick();
+  assert(copied.at(-1) === newKey, "copied " + copied.at(-1));
   assert(ids.bar.hidden === false && ids.who.textContent === "Admin" && ids.signin.hidden === true, "toolbar not shown after sign-in");
   assert(calls.some(c => c.method === "PUT"), "no PUT");
 });
-await run("no public_url falls back to page origin", { stored: MK }, async ({ ids, api }) => {
-  await api.addUser("dave");
-  const t = ids.out.text;
-  assert(t.includes("ANTHROPIC_BASE_URL=http://127.0.0.1:8317\n"), "fallback origin missing");
-  assert(t.includes("setup.sh | FAIRSHARE_URL=http://127.0.0.1:8317 FAIRSHARE_KEY=sk-team-" + "ab".repeat(24) + " sh\n"), "setup line without agy models wrong");
+// Team installers such as BacAlt's take the setup scripts' address from this line.
+await run("the page still names this version's setup scripts", {}, async () => {
+  assert(js.includes('const SCRIPTS = "' + SCRIPTS + '";'), "SCRIPTS line missing");
 });
 await run("wrong app key shows the form again after one try", { stored: MK, usageStatus: 401 }, async ({ ids, calls }) => {
   assert(calls.length === 1, "expected exactly one request, got " + calls.length);
@@ -160,22 +138,8 @@ await run("teammate sign-in still works", {}, async ({ ids, calls }) => {
   assert(calls[0]?.path === "/v1/models" && calls[0].auth === "Bearer sk-team-abc" && calls[0].usage === "1", "teammate call " + JSON.stringify(calls[0]));
   await new Promise(r => setImmediate(r));
   const t = ids.out.text;
-  assert(t.includes("Set up your coding agents") && t.includes(SCRIPTS + "setup.sh | FAIRSHARE_URL=http://127.0.0.1:8317 FAIRSHARE_KEY=sk-team-abc sh"), "teammate setup block missing: " + t.slice(0, 200));
-  assert(t.includes('setup.ps1))) -Url http://127.0.0.1:8317 -Key sk-team-abc"\n'), "teammate Windows line missing");
-  assert(t.includes("then pick a model with /model"), "teammate agy hint missing");
-});
-await run("teammate setup lines use the proxy's public_url and agy models", {
-  me: { as_of_ms: 1700000250000, costs_15m: Array(97).fill(0), requests_15m: Array(97).fill(0), series_end_ms: 1700000400000, bucket_seconds: 600,
-    series: Array.from({ length: 31 }, () => ({ cost: 0, requests: 0 })),
-    name: "zoe", spend_5h: 0, limit_5h: 40, spend_7d: 0, limit_7d: 400, requests_7d: 0, running: 0,
-    setup: { public_url: "https://host.example.ts.net", agy_model: "Gemini 4 Hydrogen (High)", agy_models: ["claude-opus-5-5"] } },
-}, async ({ ids }) => {
-  ids.key.value = "sk-team-abc"; ids.admin.checked = false;
-  ids.signin.listeners.submit({ preventDefault() {} });
-  await new Promise(r => setImmediate(r)); await new Promise(r => setImmediate(r));
-  const t = ids.out.text;
-  assert(t.includes("setup.sh | FAIRSHARE_URL=https://host.example.ts.net FAIRSHARE_KEY=sk-team-abc FAIRSHARE_AGY_MODEL='Gemini 4 Hydrogen (High)' FAIRSHARE_AGY_MODELS='claude-opus-5-5' sh"), "teammate line: " + t.slice(t.indexOf("curl"), t.indexOf("curl") + 240));
-  assert(t.includes("-Url https://host.example.ts.net -Key sk-team-abc -AgyModel 'Gemini 4 Hydrogen (High)' -AgyModels 'claude-opus-5-5'\""), "teammate Windows line");
+  assert(t.includes("Last 7 days"), "usage missing: " + t.slice(0, 200));
+  assert(!t.includes("sk-team-abc") && !/curl|powershell|set up/i.test(t), "a teammate's page shows a key or setup commands");
 });
 await run("a key the core accepts but Fair Share doesn't know is refused", {}, async ({ ids }) => {
   ids.key.value = "sk-core-key"; ids.admin.checked = false;
@@ -430,14 +394,14 @@ await run("teammate chart uses only me, with no admin controls", {}, async ({ id
   ids.signout.listeners.click();
   assert(!ids.signin.hidden && !ids.out.text && ids.bar.hidden, "sign out");
 });
-await run("manual admin sign-in and copy commands after refresh", {}, async ({ ids, api, copied }) => {
+await run("manual admin sign-in and copy a new key after refresh", {}, async ({ ids, api, copied }) => {
   ids.key.value = "test-admin"; ids.admin.checked = true; ids.signin.listeners.submit({ preventDefault() {} }); await flush();
   assert(ids.who.textContent === "Admin", "manual sign-in failed");
   button(ids, "+ Add person").onclick();
   dlgBox(ids, "Name").value = "sam";
   await submit(ids); await api.refresh();
-  for (const title of ["Copy Mac or Linux command", "Copy Windows command"]) await ids.out.find(n => n.ariaLabel === title).onclick();
-  assert(copied[0].includes("FAIRSHARE_KEY=sk-team-") && copied[1].includes(" -Key sk-team-"), "copy after refresh");
+  await ids.out.find(n => n.ariaLabel === "Copy sam's API key").onclick();
+  assert(copied[0] === "sk-team-" + "ab".repeat(24), "copy after refresh: " + copied[0]);
 });
 await run("disable, enable and remove from the dialog", { stored: MK }, async ({ ids, cfg, calls }) => {
   const enabled = () => dlgCheck(ids, "Key enabled");
@@ -641,7 +605,7 @@ await run("team defaults in the dialog", { stored: MK }, async ({ ids, cfg, call
   assert(cfg.rpm === 5 && cfg.limit_5h === 40 && !ids.editor.open && ids.msg.textContent === "Defaults saved.", "defaults not saved");
   assert(focused === button(ids, "Defaults"), "focus did not go back to Defaults");
 });
-const setupLink = (ids, name) => ids.out.find(n => n.tagName === "button" && n.ariaLabel === "Setup commands for " + name);
+const keyLink = (ids, name) => ids.out.find(n => n.tagName === "button" && n.ariaLabel === "API key for " + name);
 await run("add a person from the dialog", { stored: MK }, async ({ ids, calls }) => {
   button(ids, "+ Add person").onclick();
   const name = () => dlgBox(ids, "Name");
@@ -654,34 +618,31 @@ await run("add a person from the dialog", { stored: MK }, async ({ ids, calls })
   name().value = "sam";
   await submit(ids);
   assert(!ids.editor.open && ids.out.text.includes("Added sam") && focused?.className === "card newkey", "person not added, or focus not on the new key");
-  assert(setupLink(ids, "sam"), "no setup link for newly added person");
+  assert(keyLink(ids, "sam"), "no API key link for newly added person");
 });
-await run("an admin opens a person's setup commands again", { stored: MK, publicURL: "https://host.example.ts.net/" }, async ({ ids, calls, copied }) => {
-  const link = setupLink(ids, "alice");
-  assert(link?.text === "Setup commands" && link.className === "link" && link.ariaHasPopup === "dialog", "no setup link in alice's row");
+await run("an admin opens a person's API key again", { stored: MK }, async ({ ids, calls, copied }) => {
+  const link = keyLink(ids, "alice");
+  assert(link?.text === "API key" && link.className === "link" && link.ariaHasPopup === "dialog", "no API key link in alice's row");
   link.onclick();
   const t = ids.editor.text, k = "k".repeat(30);
-  assert(ids.editor.open && ids.editor.className === "wide" && t.includes("Setup commands for alice"), "setup dialog not open: " + t.slice(0, 80));
-  assert(t.includes("curl -fsSL " + SCRIPTS + "setup.sh | FAIRSHARE_URL=https://host.example.ts.net FAIRSHARE_KEY=" + k +
-    " FAIRSHARE_AGY_MODEL='Gemini 4 Hydrogen (High)' FAIRSHARE_AGY_MODELS='claude-opus-5-5 gpt-6.1-sol' sh"), "Mac or Linux line missing alice's key");
-  assert(t.includes("-Url https://host.example.ts.net -Key " + k + " -AgyModel"), "Windows line missing alice's key");
-  assert(t.includes("Key: " + k + "\n"), "key line missing");
+  assert(ids.editor.open && t.includes("API key for alice") && t.split(k).length === 2, "key dialog: " + t.slice(0, 120));
+  assert(!/curl|powershell|setup/i.test(t), "setup commands in the key dialog");
   assert(!t.includes("turned off"), "an enabled key got the warning");
-  assert(focused?.ariaLabel === "Copy Mac or Linux command", "focus should start on the first copy button, got " + focused?.ariaLabel);
+  assert(focused?.ariaLabel === "Copy alice's API key", "focus should start on the copy button, got " + focused?.ariaLabel);
   await focused.onclick();
-  assert(copied.at(-1)?.includes("FAIRSHARE_KEY=" + k), "copy did not copy alice's command");
+  assert(copied.at(-1) === k, "copied " + copied.at(-1));
   assert(!dlgButton(ids, "Cancel") && dlgButton(ids, "Done"), "a dialog with nothing to save should only have Done");
   await submit(ids);
-  assert(!ids.editor.open && focused === setupLink(ids, "alice"), "Done should close and return focus to the link");
+  assert(!ids.editor.open && focused === keyLink(ids, "alice"), "Done should close and return focus to the link");
   button(ids, "Edit").onclick();
-  assert(ids.editor.className === "" && dlgButton(ids, "Cancel"), "the edit dialog kept the setup dialog's width or lost Cancel");
-  assert(!puts(calls), "showing setup commands saved something");
+  assert(dlgButton(ids, "Cancel"), "the edit dialog lost Cancel");
+  assert(!puts(calls), "showing a key saved something");
 });
-await run("a turned-off key's setup commands warn first", { stored: MK }, async ({ ids, cfg, api }) => {
+await run("a turned-off API key warns first", { stored: MK }, async ({ ids, cfg, api }) => {
   cfg.users[0].disabled = true;
   await api.refresh();
-  setupLink(ids, "alice").onclick();
-  assert(ids.editor.text.includes("alice's key is turned off, so setup fails until you turn it on in Edit."), "no warning for a turned-off key");
+  keyLink(ids, "alice").onclick();
+  assert(ids.editor.text.includes("alice's key is turned off, so it won't work until you turn it on in Edit."), "no warning for a turned-off key");
 });
 await run("signing out closes the dialog", { stored: MK }, async ({ ids }) => {
   button(ids, "Edit").onclick();

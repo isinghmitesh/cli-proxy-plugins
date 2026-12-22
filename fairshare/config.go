@@ -29,7 +29,7 @@ type Config struct {
 	Users        []UserConf `yaml:"users"`
 	Prices       []Price    `yaml:"prices"`
 	// PublicURL is the address teammates use to reach the proxy.
-	// The usage page puts it in the setup lines for a new person.
+	// Team installers read it from teammateReport.
 	PublicURL string `yaml:"public_url"`
 	// AgyModel is the default model label setup.sh gives the Antigravity CLI,
 	// for example "Gemini 4 Hydrogen (High)". When it's empty, or the proxy's model

@@ -21,7 +21,8 @@ import (
 var pluginVersion = "0.0.0-dev"
 
 // usagePageHTML is the usage page with the mark and this build's version in its
-// header, and the address of this version's setup scripts.
+// header, and the address of this version's setup scripts, which team
+// installers read from the page.
 var usagePageHTML = []byte(strings.NewReplacer(
 	"{{mark}}", markPath,
 	"{{version}}", html.EscapeString(pluginVersion),
@@ -175,7 +176,7 @@ func registration(schema uint32) map[string]any {
 				field("price_sync", "boolean", true, "Download model prices from models.dev when the plugin starts, which happens after every EasyCLIProxyAPI update, and once a day. The download sends no usage data."),
 				field("app_prices_db", "string", "", "EasyCLIProxyAPI's usage.db, read (never written) for prices set or synced in the app. Empty means the app's usual folder. off skips it."),
 				field("data_file", "string", "~/.config/fairshare/usage.jsonl", "Where the last 7 days of team usage are kept."),
-				field("public_url", "string", "", "Address teammates use to reach the proxy, for example https://proxy.example.com. Used in the setup lines for a new person."),
+				field("public_url", "string", "", "Address teammates use to reach the proxy, for example https://proxy.example.com. Team installers read it with a person's key."),
 				field("agy_model", "string", "", "Default model label setup.sh gives the Antigravity CLI (agy), for example \"Gemini 4 Hydrogen (High)\". Empty, or a model the proxy doesn't list, picks the first of Gemini 4 Hydrogen, Neon, Carbon or 3.8 Flash (High) that it lists."),
 				field("agy_models", "array", []any{}, "Pool model IDs setup.sh adds to agy as extra models, for example claude-opus-5-5 or gpt-6.1-sol."),
 			},
@@ -395,8 +396,8 @@ const usageHeader = "X-Fairshare-Usage"
 // whole model reply, so they are passed over without decoding them.
 var modelListPrefix = []byte(`{"Kind":"model_list"`)
 
-// teammateReport is a teammate's own usage, plus the settings their setup
-// commands need.
+// teammateReport is a teammate's own usage, plus the settings a team
+// installer passes to the setup scripts.
 type teammateReport struct {
 	report
 	Setup setupSettings `json:"setup"`

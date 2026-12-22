@@ -14,7 +14,7 @@ const statusPage = `<!doctype html>
 :root[data-theme=dark]{color-scheme:dark;--bg:#0b1018;--wash:#15233a;--panel:#131a26;--ink:#f1f5fa;--muted:#a3b3c8;--line:#253043;--track:#293448;--sh:inset 0 1px 0 rgba(255,255,255,.045),0 18px 40px -22px rgba(0,0,0,.8);--bar:#338ced;--accent:#94c7ff;--soft:#213a57;--warn:#ffca88;--notice:#402f21;--good:#92e6bd;--ok:#173c35;--g-ink:#7fe0a0;--a-ink:#ffd27a;--r-ink:#ff9e9b;--n-ink:#aebdd0;--g-bg:#173a26;--a-bg:#3d2f10;--r-bg:#4a1d20;--n-bg:#263142;--c1:#338ced;--c2:#e24d8b;--c3:#9887ef;--c4:#00a888;--grid:#202a3a;--axis:#3a475c;--tip:rgba(238,243,249,.95);--tip-ink:#101620;--tip-muted:#4c5d72;--on-accent:#0b1018}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:radial-gradient(1100px 420px at 50% -140px,var(--wash),transparent) no-repeat var(--bg);-webkit-font-smoothing:antialiased;color:var(--ink);font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-.wrap{max-width:1160px;margin:auto;padding:24px 32px 48px}
+.wrap{max-width:1560px;margin:auto;padding:24px 32px 48px}
 [data-embedded] .wrap{padding-top:56px}
 header,.row,.spread,.brand,.keys{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 header,.spread{justify-content:space-between}
@@ -132,23 +132,32 @@ summary{font-size:15px}details details{margin-top:12px}.choices summary{font-siz
 .sum-head h2{font-size:21px}
 .sum-head .row{gap:8px}
 .sum>.sub{max-width:860px;margin-top:2px}
-.sum-grid{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:12px 20px;margin-top:12px;align-items:start}
-.sum-legend{display:flex;flex-direction:column;gap:6px;overflow-y:auto;overscroll-behavior:contain}
-.sum-legend.more{padding-right:8px}.sum-legend.more::-webkit-scrollbar{width:6px}.sum-legend.more::-webkit-scrollbar-thumb{background:var(--axis);border-radius:3px}
+.sum>.tc{margin-top:12px}
+.sum-order{margin-top:16px}
+.sum-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:27px;margin-bottom:6px}
+.sum-bar h3{font-size:14px}
+.sum-legend{display:flex;gap:22px;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x proximity}
+.sum-legend.more{padding-bottom:10px}.sum-legend.more::-webkit-scrollbar{height:6px}.sum-legend.more::-webkit-scrollbar-thumb{background:var(--axis);border-radius:3px}
 @supports not selector(::-webkit-scrollbar){.sum-legend.more{scrollbar-width:thin}}
 .sum-legend :focus-visible{outline-offset:-2px}
-.sum-more{display:flex;align-items:center;justify-content:center;gap:4px;width:100%;margin-top:6px;padding:3px 8px;font-size:12.5px;color:var(--muted)}
+.sum-prov{flex:var(--n) 0 calc(var(--n)*266px - 10px)}
+.sum-prov>.sub{position:sticky;left:0;display:inline-block;font-size:12.5px;margin-bottom:5px}
+.sum-row{display:flex;gap:10px}
+.sum-more{display:inline-flex;align-items:center;gap:4px;padding:3px 10px;font-size:12.5px;color:var(--muted)}
+.sum-more[hidden]{display:none}.sum-more.lose{color:var(--r-ink);border-color:var(--r)}
 .sum-more .ic{width:12px;height:12px}.sum-more.end .ic{transform:rotate(180deg)}
-.sum-item{position:relative;flex:none;border:1px solid var(--line);border-radius:13px;transition:border-color .15s,opacity .15s}
+.sum-item{position:relative;flex:1 1 0;min-width:0;max-width:400px;scroll-snap-align:start;border:1px solid var(--line);border-radius:13px;transition:border-color .15s,opacity .15s}
 .sum-item.lose-r{border-color:var(--r);background:color-mix(in srgb,var(--r) 7%,var(--panel))}
 .sum-item.lose-r .pill.st-r{color:#fff;background:#c42b2c}
 .sum-pick{display:flex;flex-direction:column;align-items:stretch;gap:4px;width:100%;border:0;background:none;padding:9px 12px;text-align:left;font-weight:400;border-radius:10px;color:var(--ink)}
 .sum-pick:hover{color:var(--ink)}
-.sum-pick .t{display:flex;align-items:center;gap:8px;min-width:0;padding-right:62px}
+.sum-pick .t{display:flex;align-items:center;gap:8px;min-width:0;padding-right:32px}
 .sum-pick .t b{font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sum-n{display:inline-flex;align-items:center;justify-content:center;flex:none;min-width:22px;height:22px;padding:0 6px;border-radius:99px;background:var(--soft);color:var(--ink);font-size:12.5px;font-weight:700;font-variant-numeric:tabular-nums}
+.sum-n.first{background:var(--accent);color:var(--on-accent)}
 .sum-pick .p{display:flex;gap:6px;flex-wrap:wrap}
 .sum-pick .n{font-size:12.5px;color:var(--muted)}.sum-pick .n strong{color:var(--ink);font-weight:650}
-.sum-go{position:absolute;top:8px;right:8px;padding:2px 8px;font-size:12px;color:var(--muted);display:inline-flex;align-items:center;gap:3px}
+.sum-go{position:absolute;top:8px;right:8px;padding:5px;color:var(--muted);display:inline-flex}
 .sum-go .ic{width:12px;height:12px}
 .sum-item:hover,.sum-item.on{border-color:var(--k)}
 .sum-item.on{box-shadow:0 0 0 1px var(--k) inset}
@@ -214,7 +223,7 @@ summary{font-size:15px}details details{margin-top:12px}.choices summary{font-siz
 .pill.act{color:var(--on-accent);background:var(--accent)}
 .card .alert.usenow{color:var(--accent);background:var(--soft)}
 a{color:var(--accent);font-weight:600;text-underline-offset:2px}
-@media(max-width:900px){.sum-grid{grid-template-columns:1fr}.rs-row{grid-template-columns:1fr;gap:6px}.rs-axis{grid-template-columns:1fr}.rs-days{grid-column:1}.rs-who .sub{padding-left:0}}
+@media(max-width:900px){.rs-row{grid-template-columns:1fr;gap:6px}.rs-axis{grid-template-columns:1fr}.rs-days{grid-column:1}.rs-who .sub{padding-left:0}}
 @media(max-width:800px){.wrap{padding:18px 16px 36px}.panel,.signin{padding:17px 16px}.routing{grid-template-columns:1fr}.choice{grid-template-columns:80px 1fr 2fr;gap:5px}.choice>:last-child{grid-column:2/-1}}
 @media(max-width:600px){h2.lead{font-size:22px}.after-top{margin-top:24px}header{margin-bottom:16px;gap:8px}header .row{gap:6px}.version{display:none}#updated{font-size:11px}.brand{font-size:15px}.brand svg{width:19px}button{padding:6px 10px}.choice{grid-template-columns:1fr 1fr}.choice>:nth-child(n+3){grid-column:1/-1}.otherrow{grid-template-columns:1fr auto;gap:4px}.otherrow>:nth-child(2){grid-row:2;grid-column:1/-1}.keys{font-size:12px}.summary .event{padding:10px}.routing .spread{gap:6px}.card-h .row{width:100%}}
 @media(prefers-reduced-motion:no-preference){.pulse{animation:pulse 2.4s ease-out infinite}@keyframes pulse{0%{r:4.5;opacity:.55}70%{r:11;opacity:0}100%{r:11;opacity:0}}}
@@ -641,12 +650,6 @@ function timeChart(spec) {
   box.addEventListener("focus", () => fig._hover && fig._hover.focus());
   box.addEventListener("blur", () => fig._hover && fig._hover.hide());
   fig._draw = () => drawTime(fig, box, tip, spec);
-  fig._resize = h => {
-    if (h === spec.height) return;
-    spec.height = h;
-    box.style.height = h + "px";
-    fig._w = 0;
-  };
   return fig;
 }
 // The narrowest a chart zooms: 1/200 of its full span, and never under 15 minutes.
@@ -855,7 +858,7 @@ function drawTime(fig, box, tip, spec) {
   });
 }
 function drawIn(root) {
-  for (const g of root.querySelectorAll(".sum-grid")) if (g._fit) g._fit();
+  for (const g of root.querySelectorAll(".sum-order")) if (g._fit) g._fit();
   for (const f of root.querySelectorAll("[data-chart]")) if (f._draw) f._draw();
 }
 
@@ -1036,11 +1039,11 @@ function identities(d) {
 }
 const inUse = (x, now) => !!(x.week && x.week.running && pace(x.week, now));
 const shortName = (p, x) => brand(p.provider) + " " + String(x.label).split("@")[0];
+const glide = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
 function jump(id) {
   const target = [...document.querySelectorAll(".accounts [data-acct]")].find(e => e.dataset.acct === id);
   if (!target) return;
-  const still = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
-  target.scrollIntoView({ behavior: still ? "auto" : "smooth", block: "start" });
+  target.scrollIntoView({ behavior: glide(), block: "start" });
   target.focus({ preventScroll: true });
   target.classList.remove("flash");
   void target.offsetWidth;
@@ -1083,17 +1086,15 @@ function lineOf(ctx, p, x, color, x0) {
   const gems = (x.resets || []).filter(q => q.expires_at && q.action !== "scoped").map(q => ms(q.expires_at));
   return { p, x, id: x.id, color, name: shortName(p, x), pts, proj, first, end: pw.end, endV, loss, losing, segs, gems, valueAt, segAt };
 }
-// Accounts the list shows before it scrolls, and the chart's least height.
-const SHOWN = 5, CHART = 330;
+// The height of the plot itself. Each account adds a status strip under it.
+const PLOT = 250;
 function weekUse(ctx) {
   const { d, now, ranked, ids } = ctx, g7 = d.rules.gate_7d;
   const x0 = now - 7 * D, x1 = now + 7 * D;
   // Routing order: by provider, the next account first.
   const entries = ranked.flatMap(p => all(p).map(x => ({ p, x })));
-  const running = entries.filter(e => inUse(e.x, now)).map(e => lineOf(ctx, e.p, e.x, ids.get(e.x.id), x0));
-  // Accounts whose status is red for expiring quota come first, so the list never hides one below its fold.
+  const lines = entries.filter(e => inUse(e.x, now)).map(e => lineOf(ctx, e.p, e.x, ids.get(e.x.id), x0));
   const urgent = l => { const st = statusOf(l.x, d); return !!st.lose && st.lv === "r"; };
-  const lines = running.filter(urgent).concat(running.filter(l => !urgent(l)));
   const idle = entries.filter(e => !lines.some(l => l.id === e.x.id));
   const sec = el("section", "panel sum");
   if (!lines.length) {
@@ -1128,9 +1129,9 @@ function weekUse(ctx) {
   }
   const grp = syncGroup();
   let picked = lines.some(l => l.id === ui.pick) ? ui.pick : null, hovered = null;
-  const legend = div("sum-legend");
+  const legend = div("sum-legend"), under = 32 + lines.length * 10, tall = 20 + PLOT + under;
   const fig = timeChart({
-    name: "sum", cls: "sumc", height: CHART, pad: { l: 34, r: 14, t: 20, b: 32 + lines.length * 10 }, x: [x0, x1], y: [0, 100], yTicks: [0, 50],
+    name: "sum", cls: "sumc", height: tall, pad: { l: 34, r: 14, t: 20, b: under }, x: [x0, x1], y: [0, 100], yTicks: [0, 50],
     bands: [{ from: g7 - WARN, to: g7, lv: "a", op: .1 }, { from: g7, to: 100, lv: "r", op: .16 }],
     xbands: [{ from: now, to: x1, op: .5 }].concat(first > x0 + 30 * M ? [{ from: x0, to: first, hatch: true, label: "No history yet" }] : []),
     xTicks: dayTicks(x0, x1).map(t => ({ at: t, label: fmt.day(t), anchor: "start", dx: 3 })), tickGap: 28, vgrid: true,
@@ -1157,6 +1158,7 @@ function weekUse(ctx) {
     label: "Weekly use of every subscription in use, over the last 7 days and the next 7. " + lines.map(l => l.name + ": " + l.x.week.used_percent + "% now, " + (l.x.week.gate_at ? "reaches the " + g7 + "% gate " + clock(l.x.week.gate_at) : l.endV == null ? "no estimate yet" : Math.round(100 - l.endV) + "% unused at the reset " + clock(l.x.week.resets_at))).join(". ") + ".",
     table: { cols: ["Time"].concat(lines.map(l => l.name)), rows },
   });
+  fig.style.setProperty("--list", tall + "px");
   // Picking an account brings its line forward and fades the others.
   function paint() {
     const k = hovered || picked;
@@ -1165,14 +1167,23 @@ function weekUse(ctx) {
       e.classList.toggle("off", !!k && e.dataset.k !== k);
       if (e.classList.contains("ar")) e.classList.toggle("on", e.dataset.k === k);
     }
-    for (const it of legend.children) if (it.dataset.k) {
+    for (const it of legend.querySelectorAll(".sum-item")) {
       it.classList.toggle("on", it.dataset.k === picked);
       it.querySelector(".sum-pick").setAttribute("aria-pressed", it.dataset.k === picked);
     }
     legend.classList.toggle("picking", !!picked);
   }
+  // The cards run left to right in the order accounts get new sessions, counted
+  // from 1 for each provider. A disabled account gets none, so it has no number.
+  const provs = new Map();
   for (const l of lines) {
     const x = l.x, w = x.week, next = selected(l.p, d) === x;
+    if (!provs.has(l.p)) {
+      const row = div("sum-row"), prov = div("sum-prov", el("span", "sub", brand(l.p.provider)), row);
+      provs.set(l.p, { row, prov, n: 0 });
+      legend.append(prov);
+    }
+    const group = provs.get(l.p), n = l.p.places.includes(x) ? ++group.n : 0;
     const pace_ = w.gate_at ? " · reaches " + g7 + "% " + clock(w.gate_at) : w.projected_unused_percent != null ? " · " + w.projected_unused_percent + "% unused at reset" : " · no estimate yet";
     // A bar of this week's use: solid now, faint to the reset at this pace, hatched
     // for what expires, and a red tick at the gate.
@@ -1189,50 +1200,48 @@ function weekUse(ctx) {
     }
     bar.append(endI, nowI, gateB);
     const pick = button("sum-pick", "pick:" + l.id,
-      div("t", el("i", "sw-line"), bold(x.label)),
+      div("t", n ? el("span", "sum-n" + (next ? " first" : ""), String(n)) : null, el("i", "sw-line"), bold(x.label)),
       div("p", statusPill(statusOf(x, d)), next ? nextPill() : null),
       bar,
       div("n m", el("span", "", el("strong", "", w.used_percent + "%"), " used"), el("span", "left", until(w.resets_at, now) + " left")),
       l.loss ? div("n need", needText(l.loss)) : null);
-    pick.title = brand(l.p.provider) + ", " + w.used_percent + "% now" + pace_ + ", resets " + clock(w.resets_at) + ". Click to pick out this account's line.";
+    pick.title = x.label + ", " + brand(l.p.provider) + (n ? " number " + n : "") + ", " + w.used_percent + "% now" + pace_ + ", resets " + clock(w.resets_at) + ". Click to pick out this account's line.";
     pick.addEventListener("click", () => { ui.pick = picked = picked === l.id ? null : l.id; paint(); });
     pick.addEventListener("pointerenter", () => { hovered = l.id; paint(); });
     pick.addEventListener("pointerleave", () => { hovered = null; paint(); });
-    const go = button("sum-go", "card:" + l.id, "Card", icon("down"));
+    const go = button("sum-go", "card:" + l.id, icon("down"));
     go.title = "Jump to this account's card";
     go.setAttribute("aria-label", x.label + ", " + brand(l.p.provider) + ". Jump to its card.");
     go.addEventListener("click", () => jump(x.id));
     const item = div("sum-item" + (urgent(l) ? " lose-r" : ""), pick, go);
     item.dataset.k = l.id;
     item.style.setProperty("--k", l.color);
-    legend.append(item);
+    group.row.append(item);
+    group.prov.style.setProperty("--n", group.row.children.length);
   }
 
-  // The list shows SHOWN accounts and scrolls for the rest. Beside it, the chart
-  // is as tall as the list, so neither leaves a gap under the other.
-  const side = div("sum-side", legend), grid = div("sum-grid", fig, side);
-  const hidden = lines.length - SHOWN, moreText = el("span"), more = button("sum-more", "more-accounts", moreText, icon("down"));
-  const atEnd = () => legend.scrollTop > 0 && legend.scrollTop + legend.clientHeight >= legend.scrollHeight - 2;
+  // The strip scrolls sideways when the cards don't fit. The button counts the
+  // cards past its right edge, and turns red when one of them is losing quota.
+  const moreText = el("span"), more = button("sum-more", "more-accounts", moreText, icon("next"));
+  const order = div("sum-order", div("sum-bar", el("h3", "", "Order for new sessions"), more), legend);
+  const fits = () => legend.scrollWidth <= legend.clientWidth + 2;
+  const atEnd = () => legend.scrollLeft + legend.clientWidth >= legend.scrollWidth - 2;
   const label = () => {
+    const edge = legend.getBoundingClientRect().right + 2;
+    const past = [...legend.querySelectorAll(".sum-item")].filter(i => i.getBoundingClientRect().right > edge);
+    const losing = past.filter(i => i.classList.contains("lose-r")).length;
+    more.hidden = fits();
+    legend.classList.toggle("more", !fits());
     more.classList.toggle("end", atEnd());
-    moreText.textContent = atEnd() ? "Back to top" : hidden + " more";
+    more.classList.toggle("lose", !atEnd() && losing > 0);
+    moreText.textContent = atEnd() ? "Back to the first" : past.length + " more" + (losing ? ", " + losing + " expiring" : "");
   };
-  if (hidden > 0) {
-    legend.classList.add("more");
-    side.append(more);
-    label();
-  }
-  legend.addEventListener("scroll", () => { ui.scroll = legend.scrollTop; label(); });
-  more.addEventListener("click", () => { legend.scrollTop = atEnd() ? 0 : legend.scrollHeight; });
-  grid._fit = () => {
-    const box = e => e.getBoundingClientRect(), items = legend.children;
-    const h = Math.ceil(box(items[Math.min(SHOWN, items.length) - 1]).bottom - box(items[0]).top);
-    if (!h) return; // the page is hidden, and showing it resizes it
-    legend.style.maxHeight = h + "px";
-    const tall = Math.max(CHART, Math.ceil(box(side).height));
-    grid.style.setProperty("--list", tall + "px");
-    fig._resize(box(side).left > box(fig).left ? tall : CHART);
-    legend.scrollTop = ui.scroll;
+  more.hidden = true;
+  legend.addEventListener("scroll", () => { ui.scroll = legend.scrollLeft; label(); });
+  more.addEventListener("click", () => legend.scrollTo({ left: atEnd() ? 0 : legend.scrollLeft + legend.clientWidth * .8, behavior: glide() }));
+  order._fit = () => {
+    if (!legend.clientWidth) return; // the page is hidden, and showing it resizes it
+    legend.scrollLeft = ui.scroll;
     label();
   };
 
@@ -1263,9 +1272,9 @@ function weekUse(ctx) {
     div("sum-head", titled("h2", "", "Weekly use", about("weekly use",
       "One line per subscription in use, with the last 7 days measured and the next 7 at the current pace. Each line ends at its weekly reset, and the bar above that point is quota that expires unused.",
       "Pace is use over the last 24 hours. In a week's last day, it's use over as much time as is left, and at least the last hour. An account turns red when more than " + LOSS + "% of its week expires within a day.",
-      "Hover the chart for every account at one moment, click to pin it, and drag across it to zoom in. Double-click or press Reset zoom to see the whole range. Pick an account on the right to bring its line forward.",
+      "Hover the chart for every account at one moment, click to pin it, and drag across it to zoom in. Double-click or press Reset zoom to see the whole range. Pick an account below the chart to bring its line forward. The numbers are the order in which each provider's accounts get new sessions.",
       keys)), div("row", chip, tableButton(fig, "sum"))),
-    grid);
+    fig, order);
   if (idle.length) sec.append(div("sum-idle", "Not in use: " + idle.map(e => brand(e.p.provider) + " " + e.x.label + (e.x.week?.running ? "" : ", no week running")).join("; ") + "."));
   return sec;
 }

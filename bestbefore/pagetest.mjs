@@ -341,8 +341,8 @@ await test("the status of each window: on track, near a gate, fast pace, at the 
     p("refused", win(10, 3000, 80), { ...win(5, 100), blocked: true }),
   ] }] };
   const { out } = await loaded(body);
-  const pills = out.find("accounts").findAll(n => n.has("card")).map(c => c.find("pill").className.split(" ")[1] + " " + c.find("pill").textContent);
-  assert.deepEqual(pills, ["st-g On track", "st-a Near limit", "st-a Fast pace", "st-r Held back", "st-g Unused", "st-r Refused"]);
+  const pills = out.find("accounts").findAll(n => n.has("card")).map(c => c.findAll(n => /st-/.test(n.className)).map(n => n.className.split(" ")[1] + " " + n.textContent).join(", "));
+  assert.deepEqual(pills, ["st-g On track", "st-a Near limit", "st-a Fast pace", "st-r Held back", "st-g Unused", "st-a 80% will expire, st-r Refused"]);
 });
 
 await test("quota about to expire: amber, red in the last day, and never for a new week", async () => {
@@ -356,16 +356,16 @@ await test("quota about to expire: amber, red in the last day, and never for a n
     p("full", win(99, 162, 1)),
   ];
   const { out } = await loaded({ ...ranking, providers: [{ provider: "claude", quota_supported: true, next: "slow", places }] });
-  const pills = Object.fromEntries(out.find("accounts").findAll(n => n.has("card")).map(c => [c.attrs["data-acct"], c.find("pill").className.split(" ")[1] + " " + c.find("pill").textContent]));
+  const pills = Object.fromEntries(out.find("accounts").findAll(n => n.has("card")).map(c => [c.attrs["data-acct"], c.findAll(n => n.has("pill") && /st-/.test(n.className)).map(n => n.className.split(" ")[1] + " " + n.textContent).join(", ")]));
   assert.deepEqual(pills, {
     slow: "st-a 88% will expire", fine: "st-g On track", over: "st-a 11% will expire",
     last: "st-r 47% will expire", day: "st-r 78% will expire", almost: "st-g On track",
-    new: "st-n New week", burst: "st-r 47% will expire", shut: "st-r Refused", full: "st-r At the gate",
+    new: "st-n New week", burst: "st-r 47% will expire", shut: "st-r 47% will expire, st-r Refused", full: "st-r At the gate",
   });
-  // Red ones lead the list, and the rest keep the routing order.
+  // Red ones lead the list, soonest reset first, and the rest keep the routing order.
   const items = out.findAll(n => n.has("sum-item")), item = id => items.find(i => i.attrs["data-k"] === id);
-  assert.deepEqual(items.map(i => i.attrs["data-k"]), ["last", "day", "burst", "slow", "fine", "over", "almost", "new", "shut", "full"]);
-  assert.deepEqual(items.filter(i => i.has("lose-r")).map(i => i.attrs["data-k"]), ["last", "day", "burst"]);
+  assert.deepEqual(items.map(i => i.attrs["data-k"]), ["last", "burst", "shut", "day", "slow", "fine", "over", "almost", "new", "full"]);
+  assert.deepEqual(items.filter(i => i.has("lose-r")).map(i => i.attrs["data-k"]), ["last", "burst", "shut", "day"]);
   // Paces read per hour in the last day and per day before it.
   assert.match(item("last").textContent, /46% used 2h 42m left Use 19%\/h to finish it, now 2\.6%\/h Card$/);
   assert.match(item("slow").textContent, /8% used 3d 22h left Use 23%\/day to finish it, now 1%\/day Card$/);
@@ -388,6 +388,17 @@ await test("expiring quota: disabled accounts, a low gate and a fast pace", asyn
   assert.equal(await status(win(40, 3000, 20), 80), "On track", "a week that ends at a gate of 80% isn't slow");
   assert.equal(await status(win(40, 3000, 35), 80), "35% will expire");
   assert.equal(await status({ ...win(40, 3000, 15), gate_at: at(2500) }, 80), "Fast pace");
+});
+
+await test("an account held back by its 5-hour window still warns and leads the list", async () => {
+  const held = { group: "held back", reason: "5-hour window 93% used, limit 90%", five_hour: win(93, 100) };
+  const places = [{ id: "fine", label: "fine", group: "ready", week: win(80, 3000, 10), five_hour: win(20, 100) },
+    { id: "later", label: "later", week: win(8, 5640, 88), ...held }, { id: "soon", label: "soon", week: win(56, 111, 33), ...held }];
+  const { out } = await loaded({ ...ranking, providers: [{ provider: "claude", quota_supported: true, next: "fine", places }] });
+  const items = out.findAll(n => n.has("sum-item")), labels = i => i.findAll(n => n.has("pill")).map(n => n.textContent);
+  assert.deepEqual(items.map(i => [i.attrs["data-k"], i.has("lose-r"), ...labels(i)]), [
+    ["soon", true, "33% will expire", "Held back"], ["fine", false, "On track", "Next"], ["later", false, "88% will expire", "Held back"]]);
+  assert.match(out.findAll(n => n.attrs["data-acct"] === "soon")[0].find("held").textContent, /93% used, limit 90%\. New sessions go elsewhere/, "its card still says why");
 });
 
 await test("the list shows five accounts, scrolls for the rest, and the chart is as tall as the list", async () => {

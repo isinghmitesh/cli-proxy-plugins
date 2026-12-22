@@ -150,13 +150,14 @@ func (l *ledger) rewrite() error {
 // window returns the events in (now-duration, now]. An event can arrive
 // between taking the report timestamp and acquiring the lock.
 func (l *ledger) window(name string, duration time.Duration, now time.Time) []event {
-	evs := l.events[name]
-	from, to := now.Add(-duration).UnixMilli(), now.UnixMilli()
+	return between(l.events[name], now.Add(-duration).UnixMilli(), now.UnixMilli())
+}
+
+// between returns the events in (from, to] of a list in time order.
+func between(evs []event, from, to int64) []event {
 	i := sort.Search(len(evs), func(i int) bool { return evs[i].T > from })
-	for len(evs) > i && evs[len(evs)-1].T > to {
-		evs = evs[:len(evs)-1]
-	}
-	return evs[i:]
+	j := sort.Search(len(evs), func(i int) bool { return evs[i].T > to })
+	return evs[i:max(i, j)]
 }
 
 // spend sums a person's cost and request count over the window ending now.
@@ -250,29 +251,43 @@ func (l *ledger) series(name string, now time.Time) []bucket {
 	return bins
 }
 
+const quarter = 15 * time.Minute
+
 // quarters splits the last day at quarter hours so browsers can group
-// costs and request counts by local hour even at UTC+5:45. Like series,
-// each bucket excludes its start and includes its end. The first and last
-// share one quarter.
+// costs and request counts by local hour even at UTC+5:45.
 func (l *ledger) quarters(name string, now time.Time) (costs []float64, requests []int) {
-	const width = 15 * time.Minute
-	costs = make([]float64, window24h/width+1)
+	return l.split(name, window24h, quarter, now)
+}
+
+// split divides the span ending now at whole multiples of width in Unix time,
+// oldest first. Like series, each bucket excludes its start and includes its
+// end. The first and last share one width.
+func (l *ledger) split(name string, span, width time.Duration, now time.Time) (costs []float64, requests []int) {
+	costs = make([]float64, span/width+1)
 	requests = make([]int, len(costs))
-	to := now.UnixMilli()
-	from := to - window24h.Milliseconds()
-	last := (to - 1) / width.Milliseconds()
-	evs := l.events[name]
-	i := sort.Search(len(evs), func(i int) bool { return evs[i].T > from })
-	for _, e := range evs[i:] {
-		if e.T > to {
-			break
-		}
-		quarter := (e.T - 1) / width.Milliseconds()
-		b := len(costs) - 1 - int(last-quarter)
+	last := (now.UnixMilli() - 1) / width.Milliseconds()
+	for _, e := range l.window(name, span, now) {
+		b := len(costs) - 1 - int(last-(e.T-1)/width.Milliseconds())
 		costs[b] += e.Cost
 		requests[b]++
 	}
 	return costs, requests
+}
+
+// rolling5h is what the 5-hour limit counted at the end of each of the last
+// day's quarters. The last value is the spend in the window ending now.
+func (l *ledger) rolling5h(name string, now time.Time) []float64 {
+	out := make([]float64, window24h/quarter+1)
+	evs := l.window(name, window24h+window5h, now)
+	width := quarter.Milliseconds()
+	last := (now.UnixMilli() - 1) / width
+	for i := range out {
+		end := min((last-int64(len(out)-1-i)+1)*width, now.UnixMilli())
+		for _, e := range between(evs, end-window5h.Milliseconds(), end) {
+			out[i] += e.Cost
+		}
+	}
+	return out
 }
 
 // models counts requests per model over the window, for everyone.

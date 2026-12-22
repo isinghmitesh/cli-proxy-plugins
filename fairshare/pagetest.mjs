@@ -26,7 +26,7 @@ class Node_ {
   // Only tag names, which is all the page asks for.
   querySelector(tag) { for (const c of this.children) { const r = c.find?.(n => n.tagName === tag); if (r) return r; } return null; }
 }
-function makeEnv({ stored, usageStatus = 200, putStatus = 200, weakEtag = false, conflict = false, users, me, accepted = true, prices, prefs = {}, framed = false }) {
+function makeEnv({ stored, usageStatus = 200, putStatus = 200, weakEtag = false, conflict = false, users, me, accepted = true, prices, prefs = {}, framed = false, sized }) {
   const ids = {};
   for (const id of ["signin", "key", "admin", "msg", "out", "editor", "who", "bar", "updated", "refresh", "signout"]) ids[id] = Object.assign(new Node_(id), { id });
   const calls = [];
@@ -71,7 +71,7 @@ function makeEnv({ stored, usageStatus = 200, putStatus = 200, weakEtag = false,
     },
     navigator: { clipboard: { writeText: async value => copied.push(value) }, userAgent: "TestAgent/1.0" },
     crypto: { getRandomValues: a => a.fill(171) },
-    structuredClone, setTimeout: (f) => f(), setInterval: (fn, ms) => { handlers.tick = fn; handlers.delay = ms; }, confirm: () => accepted, console,
+    structuredClone, setTimeout: (f) => f(), setInterval: (fn, ms) => { handlers.tick = fn; handlers.delay = ms; }, confirm: () => accepted, console, ...(sized ? { ResizeObserver: sized } : {}),
   };
   return { env, ids, calls, handlers, cfg, store, media, copied };
 }
@@ -643,6 +643,87 @@ await run("a turned-off API key warns first", { stored: MK }, async ({ ids, cfg,
   await api.refresh();
   keyLink(ids, "alice").onclick();
   assert(ids.editor.text.includes("alice's key is turned off, so it won't work until you turn it on in Edit."), "no warning for a turned-off key");
+});
+// Burn-up charts. A steady $1 an hour for 7 days adds up to $168.
+const HR = 3600000, T0 = 1700002800000;
+const burner = (name, extra = {}) => ({ ...seriesUser(name, 1), as_of_ms: T0, costs_1h: [0, ...Array(168).fill(1)], costs_15m: [0, ...Array(96).fill(.25)],
+  rolling_5h: Array(97).fill(5), spend_5h: 5, spend_7d: 168, limit_5h: 10, limit_7d: 336, dollars_per_hour: 1, ...extra });
+const burnOf = ids => ids.out.find(n => n.className === "burn");
+const inBurn = (ids, pred) => burnOf(ids).find(pred);
+const burnButton = (ids, label) => inBurn(ids, n => n.tagName === "button" && (n.ariaLabel || n.text) === label);
+const pickOf = (ids, name) => inBurn(ids, n => n.tagName === "button" && n.title === "Bring " + name + "'s line forward");
+const paths = ids => { const out = []; burnOf(ids).find(n => { if (n.tagName === "path" && String(n.class).startsWith("ln")) out.push(n); return false; }); return out; };
+// The page draws a chart once its box has a size.
+class Sized { constructor(draw) { this.draw = draw; } observe(box) { box.clientWidth = 800; this.draw(); } }
+
+await run("burn-up shows each person against their 7-day limit", { stored: MK, sized: Sized, users: [
+  burner("alice"),
+  burner("bob", { costs_1h: [0, ...Array(144).fill(1), ...Array(24).fill(4)], spend_7d: 240 }),
+  burner("carol", { limit_7d: 0 }), burner("dave", { disabled: true }),
+] }, async ({ ids }) => {
+  assert(pickOf(ids, "alice").text.includes("$168.00 of $336, 50% in 7 days at this pace"), "steady: " + pickOf(ids, "alice").text);
+  // Bob nets $3 an hour while $1 hours drop out, so $96 of room lasts 32 hours.
+  const at = new Date(T0 + 32 * HR).toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit" });
+  assert(pickOf(ids, "bob").text.includes("reaches the limit " + at), "want " + at + ": " + pickOf(ids, "bob").text);
+  assert(burnOf(ids).text.includes("Not shown: carol (no 7-day limit), dave (disabled)."), "missing people not named");
+  assert(paths(ids).length === 4, "want a solid and a dashed line for two people, got " + paths(ids).length);
+  assert(!paths(ids).some(p => /NaN|undefined|Infinity/.test(p.d)), "broken path");
+  burnButton(ids, "Dollars").onclick();
+  assert(pickOf(ids, "carol") && burnOf(ids).text.includes("Not shown: dave (disabled)."), "dollars should show people without a limit");
+});
+await run("burn-up hover, pin and keys read a moment, and a refresh keeps the pin", { stored: MK, sized: Sized, users: [burner("alice"), burner("bob", { limit_7d: 672 })] }, async ({ ids, api }) => {
+  const box = () => inBurn(ids, n => n.className === "tc-box"), tip = () => inBurn(ids, n => n.className === "tip");
+  const press = key => box().onkeydown({ key, preventDefault() {} });
+  assert(tip().hidden, "tooltip open at the start");
+  press("Enter");
+  assert(!tip().hidden && tip().text === "Now, pinned50%$168.00 alice25%$168.00 bob", "at now: " + tip().text);
+  await api.refresh();
+  assert(!tip().hidden && tip().text.includes("pinned"), "refresh lost the pin");
+  press("Escape");
+  assert(tip().hidden, "Escape should close it");
+  press("End");
+  assert(tip().text.includes("at this pace") && tip().text.includes("50%"), "end: " + tip().text);
+  press("+");
+  assert(!inBurn(ids, n => n.text === "Reset zoom").hidden, "+ should zoom in");
+  press("0");
+  assert(inBurn(ids, n => n.text === "Reset zoom").hidden, "0 should reset the zoom");
+  pickOf(ids, "bob").onclick();
+  const [a, , b] = paths(ids);
+  assert(a.opacity === "0.16" && b.opacity === "1" && pickOf(ids, "bob")["aria-pressed"] === "true", "picking bob: " + a.opacity + " " + b.opacity);
+  pickOf(ids, "bob").onclick();
+  assert(paths(ids).every(p => p.opacity === "1") && pickOf(ids, "bob")["aria-pressed"] === "false", "a second click should bring everyone back");
+});
+await run("the burn-up cards stay scrolled through a pick, a toggle and a refresh", { stored: MK, sized: Sized, users: [burner("alice"), burner("bob")] }, async ({ ids, api }) => {
+  const row = () => inBurn(ids, n => n.className === "picks");
+  row().scrollLeft = 120;
+  row().onscroll({ currentTarget: row() });
+  pickOf(ids, "bob").onclick();
+  assert(row().scrollLeft === 120, "a pick moved the row to " + row().scrollLeft);
+  burnButton(ids, "5-hour limit").onclick();
+  assert(row().scrollLeft === 120, "a toggle moved the row to " + row().scrollLeft);
+  await api.refresh();
+  assert(row().scrollLeft === 120, "a refresh moved the row to " + row().scrollLeft);
+});
+await run("burn-up over 5 hours uses the plugin's projection, and a blocked person has none", { stored: MK, sized: Sized, users: [
+  burner("alice", { projected_5h_ms: T0 + 2 * HR }), burner("bob", { blocked_until: new Date(T0 + HR).toISOString(), dollars_per_hour: 0 }),
+] }, async ({ ids }) => {
+  burnButton(ids, "5-hour limit").onclick();
+  assert(pickOf(ids, "alice").text.includes("$5.00 of $10, reaches the limit around " + new Date(T0 + 2 * HR).toTimeString().slice(0, 5)), pickOf(ids, "alice").text);
+  assert(paths(ids).length === 3, "a blocked person should have no dashed line");
+  burnButton(ids, "Table").onclick();
+  const t = burnOf(ids).text;
+  assert(t.includes("(at this pace)") && t.includes("At limit") && t.includes("No projection"), "table: " + t.slice(0, 200));
+});
+await run("burn-up without any limit is in dollars", { stored: MK, sized: Sized, users: [burner("alice", { limit_5h: 0, limit_7d: 0 })] }, async ({ ids }) => {
+  const t = burnOf(ids).text;
+  assert(t.includes("alice $168.00 · no limit, $168.00 in 7 days at this pace") && !burnButton(ids, "Dollars") && !t.includes("Even pace"), t.slice(0, 200));
+  assert(paths(ids).length === 2 && !paths(ids).some(p => /NaN|Infinity/.test(p.d)), "solo line missing or broken");
+});
+await run("a teammate sees their own burn-up", { sized: Sized, me: burner("zoe") }, async ({ ids }) => {
+  ids.key.value = "sk-team-abc"; ids.admin.checked = false;
+  ids.signin.listeners.submit({ preventDefault() {} });
+  await flush(); await flush();
+  assert(burnOf(ids)?.text.includes("zoe $168.00 of $336, 50% in 7 days at this pace"), "teammate burn-up missing");
 });
 await run("signing out closes the dialog", { stored: MK }, async ({ ids }) => {
   button(ids, "Edit").onclick();

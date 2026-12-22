@@ -90,7 +90,7 @@ func TestUsageFailures(t *testing.T) {
 func TestUsageMergeAndBackoff(t *testing.T) {
 	now := at("Dec 19 20:00")
 	interval := 5 * time.Minute
-	a := account{id: "a", provider: "claude", authIndex: "i"}
+	a := account{id: "a", provider: "claude", authIndex: "i", resets: resetState{readAt: now}}
 	if !a.usageDue(now, interval) || a.usageDue(now, 0) {
 		t.Fatal("cold account or disabled checks")
 	}

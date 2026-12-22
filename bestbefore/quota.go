@@ -35,6 +35,7 @@ type account struct {
 	authIndex, accountID string
 	apiKey               bool
 	usage                usageState
+	resets               resetState // from provider checks; headers don't carry them
 	provider             string
 	label                string
 	priority             int
@@ -395,8 +396,13 @@ func pollOnce(ctx context.Context, s settings, first bool) bool {
 	if !first && s.usageRefresh > 0 && st.snap != nil {
 		for id, a := range snap.accounts {
 			if prev := st.snap.accounts[id]; a.sameCredential(prev) {
-				a.usage = prev.usage
+				a.usage, a.resets = prev.usage, prev.resets
 				a.merge(prev)
+				// Use fell, so a reset was used or the week ended. Reread the
+				// resets soon instead of showing one that's gone.
+				if prev.week.known && a.week.known && a.week.used <= prev.week.used-refillDrop {
+					a.resets.readAt = time.Time{}
+				}
 				snap.accounts[id] = a
 			}
 		}

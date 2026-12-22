@@ -181,6 +181,17 @@ const ranking = {
   ],
 };
 
+const reset = (action, expires, extra = {}) => ({ label: "Full reset (Weekly + 5 hr)", action, expires_at: at(expires), ...extra });
+const withResets = structuredClone(ranking);
+{
+  const [[a, b], [, e]] = withResets.providers.map(p => p.places);
+  a.use_up_by = at(1000);
+  a.resets = [reset("burn", 1200, { use_by: at(1000), worth_percent: 59, best_worth_percent: 95 }), reset("save", 30 * 1440, { best_week_from: at(23 * 1440), best_week_to: at(30 * 1440) })];
+  b.resets = [reset("scoped", 70 * 1440, { label: "One Fable reset" })];
+  e.resets = [reset("use", 2 * 1440, { use_by: at(2 * 1440), worth_percent: 100, best_worth_percent: 100 })];
+  e.reset_error = "The provider returned HTTP 500";
+}
+
 await test("next accounts, status, gate forecast, reset forecast and local times", async () => {
   const { els, calls, out } = await loaded(ranking);
   assert.deepEqual(calls, [{ url: "/v0/management/bestbefore/ranking", auth: "Bearer k1" }]);
@@ -329,6 +340,42 @@ await test("account cards: status, charts, alerts and where readings came from",
   // Amber starts 10 points below the gate: d's week reaches 98% before its reset.
   assert.match(pops(out.find("accounts"))[0], /Lines turn amber 10 points below a gate/);
   assert(!/Lines turn amber/.test(seen(out)), "explanations stay behind the eye buttons");
+});
+
+await test("banked resets: what to do with each, when, and where the charts show it", async () => {
+  const plain = await loaded(ranking);
+  assert(!plain.out.find("resets") && !plain.out.find("gem"), "no resets, no panel");
+  const { out } = await loaded(withResets);
+  const panel = out.find("resets"), rows = panel.findAll(n => n.has("rs-row"));
+  const when = m => new Date(at(m)).toLocaleString(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" });
+  // Due ones first, then by deadline; saved ones and the ones that don't count last.
+  assert.deepEqual(rows.map(n => n.attrs["data-action"] + " " + n.find("rs-who").find("nm").textContent), ["use studio@example.com", "burn alex@example.com", "save alex@example.com", "scoped work@example.com"]);
+  assert.match(seen(panel), /^Banked resets 1 to use now /);
+  assert.match(seen(rows[0]), /Use now Expires .*, in 2d 0h Adds 100% of a week$/);
+  assert(seen(rows[1]).includes("Use up first by " + when(1000)) && /Claude · Full reset .*Adds 59% of a week, up to 95%$/.test(seen(rows[1])));
+  assert.match(seen(rows[2]), /Save .* to .* Expires .*, in 30d 0h$/);
+  assert.match(seen(rows[3]), /Not in the order Expires/);
+  // The bar runs to the best moment, and on, fainter, to the expiry.
+  assert.equal(rows[1].findAll(n => n.has("rs-seg")).length, 2);
+  assert(rows[1].find("rs-gem") && rows[1].find("rs-end") && !rows[2].find("rs-gem"));
+  assert.match(pops(panel)[0], /Claude keeps its weekly reset day.*Codex starts a new week.*Best Before doesn't use resets for you/);
+  // The weekly chart marks each expiry in range on the account's strip, and its card marks the best moment.
+  assert.deepEqual(out.find("sum").findAll(n => n.has("gem")).map(n => n.parent.attrs["data-k"]), ["a", "e"]);
+  const [a, , , , e] = out.findAll(n => n.has("card"));
+  assert(seen(a).includes("Reset by " + when(1000)) && a.findAll(n => n.has("pl")).map(n => n.textContent).join() === "Now,Reset by");
+  assert.match(e.textContent, /Use reset now.*Use its banked reset now\. It adds 100% of a week.*\/usage/);
+  assert.match(e.textContent, /Couldn't read when its banked resets expire\. The provider returned HTTP 500\./);
+  assert.match(pops(out.find("summary"))[0], /banked reset, which adds the most once this week is used up/);
+});
+
+await test("after a refill the pace counts from it", async () => {
+  const week = { ...win(20, 5080, null), pace_per_hour: 1.2, starts_at: at(-5000), refilled_at: at(-1000) };
+  const { out } = await loaded({ ...ranking, providers: [{ provider: "claude", quota_supported: true, next: "r", places: [{ id: "r", label: "r@example.com", group: "ready", week, five_hour: win(1, 280), history: day(20, 1) }] }] });
+  // 20% in 1000 minutes is over 100% by the reset; from the week's start it would be 40%.
+  assert.match(out.find("card").textContent, /100% at reset/);
+  assert.deepEqual(out.find("card").findAll(n => n.has("pl")).map(n => n.textContent), ["Now", "Refilled"]);
+  // Too early to call slow, though the week itself began days ago.
+  assert.equal(out.find("sum-item").find("pill").textContent, "Just refilled");
 });
 
 await test("the status of each window: on track, near a gate, fast pace, at the gate", async () => {

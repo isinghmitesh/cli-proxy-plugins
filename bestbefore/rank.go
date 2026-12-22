@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -38,7 +39,12 @@ type place struct {
 	RetryAt    time.Time   `json:"retry_at,omitzero"`
 	Week       *windowView `json:"week,omitempty"`
 	FiveHour   *windowView `json:"five_hour,omitempty"`
-	History    [][]any     `json:"history,omitempty"` // [unix seconds, weekly %, 5-hour %] samples, oldest first; null when unknown
+	Resets     []resetView `json:"resets,omitempty"`      // unused banked resets, soonest expiry first
+	ResetError string      `json:"reset_error,omitempty"` // the last check for resets failed
+	UseUpBy    time.Time   `json:"use_up_by,omitzero"`    // the deadline a banked reset gives this account in the order
+	History    [][]any     `json:"history,omitempty"`     // [unix seconds, weekly %, 5-hour %] samples, oldest first; null when unknown
+
+	resetExpiry time.Time // when the banked reset behind UseUpBy expires
 }
 
 type windowView struct {
@@ -51,8 +57,9 @@ type windowView struct {
 	UsedPercent float64   `json:"used_percent"`
 	Running     bool      `json:"running"`
 	ResetsAt    time.Time `json:"resets_at,omitzero"`
-	StartsAt    time.Time `json:"starts_at,omitzero"` // when the running window began, if its length is known
-	Blocked     bool      `json:"blocked,omitempty"`  // the provider refused requests in this window
+	StartsAt    time.Time `json:"starts_at,omitzero"`   // when the running window began, if its length is known
+	RefilledAt  time.Time `json:"refilled_at,omitzero"` // when a reset last refilled the running window
+	Blocked     bool      `json:"blocked,omitempty"`    // the provider refused requests in this window
 }
 
 type ranked struct {
@@ -61,6 +68,7 @@ type ranked struct {
 	short   window
 	week    window
 	running struct{ short, week bool }
+	plan    resetPlan
 	unblock time.Time
 }
 
@@ -78,11 +86,13 @@ func effective(w window, now time.Time) (window, bool) {
 
 // rank orders the candidates for a new session binding:
 //
-//  1. Ready accounts first. They are sorted by weekly reset, soonest first,
-//     because quota left on that account is lost first. Weekly resets within
-//     r.tie of the first account in a group count as a tie, and the tie goes
-//     to the soonest 5-hour reset. An account with no window running goes
-//     after the ones with a deadline, so a fresh window isn't opened early.
+//  1. Ready accounts first. They are sorted by deadline, soonest first: the
+//     weekly reset, because quota left on that account is lost first, or the
+//     time to have the week used up so a banked reset adds the most
+//     (planResets), if that is sooner. Deadlines within r.tie of the first
+//     account in a group count as a tie, and the tie goes to the soonest
+//     5-hour reset. An account with no deadline goes after the ones that
+//     have one, so a fresh window isn't opened early.
 //  2. Accounts without quota data next, highest core priority first.
 //  3. Held-back accounts last, the one that frees up first at the front.
 func rank(cands []candidate, accts map[string]account, now time.Time, r rules) []place {
@@ -97,6 +107,7 @@ func rank(cands []candidate, accts map[string]account, now time.Time, r rules) [
 			if a.usage.err != "" {
 				e.UsageError, e.RetryAt = a.usage.err, a.usage.next
 			}
+			e.ResetError = a.resets.err
 			if e.Provider == "" {
 				e.Provider = a.provider
 			}
@@ -111,6 +122,11 @@ func rank(cands []candidate, accts map[string]account, now time.Time, r rules) [
 		e.week, e.running.week = effective(a.week, now)
 		e.FiveHour = view(e.short, e.running.short)
 		e.Week = view(e.week, e.running.week)
+		e.plan = planResets(e.Provider, e.week, e.running.week, a.resets.list, now)
+		e.Resets = viewResets(e.Provider, e.week, e.running.week, a.resets.list, e.plan, now, r.gate7d)
+		if !e.plan.by.IsZero() {
+			e.UseUpBy, e.resetExpiry = e.plan.by, e.plan.now[0].expiresAt
+		}
 		if why, until := holdBack(e, r, now); why != "" {
 			e.Group, e.Reason, e.unblock = groupHeldBack, why, until
 			held = append(held, e)
@@ -196,10 +212,13 @@ func holdBack(e *ranked, r rules, now time.Time) (string, time.Time) {
 	return strings.ToUpper(s[:1]) + s[1:], until
 }
 
-// orderReady sorts ready accounts by weekly reset with tie groups, and gives
-// each a reason.
+// orderReady sorts ready accounts by deadline with tie groups, and gives each
+// a reason.
 func orderReady(ready []*ranked, tie time.Duration) {
 	weekKey := func(e *ranked) int64 {
+		if !e.plan.by.IsZero() {
+			return deadline(e.plan.by)
+		}
 		if e.running.week {
 			return deadline(e.week.resetAt)
 		}
@@ -219,7 +238,7 @@ func orderReady(ready []*ranked, tie time.Duration) {
 		return ready[i].ID < ready[j].ID
 	})
 	// Cut the sorted list into tie groups. A group starts at the account with
-	// the soonest weekly reset and takes every account within tie of it.
+	// the soonest deadline and takes every account within tie of it.
 	var groups [][]*ranked
 	for i := 0; i < len(ready); {
 		anchor := weekKey(ready[i])
@@ -248,12 +267,18 @@ func orderReady(ready []*ranked, tie time.Duration) {
 			}
 			return g[i].ID < g[j].ID
 		})
+		byReset := slices.ContainsFunc(g, func(e *ranked) bool { return !e.plan.by.IsZero() })
 		for _, e := range g {
 			ready[n] = e
 			n++
 			switch {
-			case !e.running.week:
+			case !e.running.week && e.plan.by.IsZero():
 				e.Reason = "No weekly window running"
+			case len(g) > 1 && byReset:
+				e.TieGroup = gi + 1
+				e.Reason = fmt.Sprintf("Deadline within %s of another account, so the 5-hour reset decides", hours(tie))
+			case !e.plan.by.IsZero():
+				e.Reason = "Using up this week first makes its banked reset add the most"
 			case len(g) > 1:
 				e.TieGroup = gi + 1
 				e.Reason = fmt.Sprintf("Weekly reset within %s of another account, so the 5-hour reset decides", hours(tie))

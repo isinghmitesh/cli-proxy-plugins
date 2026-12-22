@@ -690,6 +690,19 @@ await run("burn-up hover, pin and keys read a moment, and a refresh keeps the pi
   pickOf(ids, "bob").onclick();
   const [a, , b] = paths(ids);
   assert(a.opacity === "0.16" && b.opacity === "1" && pickOf(ids, "bob")["aria-pressed"] === "true", "picking bob: " + a.opacity + " " + b.opacity);
+  pickOf(ids, "bob").onclick();
+  assert(paths(ids).every(p => p.opacity === "1") && pickOf(ids, "bob")["aria-pressed"] === "false", "a second click should bring everyone back");
+});
+await run("the burn-up cards stay scrolled through a pick, a toggle and a refresh", { stored: MK, sized: Sized, users: [burner("alice"), burner("bob")] }, async ({ ids, api }) => {
+  const row = () => inBurn(ids, n => n.className === "picks");
+  row().scrollLeft = 120;
+  row().onscroll({ currentTarget: row() });
+  pickOf(ids, "bob").onclick();
+  assert(row().scrollLeft === 120, "a pick moved the row to " + row().scrollLeft);
+  burnButton(ids, "5-hour limit").onclick();
+  assert(row().scrollLeft === 120, "a toggle moved the row to " + row().scrollLeft);
+  await api.refresh();
+  assert(row().scrollLeft === 120, "a refresh moved the row to " + row().scrollLeft);
 });
 await run("burn-up over 5 hours uses the plugin's projection, and a blocked person has none", { stored: MK, sized: Sized, users: [
   burner("alice", { projected_5h_ms: T0 + 2 * HR }), burner("bob", { blocked_until: new Date(T0 + HR).toISOString(), dollars_per_hour: 0 }),

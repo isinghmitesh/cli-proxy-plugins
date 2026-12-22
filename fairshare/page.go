@@ -233,9 +233,8 @@ const usagePage = `<!doctype html>
 
   .burn { margin-top: 26px; }
   .burn .heading { margin: 0 0 14px; }
-  .burn .panel { display: grid; grid-template-columns: minmax(0, 1fr) 268px; gap: 14px 20px; align-items: start; padding: 16px 18px; border: 1px solid var(--line); border-radius: 10px; }
-  .burn .panel.one { grid-template-columns: minmax(0, 1fr); }
-  .burn .idle { grid-column: 1/-1; font-size: 12px; color: var(--muted); }
+  .burn .panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 16px 18px; border: 1px solid var(--line); border-radius: 10px; }
+  .burn .idle { font-size: 12px; color: var(--muted); }
   .tc { position: relative; }
   .tc-box { height: 300px; line-height: 0; border-radius: 6px; touch-action: pan-y; }
   .tc svg { display: block; cursor: crosshair; }
@@ -258,11 +257,11 @@ const usagePage = `<!doctype html>
   .tip span { opacity: .75; }
   .swatch { display: inline-block; flex: none; width: 16px; border-top: 3px solid var(--k); border-radius: 2px; }
   .swatch.dash { border-top-style: dashed; }
-  .picks { display: grid; gap: 6px; }
-  .picks button { display: grid; gap: 4px; width: 100%; padding: 9px 12px; text-align: left; font-weight: 400; border-color: var(--line); border-radius: 8px; }
+  .picks { display: flex; gap: 8px; margin: -4px; padding: 4px; overflow-x: auto; scrollbar-width: thin; }
+  .picks button { display: grid; flex: 1 0 236px; align-content: start; gap: 4px; white-space: normal; padding: 9px 12px; text-align: left; font-weight: 400; border-color: var(--line); border-radius: 8px; }
   .picks button:hover, .picks button[aria-pressed=true] { border-color: var(--k); }
   .picks button[aria-pressed=true] { box-shadow: 0 0 0 1px var(--k) inset; }
-  .picks .who { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+  .picks .who { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; font-weight: 600; }
   .picks .bar { position: relative; margin: 2px 0; }
   .picks .bar i { position: absolute; inset: 0 auto 0 0; background: var(--k); }
   .picks .bar i.next { opacity: .35; }
@@ -283,7 +282,7 @@ const usagePage = `<!doctype html>
     .labels .line span { display: none; }
   }
   @media (max-width: 880px) {
-    .burn .panel { grid-template-columns: minmax(0, 1fr); padding: 14px; }
+    .burn .panel { padding: 14px; }
     .totals { padding: 18px; }
     .charts { padding-inline: 14px; }
     .wrap { padding-inline: 16px; }
@@ -885,8 +884,8 @@ function dayChart(bins, name, sharedMax) {
 // current pace, with old spend dropping out as it leaves the window.
 const MIN = 60000, HOUR = 60 * MIN, DAY = 24 * HOUR;
 // What the viewer picked, pinned or zoomed into stays through each refresh.
-const freshBurn = () => ({ span: "7d", unit: "pct", pick: "", pin: null, zoom: null, table: false });
-let burn = freshBurn(), burnHover = false, burnBox = null;
+const freshBurn = () => ({ span: "7d", unit: "pct", pick: "", pin: null, zoom: null, table: false, scroll: 0 });
+let burn = freshBurn(), burnHover = false, burnBox = null, burnRow = null;
 const LINE_COLORS = ["var(--c1)", "var(--c2)", "var(--c3)", "var(--c4)"];
 const dayHour = t => new Date(t).toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit" });
 
@@ -1143,6 +1142,8 @@ function burnTable(lines, span, pct) {
     el("tbody", {}, ...times.map(t => el("tr", {}, el("td", {}, dayHour(t) + (t > now ? " (at this pace)" : "")), ...lines.map(l => el("td", {}, cell(l, l.at(t)))))))));
 }
 
+// Rebuilding the row of cards would send it back to the first person.
+const keepScroll = () => { if (burnRow) burnRow.scrollLeft = burn.scroll; };
 function burnUp(users) {
   const section = el("section", { className: "burn" });
   // A person keeps their color while others come and go: it follows the config's order.
@@ -1176,8 +1177,8 @@ function burnUp(users) {
     const left = el("div", {}, chart ? chart.fig : burnTable(lines, span, pct));
     if (one) left.prepend(el("p", { className: "hint" }, el("b", {}, lines[0].name), " " + dollars(lines[0].used) + cap(lines[0].limit) + ", " + burnText(lines[0], span)));
     if (chart) left.append(keys);
-    const panel = el("div", { className: "panel" + (one ? " one" : "") }, left);
-    if (!one) panel.append(el("div", { className: "picks" }, ...lines.map(l => {
+    const panel = el("div", { className: "panel" }, left);
+    burnRow = one ? null : el("div", { className: "picks", onscroll: e => { burn.scroll = e.currentTarget.scrollLeft; } }, ...lines.map(l => {
       const now = el("i"), next = el("i", { className: "next" }), last = l.next.length ? l.next.at(-1)[1] : l.used;
       now.style.width = Math.min(100, l.limit ? l.used / l.limit * 100 : 0) + "%";
       next.style.width = Math.min(100, l.limit ? last / l.limit * 100 : 0) + "%";
@@ -1187,14 +1188,20 @@ function burnUp(users) {
       b.append(el("span", { className: "small" }, el("b", {}, dollars(l.used)), cap(l.limit) + (l.u.blocked_until ? "" : ", " + burnText(l, span))));
       b.setAttribute("style", "--k:" + l.color);
       b.setAttribute("aria-pressed", String(burn.pick === l.name));
-      b.onclick = () => { burn.pick = burn.pick === l.name ? "" : l.name; draw(); };
+      b.onclick = () => {
+        burn.pick = burn.pick === l.name ? "" : l.name;
+        [...burnRow.children].forEach((c, i) => c.setAttribute("aria-pressed", String(burn.pick === lines[i].name)));
+        chart?.focusLine("");
+      };
       b.onpointerenter = () => chart?.focusLine(l.name);
       b.onpointerleave = () => chart?.focusLine("");
       return b;
-    })));
+    }));
+    if (burnRow) panel.append(burnRow);
     const out = users.filter(u => !shown.includes(u));
     if (out.length) panel.append(el("p", { className: "idle" }, "Not shown: " + out.map(u => u.name + (u.disabled ? " (disabled)" : " (no " + window + " limit)")).join(", ") + "."));
     section.replaceChildren(head, panel);
+    keepScroll();
   }
   draw();
   return section;
@@ -1518,7 +1525,7 @@ function render(users, prices) {
   // A redraw replaces the chart, so keyboard focus goes to the new one.
   const reading = burnBox && document.activeElement === burnBox;
   out.replaceChildren(overview(users));
-  if (users.length) out.append(burnUp(users));
+  if (users.length) { out.append(burnUp(users)); keepScroll(); }
   if (reading) burnBox.focus({ preventScroll: true });
   if (!admin) return;
   peopleList(users);

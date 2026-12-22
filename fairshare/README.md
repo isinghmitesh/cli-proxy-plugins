@@ -75,7 +75,7 @@ The burn-up chart draws one line per person against their own limit, like Best B
 
 A dashed line that reaches the limit stops there with a red dot, and the person's card gives the time. Someone already at a limit has no projection. Past percentages use today's limit, even if the limit was different then. "%" compares people with different limits and leaves out anyone without one. "$" shows everyone, and is the only view when nobody has a limit. The first four people in the config get colors and the rest are gray, all with their names on the lines.
 
-Hover, tap or use the arrow keys to read every line at one moment. Click or press Enter to pin it. Drag across the chart to zoom in, and double-click or press "Reset zoom" to go back. Click a card to bring that person's line forward. "Table" shows the same numbers as text. Teammates see their own line only.
+Hover, tap or use the arrow keys to read every line at one moment. Click or press Enter to pin it. Drag across the chart to zoom in, and double-click or press "Reset zoom" to go back. The cards under the chart scroll sideways when the team doesn't fit. Click one to bring that person's line forward. "Table" shows the same numbers as text. Teammates see their own line only.
 
 Each person's spending bars are green below 80% of a limit, amber from 80%, and red at the limit. The list fits phones down to 320px wide. The page follows the Management Center's theme and refreshes every minute while visible. It pauses while you edit settings or use an input. The plugin version shows next to the name at the top of the page.
 

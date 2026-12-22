@@ -155,7 +155,8 @@ const key = (k, extra = {}) => ({ key: k, preventDefault() {}, stopPropagation()
 const now = "2026-12-19T20:15:00+05:30";
 const at = minutes => new Date(Date.parse(now) + minutes * 60000).toISOString();
 const unix = minutes => Date.parse(now) / 1000 + minutes * 60;
-const win = (used, mins, unused, source = "headers") => ({ used_percent: used, running: true, resets_at: at(mins), starts_at: at(mins - (unused == null ? 300 : 10080)), projected_unused_percent: unused, source, observed_at: at(source === "headers" ? -2 / 3 : -3) });
+// pace_per_hour is the pace that leaves unused at the reset, or a 5-hour window's average so far.
+const win = (used, mins, unused, source = "headers") => ({ used_percent: used, running: true, pace_per_hour: unused == null ? used / (300 - mins) * 60 : Math.max(0, 100 - unused - used) / mins * 60, resets_at: at(mins), starts_at: at(mins - (unused == null ? 300 : 10080)), projected_unused_percent: unused, source, observed_at: at(source === "headers" ? -2 / 3 : -3) });
 // A day of 10-minute readings, rising to the weekly use, with a 5-hour window in the last few hours.
 const day = (week, short) => Array.from({ length: 145 }, (_, i) => [unix(-1440 + i * 10), Math.round(week * (0.6 + 0.4 * i / 144) * 10) / 10, i > 120 ? short : 0]);
 const ranking = {
@@ -186,9 +187,9 @@ await test("next accounts, status, gate forecast, reset forecast and local times
   assert(els["#signin"].hidden && !els["#refresh"].hidden);
   assert.match(els["#updated"].textContent, /10s ago/);
   const [c, x] = out.findAll(n => n.has("summary")).map(n => n.textContent);
-  assert.match(c, /Claude alex@example.com Fast pace .*22h 15m.*Weekly 59%.*5-hour 76%.*34m.*90% 5-hour gate.*work@example.com/);
+  assert.match(c, /Claude alex@example.com 32% will expire .*22h 15m.*Weekly 59%.*5-hour 76%.*34m.*90% 5-hour gate.*work@example.com/);
   assert(c.includes(new Date(at(34)).toLocaleString(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" })));
-  assert.match(x, /Codex team@example.com On track.*1h 31m.*5-hour window resets for studio@example.com/);
+  assert.match(x, /Codex team@example.com 29% will expire.*1h 31m.*5-hour window resets for studio@example.com/);
   assert(out.find("summary").find("ev-a") && !out.findAll(n => n.has("summary"))[1].find("ev-a"), "a gate crossing is amber, a reset is not");
   // The summary chart comes first, so "Next new session" is a heading below it.
   const kids = out.children;
@@ -314,10 +315,11 @@ await test("account cards: status, charts, alerts and where readings came from",
   const { out } = await loaded(ranking);
   const [a, b, c, d, e] = out.findAll(n => n.has("card"));
   assert(a.has("next") && d.has("next") && !b.has("next"));
-  assert.match(seen(a), /^alex@example.com Claude · week resets .*, in 22h 15m Fast pace Next Tier 2 Ahead of tier 1 This week 59% used · 32% unused at reset Table/);
+  assert.match(seen(a), /^alex@example.com Claude · week resets .*, in 22h 15m 32% will expire Next Tier 2 Ahead of tier 1 This week 59% used · 32% unused at reset Table/);
   assert.match(seen(a), /5-hour windows, last 24 hours 76% used · resets in 1h 55m Table /);
   // The eye beside the name explains the status and where the readings came from.
-  assert.deepEqual(pops(a), ["At this pace it reaches 90% " + new Date(at(34)).toLocaleString(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" }) + ", before it resets. Readings: Last proxied response, 40s ago."]);
+  assert.deepEqual(pops(a), ["At this pace 32% of the week is still unused when it resets in 22h 15m. Use 1.8%/h to finish it, now 0.4%/h. Readings: Last proxied response, 40s ago."]);
+  assert(!a.find("held"), "red for expiring quota doesn't say the account is held back");
   assert.equal(a.findAll(n => n.tagName === "svg" && n.attrs.width).length, 2, "both charts draw");
   assert.match(b.textContent, /No history yet/);
   assert.match(pops(b)[0], /Readings: Provider, 3m ago\.$/);
@@ -333,7 +335,7 @@ await test("the status of each window: on track, near a gate, fast pace, at the 
   const p = (id, week, five) => ({ id, label: id, group: "ready", week, five_hour: five });
   const fast = { ...win(40, 3000, 0), gate_at: at(2000) };
   const body = { ...ranking, providers: [{ provider: "claude", quota_supported: true, next: "g", places: [
-    p("g", win(40, 3000, 30), win(20, 100)), p("near", win(89, 3000, 5), win(20, 100)), p("fast", fast, win(20, 100)),
+    p("g", win(40, 3000, 8), win(20, 100)), p("near", win(89, 3000, 5), win(20, 100)), p("fast", fast, win(20, 100)),
     { ...p("gate", win(99, 3000, 0), win(20, 100)), group: "held back", reason: "Weekly window 99% used, limit 98%" },
     p("unused", { used_percent: 0, running: false }, { used_percent: 0, running: false }),
     p("refused", win(10, 3000, 80), { ...win(5, 100), blocked: true }),
@@ -341,6 +343,81 @@ await test("the status of each window: on track, near a gate, fast pace, at the 
   const { out } = await loaded(body);
   const pills = out.find("accounts").findAll(n => n.has("card")).map(c => c.find("pill").className.split(" ")[1] + " " + c.find("pill").textContent);
   assert.deepEqual(pills, ["st-g On track", "st-a Near limit", "st-a Fast pace", "st-r Held back", "st-g Unused", "st-r Refused"]);
+});
+
+await test("quota about to expire: amber, red in the last day, and never for a new week", async () => {
+  const p = (id, week, five = win(20, 100)) => ({ id, label: id, group: "ready", week, five_hour: five });
+  const places = [
+    p("slow", win(8, 5640, 88)), p("fine", win(80, 3000, 10)), p("over", win(80, 3000, 11)),
+    p("last", win(46, 162, 47)), p("day", win(22, 1440, 78)), p("almost", win(85, 162, 9)),
+    p("new", { ...win(0, 9240, 100), starts_at: at(-840) }),
+    p("burst", win(46, 162, 47), { ...win(82, 100), gate_at: at(30) }),
+    p("shut", win(46, 162, 47), { ...win(5, 100), blocked: true }),
+    p("full", win(99, 162, 1)),
+  ];
+  const { out } = await loaded({ ...ranking, providers: [{ provider: "claude", quota_supported: true, next: "slow", places }] });
+  const pills = Object.fromEntries(out.find("accounts").findAll(n => n.has("card")).map(c => [c.attrs["data-acct"], c.find("pill").className.split(" ")[1] + " " + c.find("pill").textContent]));
+  assert.deepEqual(pills, {
+    slow: "st-a 88% will expire", fine: "st-g On track", over: "st-a 11% will expire",
+    last: "st-r 47% will expire", day: "st-r 78% will expire", almost: "st-g On track",
+    new: "st-n New week", burst: "st-r 47% will expire", shut: "st-r Refused", full: "st-r At the gate",
+  });
+  // Red ones lead the list, and the rest keep the routing order.
+  const items = out.findAll(n => n.has("sum-item")), item = id => items.find(i => i.attrs["data-k"] === id);
+  assert.deepEqual(items.map(i => i.attrs["data-k"]), ["last", "day", "burst", "slow", "fine", "over", "almost", "new", "shut", "full"]);
+  assert.deepEqual(items.filter(i => i.has("lose-r")).map(i => i.attrs["data-k"]), ["last", "day", "burst"]);
+  // Paces read per hour in the last day and per day before it.
+  assert.match(item("last").textContent, /46% used 2h 42m left Use 19%\/h to finish it, now 2\.6%\/h Card$/);
+  assert.match(item("slow").textContent, /8% used 3d 22h left Use 23%\/day to finish it, now 1%\/day Card$/);
+  assert(!item("full").find("need"), "nothing left to use up");
+  // The hatched part of the bar runs from the projection to the gate, and the chart draws the same gap.
+  const lose = item("last").find("lose");
+  assert(lose.style.left === "53%" && lose.style.width === "45%" && lose.style["--lose"] === "var(--r)");
+  assert(!item("fine").find("lose"));
+  const loss = out.find("sum").findAll(n => n.has("loss")).map(n => n.attrs["data-k"] + " " + n.attrs.style);
+  assert(loss.includes("last stroke:var(--r)") && loss.includes("slow stroke:var(--a)") && !loss.some(l => /^(fine|new|full) /.test(l)));
+});
+
+await test("expiring quota: disabled accounts, a low gate and a fast pace", async () => {
+  const one = (x, rules = {}) => ({ ...ranking, rules: { ...ranking.rules, ...rules }, providers: [{ provider: "claude", quota_supported: true, places: [{ id: "far", label: "far", group: "ready", week: win(8, 5640, 88), five_hour: win(20, 100) }], not_offered: [], ...x }] });
+  const off = await loaded(one({ not_offered: [{ id: "off", label: "off", why: "Disabled", week: win(46, 162, 47), five_hour: win(20, 100) }] }));
+  const items = off.out.findAll(n => n.has("sum-item"));
+  assert.deepEqual(items.map(i => i.attrs["data-k"]), ["far", "off"], "a disabled account doesn't lead the list");
+  assert(!items[1].has("lose-r") && items[1].find("pill").textContent === "Disabled");
+  const status = async (week, gate_7d) => (await loaded(one({ places: [{ id: "x", label: "x", group: "ready", week, five_hour: win(20, 100) }] }, { gate_7d }))).out.find("sum-item").find("pill").textContent;
+  assert.equal(await status(win(40, 3000, 20), 80), "On track", "a week that ends at a gate of 80% isn't slow");
+  assert.equal(await status(win(40, 3000, 35), 80), "35% will expire");
+  assert.equal(await status({ ...win(40, 3000, 15), gate_at: at(2500) }, 80), "Fast pace");
+});
+
+await test("the list shows five accounts, scrolls for the rest, and the chart is as tall as the list", async () => {
+  const places = n => Array.from({ length: n }, (_, i) => ({ id: "p" + i, label: "p" + i, group: "ready", week: win(40, 3000 + i, 30), five_hour: win(20, 100) }));
+  const body = n => ({ ...ranking, providers: [{ provider: "claude", quota_supported: true, next: "p0", places: places(n) }] });
+  const five = await loaded(body(5));
+  assert(!five.out.find("sum-legend").has("more") && !five.out.find("sum-more"));
+  const { out, els } = await loaded(body(7), [{ status: 200, body: body(7) }]);
+  assert(out.find("sum-legend").has("more"));
+  assert.equal(out.find("sum-more").textContent, "2 more");
+  // Lay the list beside the chart: 130px cards with 6px gaps, and a 26px button under them.
+  const layout = () => {
+    const rect = (left, top, height) => () => ({ left, top, height, right: left + 300, bottom: top + height, width: 300 });
+    const legend = out.find("sum-legend");
+    legend.children.forEach((c, i) => { c.getBoundingClientRect = rect(500, i * 136, 130); });
+    legend.getBoundingClientRect = rect(500, 0, 674);
+    out.find("sum-side").getBoundingClientRect = rect(500, 0, 706);
+    Object.assign(legend, { clientHeight: 674, scrollHeight: 946, scrollTop: 0 });
+    out.find("sum-grid")._fit();
+    return legend;
+  };
+  let legend = layout();
+  assert.equal(legend.style.maxHeight, "674px", "five cards and the gaps between them");
+  assert.equal(byFk(out, "chart:sum").style.height, "706px");
+  out.find("sum-more").listeners.click();
+  legend.scrollTop = 272; // a browser stops at the end
+  legend.listeners.scroll();
+  assert.equal(out.find("sum-more").textContent, "Back to top");
+  await again(els);
+  assert.equal(out.find("sum-legend").scrollTop, 272, "a refresh keeps the list where it was");
 });
 
 await test("a week that began minutes ago has no estimate yet", async () => {
@@ -352,6 +429,7 @@ await test("a week that began minutes ago has no estimate yet", async () => {
   assert.equal(lines(sum).length, 1);
   assert.equal(sum.findAll(n => n.has("proj")).length, 0, "no projection before an hour of the week");
   assert.match(sum.find("sum-pick").title, /1% now · no estimate yet/);
+  assert.match(sum.find("sum-pick").textContent, /New week Next 1% used 6d 23h left Use 14%\/day to finish it$/);
   assert.match(out.find("card").textContent, /This week 1% used Table/);
 });
 

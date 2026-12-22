@@ -127,21 +127,28 @@ summary{font-size:15px}details details{margin-top:12px}.choices summary{font-siz
 .sum-head h2{font-size:21px}
 .sum-head .row{gap:8px}
 .sum>.sub{max-width:860px;margin-top:2px}
-.sum-grid{display:grid;grid-template-columns:minmax(0,1fr) 296px;gap:12px 20px;margin-top:12px;align-items:start}
-.sum-legend{display:flex;flex-direction:column;gap:6px}
-.sum-item{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:4px;border:1px solid var(--line);border-radius:10px;transition:border-color .15s,opacity .15s}
-.sum-pick{display:flex;flex-direction:column;align-items:stretch;gap:3px;border:0;background:none;padding:9px 0 9px 12px;text-align:left;font-weight:400;border-radius:10px;color:var(--ink)}
+.sum-grid{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:12px 20px;margin-top:12px;align-items:start}
+.sum-legend{display:flex;flex-direction:column;gap:6px;overflow-y:auto;overscroll-behavior:contain}
+.sum-legend.more{padding-right:8px}.sum-legend.more::-webkit-scrollbar{width:6px}.sum-legend.more::-webkit-scrollbar-thumb{background:var(--axis);border-radius:3px}
+@supports not selector(::-webkit-scrollbar){.sum-legend.more{scrollbar-width:thin}}
+.sum-legend :focus-visible{outline-offset:-2px}
+.sum-more{display:flex;align-items:center;justify-content:center;gap:4px;width:100%;margin-top:6px;padding:3px 8px;font-size:12.5px;color:var(--muted)}
+.sum-more .ic{width:12px;height:12px}.sum-more.end .ic{transform:rotate(180deg)}
+.sum-item{position:relative;flex:none;border:1px solid var(--line);border-radius:10px;transition:border-color .15s,opacity .15s}
+.sum-item.lose-r{border-color:var(--r);background:color-mix(in srgb,var(--r) 7%,var(--panel))}
+.sum-item.lose-r .pill.st-r{color:#fff;background:#c42b2c}
+.sum-pick{display:flex;flex-direction:column;align-items:stretch;gap:4px;width:100%;border:0;background:none;padding:9px 12px;text-align:left;font-weight:400;border-radius:10px;color:var(--ink)}
 .sum-pick:hover{color:var(--ink)}
-.sum-pick .t{display:flex;align-items:center;gap:8px;min-width:0}
+.sum-pick .t{display:flex;align-items:center;gap:8px;min-width:0;padding-right:62px}
 .sum-pick .t b{font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sum-pick .p{display:flex;gap:6px;flex-wrap:wrap}
 .sum-pick .n{font-size:12.5px;color:var(--muted)}.sum-pick .n strong{color:var(--ink);font-weight:650}
-.sum-go{margin:8px 8px 0 0;padding:2px 8px;font-size:12px;color:var(--muted);display:inline-flex;align-items:center;gap:3px}
+.sum-go{position:absolute;top:8px;right:8px;padding:2px 8px;font-size:12px;color:var(--muted);display:inline-flex;align-items:center;gap:3px}
 .sum-go .ic{width:12px;height:12px}
 .sum-item:hover,.sum-item.on{border-color:var(--k)}
 .sum-item.on{box-shadow:0 0 0 1px var(--k) inset}
 .sum-legend.picking .sum-item:not(.on){opacity:.55}
-.sum-idle{font-size:12.5px;color:var(--muted);padding:2px 2px 0}
+.sum-idle{font-size:12.5px;color:var(--muted);margin-top:10px}
 .pinchip{display:inline-flex;align-items:center;gap:7px;padding:3px 4px 3px 9px;border-radius:8px;background:var(--soft);color:var(--accent);font-size:12.5px;font-weight:650}
 .pinchip[hidden]{display:none}
 .pinchip .tbtn{padding:1px 8px}
@@ -167,11 +174,16 @@ summary{font-size:15px}details details{margin-top:12px}.choices summary{font-siz
 .pop .keys,.pop .statuskey{flex-direction:column;align-items:flex-start;gap:5px;margin-top:9px;font-size:12.5px}
 .name-row .about{margin-left:-4px}
 .evto{display:flex;align-items:center;gap:6px;font-size:15px}.evto .ic{color:var(--accent)}
-.lmeter{position:relative;flex:1;max-width:150px;height:7px;border-radius:3px;background:var(--track)}
+.lmeter{position:relative;display:block;height:8px;margin:3px 0 1px;border-radius:3px;background:var(--track)}
 .lmeter i{position:absolute;left:0;top:0;bottom:0;border-radius:3px}
 .lmeter i.pj{opacity:.35}
+.lmeter i.lose{border-radius:0;background:repeating-linear-gradient(135deg,var(--lose) 0 3px,transparent 3px 6px)}
 .lmeter b{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--r);border-radius:1px}
-.sum-pick .n.m{display:flex;align-items:center;gap:8px}
+.sum-pick .n.m{display:flex;justify-content:space-between;gap:8px}
+.lose-r .n.m .left{color:var(--r-ink);font-weight:650}
+.keys .losek{height:8px;width:20px;border-radius:0;background:repeating-linear-gradient(135deg,var(--r) 0 3px,transparent 3px 6px)}
+.tc .loss{fill:none;stroke-width:5;opacity:.45}
+.sum .tc-tablewrap{max-height:var(--list,260px)}
 .tc-brush{fill:var(--accent);fill-opacity:.13;stroke:var(--accent);stroke-opacity:.55;stroke-width:1;pointer-events:none}
 .tc-zoom{position:absolute;top:0;right:14px;z-index:5;background:var(--panel)}
 .tc-zoom[hidden]{display:none}
@@ -209,7 +221,7 @@ try { key = sessionStorage.getItem("bestbefore-key") || ""; } catch (e) {}
 let last = null;
 const opened = {};
 // What the viewer picked, pinned, zoomed into or switched to a table outlives each refresh.
-const ui = { pick: null, pin: null, tables: {}, zoom: {} };
+const ui = { pick: null, pin: null, tables: {}, zoom: {}, scroll: 0 };
 function applyTheme() {
   let t = "auto";
   try { t = JSON.parse(localStorage.getItem("cli-proxy-theme") || "{}").state.theme || "auto"; } catch (e) {}
@@ -366,14 +378,14 @@ function nearest(arr, t) {
   while (hi - lo > 1) { const m = (lo + hi) >> 1; if (arr[m] <= t) lo = m; else hi = m; }
   return Math.abs(arr[lo] - t) <= Math.abs(arr[hi] - t) ? lo : hi;
 }
-// A window's straight-line projection from now, as the plugin computes it.
-// Like the plugin, it waits for minimum of the window to pass before it
-// estimates (est), and a refused window stays refused.
-function pace(w, now, minimum) {
+// A window's straight-line projection from now, at the pace the plugin
+// measured. Early in a window there is no pace yet, so no estimate (est), and
+// a refused window stays refused.
+function pace(w, now) {
   if (!w || !w.running || w.missing_use || !w.starts_at) return null;
-  const start = Date.parse(w.starts_at), end = Date.parse(w.resets_at), elapsed = now - start;
-  const est = !w.blocked && elapsed >= minimum && elapsed > 0;
-  const rate = est ? w.used_percent / elapsed : 0;
+  const start = Date.parse(w.starts_at), end = Date.parse(w.resets_at);
+  const est = !w.blocked && w.pace_per_hour != null;
+  const rate = est ? w.pace_per_hour / H : 0;
   return { start, end, used: w.used_percent, rate, est, at: t => w.used_percent + rate * (t - now), blocked: !!w.blocked };
 }
 function thresholdGrad(id, Y, gate) {
@@ -602,6 +614,12 @@ function timeChart(spec) {
   box.addEventListener("focus", () => fig._hover && fig._hover.focus());
   box.addEventListener("blur", () => fig._hover && fig._hover.hide());
   fig._draw = () => drawTime(fig, box, tip, spec);
+  fig._resize = h => {
+    if (h === spec.height) return;
+    spec.height = h;
+    box.style.height = h + "px";
+    fig._w = 0;
+  };
   return fig;
 }
 // The narrowest a chart zooms: 1/200 of its full span, and never under 15 minutes.
@@ -719,7 +737,7 @@ function drawTime(fig, box, tip, spec) {
     const gap = s.dash ? Infinity : s.gap ?? 30 * M; // a projection is drawn from sparse points
     if (s.area) { const d = areaOf(s.pts, X, Y, Y(y0), gap); if (d) L.area.append(S("path", { d, class: s.area === true ? null : s.area, "data-k": s.key, style: "fill:" + paint, mask: "url(#" + fade + ")" })); }
     const d = pathOf(s.pts, X, Y, gap);
-    if (d) L.line.append(S("path", { d, class: s.dash ? "proj" : "ln", "data-k": s.key, style: "stroke:" + paint }));
+    if (d) L.line.append(S("path", { d, class: s.cls || (s.dash ? "proj" : "ln"), "data-k": s.key, style: "stroke:" + paint }));
   }
   for (const m of (spec.dots || []).filter(m => inX(m.t))) {
     const cx = X(m.t), cy = Y(m.v), fill = m.color || VAR[m.lv] || "var(--ink)";
@@ -786,7 +804,10 @@ function drawTime(fig, box, tip, spec) {
     dots: t => (spec.hoverDots ? spec.hoverDots(t) : []).filter(d => d.v != null).map(d => ({ y: Y(d.v), lv: d.lv, label: d.label, color: d.color, key: d.key })),
   });
 }
-function drawIn(root) { for (const f of root.querySelectorAll("[data-chart]")) if (f._draw) f._draw(); }
+function drawIn(root) {
+  for (const g of root.querySelectorAll(".sum-grid")) if (g._fit) g._fit();
+  for (const f of root.querySelectorAll("[data-chart]")) if (f._draw) f._draw();
+}
 
 // ---------- status: green, amber and red ----------
 const ICON = {
@@ -794,6 +815,7 @@ const ICON = {
   a: '<path d="M8 2.3l6.1 10.9H1.9z"/><path d="M8 6.7v2.8M8 11.4v.1"/>',
   r: '<circle cx="8" cy="8" r="6.3"/><path d="M5.2 8h5.6"/>',
   n: '<circle cx="8" cy="8" r="6.3"/><path d="M8 5.2v3.3M8 10.9v.1"/>',
+  lose: '<path d="M4 2h8M4 14h8M4.8 2v2.2L8 8l3.2-3.8V2M4.8 14v-2.2L8 8l3.2 3.8V14"/>',
   next: '<path d="M2.8 8h9.6M8.9 4.5L12.4 8l-3.5 3.5"/>',
   reset: '<path d="M2.9 8.3a5.1 5.1 0 1 0 1.5-3.9"/><path d="M2.7 2.6v3h3"/>',
   down: '<path d="M8 2.8v10M4.2 9.2L8 13l3.8-3.8"/>',
@@ -818,6 +840,34 @@ function winStatus(w, gate) {
   if (!w.running && !u) return { lv: "g", label: "Unused", text: "No window running. One starts on the next request." };
   return { lv: "g", label: "On track", text: "At this pace it stays under " + gate + "% until it resets." };
 }
+// Quota the week is about to lose. need is the pace that uses the week up to
+// its gate by the reset, and rate the pace now, both in percent per hour. More
+// than LOSS points unused at the reset is amber, or red in the week's last
+// day. A week's first day is too early to call slow.
+const LOSS = 10;
+function lossOf(x, d) {
+  const w = x.week, now = ms(d.now), gate = d.rules.gate_7d;
+  if (!w || !w.running || w.missing_use || w.blocked || w.used_percent >= gate) return null;
+  const left = ms(w.resets_at) - now, unused = w.projected_unused_percent;
+  // A gate set below 100 - LOSS leaves more than LOSS unused at any pace, which isn't slow.
+  const slow = unused != null && !w.gate_at && unused > Math.max(LOSS, 100 - gate);
+  if (left <= 0) return null;
+  const out = { left, unused, need: (gate - w.used_percent) / (left / H), rate: w.pace_per_hour, lv: null };
+  if (left <= D && slow) out.lv = "r";
+  else if (w.starts_at && now - ms(w.starts_at) < D) out.lv = "n";
+  else if (slow) out.lv = "a";
+  return out;
+}
+// Paces read per hour in a week's last day and per day before that.
+function paceText(loss, v) {
+  const perDay = loss.left > D, n = perDay ? v * 24 : v;
+  return (n > 0 && n < 0.1 ? "<0.1" : n < 10 ? String(Math.round(n * 10) / 10) : Math.round(n)) + (perDay ? "%/day" : "%/h");
+}
+const needText = loss => "Use " + paceText(loss, loss.need) + " to finish it" + (loss.rate == null ? "" : ", now " + paceText(loss, loss.rate));
+function lossStatus(loss) {
+  if (loss.lv === "n") return { lv: "n", label: "New week", text: "This week began less than a day ago, so it's too early to call its pace slow. " + needText(loss) + "." };
+  return { lv: loss.lv, icon: "lose", lose: true, label: loss.unused + "% will expire", text: "At this pace " + loss.unused + "% of the week is still unused when it resets in " + duration(loss.left) + ". " + needText(loss) + "." };
+}
 function statusOf(x, d) {
   if (x.why) return { lv: "n", label: x.why, text: x.why === "Disabled" ? "Turned off in the Management Center." : "The core paused this account for now." };
   if (x.group === "held back") return { lv: "r", label: "Held back", text: (x.reason || "At a gate") + "." };
@@ -826,12 +876,15 @@ function statusOf(x, d) {
   if (!ws.length) return { lv: "n", label: "No reading", text: "" };
   let w = ws[0];
   for (const v of ws) if (RANK[v.lv] > RANK[w.lv]) w = v;
+  // Quota about to expire outranks everything but a gate already reached.
+  const loss = lossOf(x, d);
+  if (loss && loss.lv && w.lv !== "r" && (loss.lv === "n" ? w.lv === "g" : RANK[loss.lv] >= RANK[w.lv])) return lossStatus(loss);
   // Both windows on track says so. One unknown window leaves the other's own words.
   if (w.lv === "g" && ws.length === 2 && ws.every(v => v.lv === "g") && !ws.every(v => v.label === "Unused")) return { lv: "g", label: "On track", text: "Both windows stay under their gates at this pace." };
   return w;
 }
 function statusPill(st) {
-  const p = el("span", "pill st-" + st.lv, icon(st.lv), st.label);
+  const p = el("span", "pill st-" + st.lv, icon(st.icon || st.lv), st.label);
   if (st.text) p.title = st.text;
   return p;
 }
@@ -839,8 +892,8 @@ const nextPill = () => el("span", "pill nextp", icon("next"), "Next");
 function statusKey() {
   return div("statuskey",
     el("span", "", el("i", "sw g"), "On track"),
-    el("span", "", el("i", "sw a"), "Near a gate, or on pace to reach one before it resets"),
-    el("span", "", el("i", "sw r"), "Held back at a gate, so new sessions go elsewhere"));
+    el("span", "", el("i", "sw a"), "Near a gate, on pace to reach one before it resets, or on pace to leave more than " + LOSS + "% of the week unused"),
+    el("span", "", el("i", "sw r"), "Held back at a gate, or more than " + LOSS + "% of the week expires within a day"));
 }
 // Projected status from now until end: where the weekly and 5-hour
 // projections cross the amber band and the gate. A window without an
@@ -848,7 +901,7 @@ function statusKey() {
 // reset.
 function segments(x, d, now, end) {
   const known = p => p && (p.est || p.blocked) ? p : null;
-  const pw = known(pace(x.week, now, H)), ps = known(pace(x.five_hour, now, 5 * M));
+  const pw = known(pace(x.week, now)), ps = known(pace(x.five_hour, now));
   const g7 = d.rules.gate_7d, g5 = d.rules.gate_5h;
   end = end ?? (pw ? pw.end : now + 7 * D);
   const cuts = new Set([now, end]);
@@ -927,7 +980,7 @@ function identities(d) {
     .forEach((x, i) => ids.set(x.id, COLORS[i] || "var(--muted)"));
   return ids;
 }
-const inUse = (x, now) => !!(x.week && x.week.running && pace(x.week, now, H));
+const inUse = (x, now) => !!(x.week && x.week.running && pace(x.week, now));
 const shortName = (p, x) => brand(p.provider) + " " + String(x.label).split("@")[0];
 function jump(id) {
   const target = [...document.querySelectorAll(".accounts [data-acct]")].find(e => e.dataset.acct === id);
@@ -961,23 +1014,31 @@ function lineOf(ctx, p, x, color, x0) {
   const hist = series(x).filter(q => q.t >= x0 && q.t <= now);
   if (!hist.length || hist[hist.length - 1].t < now) hist.push({ t: now, w: w.used_percent, s: s && !s.missing_use ? s.used_percent : null });
   const pts = hist.map(q => [q.t, q.w]), first = hist[0].t;
-  const pw = pace(w, now, H), proj = [];
+  const pw = pace(w, now), proj = [];
   if (pw.est) {
     for (let t = now; t < pw.end; t += H) proj.push([t, Math.min(100, pw.at(t))]);
     proj.push([pw.end, Math.min(100, pw.at(pw.end))]);
   }
   const endV = pw.est ? Math.min(100, pw.at(pw.end)) : null;
-  const segs = pastSegs(hist, d.rules.gate_7d, d.rules.gate_5h, now, gap).concat(segments(x, d, now, pw.end));
+  // Ahead of now, a strip also shows quota on its way to expiring.
+  const loss = lossOf(x, d), losing = loss && (loss.lv === "a" || loss.lv === "r") ? loss : null;
+  const ahead = segments(x, d, now, pw.end).map(sg => losing && RANK[losing.lv] > RANK[sg.lv] ? { ...sg, lv: losing.lv, by: "loss" } : sg);
+  const segs = pastSegs(hist, d.rules.gate_7d, d.rules.gate_5h, now, gap).concat(ahead);
   const valueAt = t => t <= now ? (t < first ? null : interp(pts, t)) : pw.est && t <= pw.end ? Math.min(100, pw.at(t)) : null;
   const segAt = t => segs.find(sg => t >= sg.from && t < sg.to) || segs.find(sg => sg.to === t);
-  return { p, x, id: x.id, color, name: shortName(p, x), pts, proj, first, end: pw.end, endV, segs, valueAt, segAt };
+  return { p, x, id: x.id, color, name: shortName(p, x), pts, proj, first, end: pw.end, endV, loss, losing, segs, valueAt, segAt };
 }
+// Accounts the list shows before it scrolls, and the chart's least height.
+const SHOWN = 5, CHART = 330;
 function weekUse(ctx) {
   const { d, now, ranked, ids } = ctx, g7 = d.rules.gate_7d;
   const x0 = now - 7 * D, x1 = now + 7 * D;
-  // The list keeps the routing order: by provider, the next account first.
+  // Routing order: by provider, the next account first.
   const entries = ranked.flatMap(p => all(p).map(x => ({ p, x })));
-  const lines = entries.filter(e => inUse(e.x, now)).map(e => lineOf(ctx, e.p, e.x, ids.get(e.x.id), x0));
+  const running = entries.filter(e => inUse(e.x, now)).map(e => lineOf(ctx, e.p, e.x, ids.get(e.x.id), x0));
+  // Accounts whose status is red for expiring quota come first, so the list never hides one below its fold.
+  const urgent = l => { const st = statusOf(l.x, d); return !!st.lose && st.lv === "r"; };
+  const lines = running.filter(urgent).concat(running.filter(l => !urgent(l)));
   const idle = entries.filter(e => !lines.some(l => l.id === e.x.id));
   const sec = el("section", "panel sum");
   if (!lines.length) {
@@ -998,6 +1059,8 @@ function weekUse(ctx) {
     dots.push({ t: now, v: w.used_percent, color: l.color, key: l.id });
     if (l.endV != null) dots.push({ t: l.end, v: l.endV, color: l.color, key: l.id, r: 3.5 });
     if (w.gate_at) dots.push({ t: ms(w.gate_at), v: g7, lv: "r", key: l.id, r: 3.5 });
+    // At the reset, a bar from the line's end up to the gate is the quota that expires.
+    if (l.losing) series_.push({ pts: [[l.end, l.endV], [l.end, g7]], color: VAR[l.losing.lv], key: l.id, cls: "loss" });
     // Each name sits at its line's end: the reset, or now until there is an estimate.
     const lt = l.endV == null ? now : l.end, lv = l.endV == null ? w.used_percent : l.endV, high = lv >= 90;
     texts.push({ t: lt, v: lv, dx: high ? -8 : 8, dy: high ? 22 : 4, anchor: high ? "end" : "start", flip: high ? 0 : 92, avoid: true, cls: "dlab", key: l.id, text: l.name });
@@ -1012,7 +1075,7 @@ function weekUse(ctx) {
   let picked = lines.some(l => l.id === ui.pick) ? ui.pick : null, hovered = null;
   const legend = div("sum-legend");
   const fig = timeChart({
-    name: "sum", cls: "sumc", height: 330, pad: { l: 34, r: 14, t: 20, b: 32 + lines.length * 10 }, x: [x0, x1], y: [0, 100], yTicks: [0, 50],
+    name: "sum", cls: "sumc", height: CHART, pad: { l: 34, r: 14, t: 20, b: 32 + lines.length * 10 }, x: [x0, x1], y: [0, 100], yTicks: [0, 50],
     bands: [{ from: g7 - WARN, to: g7, lv: "a", op: .1 }, { from: g7, to: 100, lv: "r", op: .16 }],
     xbands: [{ from: now, to: x1, op: .5 }].concat(first > x0 + 30 * M ? [{ from: x0, to: first, hatch: true, label: "No history yet" }] : []),
     xTicks: dayTicks(x0, x1).map(t => ({ at: t, label: fmt.day(t), anchor: "start", dx: 3 })), tickGap: 28, vgrid: true,
@@ -1028,7 +1091,7 @@ function weekUse(ctx) {
         rows: lines.map(l => {
           const v = l.valueAt(t), sg = v == null ? null : l.segAt(t);
           if (v == null) return { color: l.color, v: missing(l, t), l: l.name };
-          const st = sg && sg.lv !== "g" ? (sg.lv === "r" ? ", held back" : ", near a gate") : "";
+          const st = !sg || sg.lv === "g" ? "" : sg.by === "loss" ? ", " + l.loss.unused + "% will expire" : sg.lv === "r" ? ", held back" : ", near a gate";
           return { color: l.color, dash: fut, v: fmt.pct(v), l: l.name + st };
         }),
         note: fut ? "Weekly use at the current pace." : "Weekly use.",
@@ -1056,18 +1119,27 @@ function weekUse(ctx) {
   for (const l of lines) {
     const x = l.x, w = x.week, next = selected(l.p, d) === x;
     const pace_ = w.gate_at ? " · reaches " + g7 + "% " + clock(w.gate_at) : w.projected_unused_percent != null ? " · " + w.projected_unused_percent + "% unused at reset" : " · no estimate yet";
-    // A bar of this week's use: solid now, faint to the reset at this pace, a red tick at the gate.
-    const bar = el("span", "lmeter"), nowI = el("i"), endI = el("i", "pj"), gateB = el("b");
+    // A bar of this week's use: solid now, faint to the reset at this pace, hatched
+    // for what expires, and a red tick at the gate.
+    const bar = el("span", "lmeter"), nowI = el("i"), endI = el("i", "pj"), gateB = el("b"), loseI = l.losing ? el("i", "lose") : null;
     nowI.style.width = Math.min(100, w.used_percent) + "%";
     nowI.style.background = endI.style.background = l.color;
     endI.style.width = (l.endV == null ? 0 : Math.min(100, l.endV)) + "%";
     gateB.style.left = "calc(" + g7 + "% - 1px)";
+    if (loseI) {
+      loseI.style.left = l.endV + "%";
+      loseI.style.width = Math.max(0, g7 - l.endV) + "%";
+      loseI.style.setProperty("--lose", VAR[l.losing.lv]);
+      bar.append(loseI);
+    }
     bar.append(endI, nowI, gateB);
     const pick = button("sum-pick", "pick:" + l.id,
       div("t", el("i", "sw-line"), bold(x.label)),
       div("p", statusPill(statusOf(x, d)), next ? nextPill() : null),
-      div("n m", bar, el("strong", "", w.used_percent + "%"), "resets " + clock(w.resets_at)));
-    pick.title = brand(l.p.provider) + ", " + w.used_percent + "% now" + pace_ + ". Click to pick out this account's line.";
+      bar,
+      div("n m", el("span", "", el("strong", "", w.used_percent + "%"), " used"), el("span", "left", until(w.resets_at, now) + " left")),
+      l.loss ? div("n need", needText(l.loss)) : null);
+    pick.title = brand(l.p.provider) + ", " + w.used_percent + "% now" + pace_ + ", resets " + clock(w.resets_at) + ". Click to pick out this account's line.";
     pick.addEventListener("click", () => { ui.pick = picked = picked === l.id ? null : l.id; paint(); });
     pick.addEventListener("pointerenter", () => { hovered = l.id; paint(); });
     pick.addEventListener("pointerleave", () => { hovered = null; paint(); });
@@ -1075,12 +1147,39 @@ function weekUse(ctx) {
     go.title = "Jump to this account's card";
     go.setAttribute("aria-label", x.label + ", " + brand(l.p.provider) + ". Jump to its card.");
     go.addEventListener("click", () => jump(x.id));
-    const item = div("sum-item", pick, go);
+    const item = div("sum-item" + (urgent(l) ? " lose-r" : ""), pick, go);
     item.dataset.k = l.id;
     item.style.setProperty("--k", l.color);
     legend.append(item);
   }
-  if (idle.length) legend.append(div("sum-idle", "Not in use: " + idle.map(e => brand(e.p.provider) + " " + e.x.label + (e.x.week?.running ? "" : ", no week running")).join("; ") + "."));
+
+  // The list shows SHOWN accounts and scrolls for the rest. Beside it, the chart
+  // is as tall as the list, so neither leaves a gap under the other.
+  const side = div("sum-side", legend), grid = div("sum-grid", fig, side);
+  const hidden = lines.length - SHOWN, moreText = el("span"), more = button("sum-more", "more-accounts", moreText, icon("down"));
+  const atEnd = () => legend.scrollTop > 0 && legend.scrollTop + legend.clientHeight >= legend.scrollHeight - 2;
+  const label = () => {
+    more.classList.toggle("end", atEnd());
+    moreText.textContent = atEnd() ? "Back to top" : hidden + " more";
+  };
+  if (hidden > 0) {
+    legend.classList.add("more");
+    side.append(more);
+    label();
+  }
+  legend.addEventListener("scroll", () => { ui.scroll = legend.scrollTop; label(); });
+  more.addEventListener("click", () => { legend.scrollTop = atEnd() ? 0 : legend.scrollHeight; });
+  grid._fit = () => {
+    const box = e => e.getBoundingClientRect(), items = legend.children;
+    const h = Math.ceil(box(items[Math.min(SHOWN, items.length) - 1]).bottom - box(items[0]).top);
+    if (!h) return; // the page is hidden, and showing it resizes it
+    legend.style.maxHeight = h + "px";
+    const tall = Math.max(CHART, Math.ceil(box(side).height));
+    grid.style.setProperty("--list", tall + "px");
+    fig._resize(box(side).left > box(fig).left ? tall : CHART);
+    legend.scrollTop = ui.scroll;
+    label();
+  };
 
   const chipText = el("span", "", "");
   const clearPin = button("tbtn", "clear-pin", "Clear");
@@ -1102,13 +1201,16 @@ function weekUse(ctx) {
     el("span", "", el("span", "lk ink dash"), "At this pace"),
     el("span", "", el("i", "rdot"), "Weekly reset"),
     el("span", "", el("span", "lk gatek"), "Gate, " + g7 + "%"),
+    el("span", "", el("i", "losek"), "Expires unused at this pace"),
     el("span", "", el("i", "lanek", el("b"), el("b"), el("b")), "Status strips, one per account"));
   sec.append(
     div("sum-head", titled("h2", "", "Weekly use", about("weekly use",
-      "One line per subscription in use, with the last 7 days measured and the next 7 at the current pace. Each line ends at its weekly reset, and the gap above that point is quota that goes unused.",
+      "One line per subscription in use, with the last 7 days measured and the next 7 at the current pace. Each line ends at its weekly reset, and the bar above that point is quota that expires unused.",
+      "Pace is use over the last 24 hours. In a week's last day, it's use over as much time as is left, and at least the last hour. An account turns red when more than " + LOSS + "% of its week expires within a day.",
       "Hover the chart for every account at one moment, click to pin it, and drag across it to zoom in. Double-click or press Reset zoom to see the whole range. Pick an account on the right to bring its line forward.",
       keys)), div("row", chip, tableButton(fig, "sum"))),
-    div("sum-grid", fig, legend));
+    grid);
+  if (idle.length) sec.append(div("sum-idle", "Not in use: " + idle.map(e => brand(e.p.provider) + " " + e.x.label + (e.x.week?.running ? "" : ", no week running")).join("; ") + "."));
   return sec;
 }
 
@@ -1127,7 +1229,7 @@ function weekChart(ctx, x) {
   if (!w.running) return none(w.used_percent || w.blocked || w.missing_use ? "The weekly reset time is unknown." : "No weekly window is running. One starts on the next request.");
   if (w.missing_use) return none("The weekly window resets " + clock(w.resets_at) + ". Its use is unknown.");
   if (!w.starts_at) return none(w.used_percent + "% used. The weekly window resets " + clock(w.resets_at) + ".");
-  const p = pace(w, now, H), start = p.start, end = p.end;
+  const p = pace(w, now), start = p.start, end = p.end;
   const hist = series(x).filter(q => q.t >= start && q.t <= now).map(q => [q.t, q.w]);
   if (!hist.length || hist[hist.length - 1][0] < now) hist.push([now, w.used_percent]);
   const full = hist[0][0] - start <= gap;
@@ -1177,7 +1279,7 @@ function weekChart(ctx, x) {
 }
 function shortChart(ctx, x) {
   const { d, now, gap } = ctx, s = x.five_hour, gate = d.rules.gate_5h, name = "short:" + x.id;
-  const x0 = now - D, p = pace(s, now, 5 * M), x1 = p ? p.end : now + 40 * M;
+  const x0 = now - D, p = pace(s, now), x1 = p ? p.end : now + 40 * M;
   const hist = series(x).filter(q => q.t >= x0 && q.t <= now).map(q => [q.t, q.s]);
   if (s && !s.missing_use && (!hist.length || hist[hist.length - 1][0] < now)) hist.push([now, s.used_percent]);
   if (hist.length < 2 && !p) return { el: div("cempty", "No 5-hour window in the last 24 hours."), btn: null };
@@ -1232,7 +1334,7 @@ function card(ctx, p, x) {
   c.append(div("card-h",
     div("who", el("span", "nm", sw, bold(x.label), ab), sub(brand(p.provider) + week)),
     div("row", statusPill(st), next ? nextPill() : null, tier(x), x.ahead_of_tier ? pill("Ahead of tier " + x.ahead_of_tier) : null)));
-  if (st.lv === "r") {
+  if (st.lv === "r" && !st.lose) {
     const red = segments(x, d, now).find(sg => sg.lv === "r" && sg.from <= now);
     c.append(div("alert held", icon("r"), el("span", "", (x.reason || st.label) + ". New sessions go elsewhere" + (red ? " until " + clock(red.to) : "") + ".")));
   }

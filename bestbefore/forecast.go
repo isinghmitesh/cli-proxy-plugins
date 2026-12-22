@@ -14,34 +14,71 @@ type switchView struct {
 	Gate    float64   `json:"gate,omitempty"` // zero means the window resets
 }
 
-func (w *windowView) project(now time.Time, gate float64, minimum time.Duration) {
+// Weekly pace is measured over the last paceSpan. In a week's last day it's
+// measured over as much time as is left, so a late push shows in the forecast,
+// but never over less than paceMinimum: providers report whole percents, and
+// one step over ten minutes would read as 6% an hour.
+const (
+	paceSpan    = 24 * time.Hour
+	paceMinimum = time.Hour
+)
+
+// pace is the window's use in percent per hour. It's the average since the
+// window began when h is nil, when the window is younger than the span, or
+// when h covers less than half of the span. h is oldest first.
+func (w *windowView) pace(h []sample, now time.Time) float64 {
+	average := w.UsedPercent / now.Sub(w.StartsAt).Hours()
+	span := min(paceSpan, max(paceMinimum, w.ResetsAt.Sub(now)))
+	from := now.Add(-span)
+	if !w.StartsAt.Before(from) {
+		return average
+	}
+	base := sample{at: now, week: w.UsedPercent}
+	for i := len(h) - 1; i >= 0 && !h[i].at.Before(from); i-- {
+		if h[i].week < 0 {
+			continue
+		}
+		if h[i].week > base.week+1 {
+			break // use fell, so the provider reset the window here
+		}
+		base = h[i]
+	}
+	covered := now.Sub(base.at)
+	if covered < span/2 {
+		return average
+	}
+	return max(0, w.UsedPercent-base.week) / covered.Hours()
+}
+
+// project estimates use at the reset and when the window reaches its gate. h
+// is the account's history for a weekly window, and nil for a 5-hour one.
+func (w *windowView) project(h []sample, now time.Time, gate float64, minimum time.Duration) {
 	if w == nil || !w.Running || w.MissingUse || w.StartsAt.IsZero() || w.Blocked {
 		return
 	}
-	elapsed := now.Sub(w.StartsAt)
-	if elapsed < minimum {
+	if now.Sub(w.StartsAt) < minimum {
 		return
 	}
-	span := w.ResetsAt.Sub(w.StartsAt)
-	used := w.UsedPercent * float64(span) / float64(elapsed)
-	unused := math.Round(max(0, 100-used))
-	w.Unused = &unused
+	pace := w.pace(h, now)
+	used := w.UsedPercent + pace*w.ResetsAt.Sub(now).Hours()
+	unused, rounded := math.Round(max(0, 100-used)), math.Round(pace*1000)/1000
+	w.Unused, w.Pace = &unused, &rounded
 	if w.UsedPercent < gate && used > gate {
-		w.GateAt = w.StartsAt.Add(time.Duration(float64(span) * gate / used))
+		w.GateAt = now.Add(time.Duration((gate - w.UsedPercent) / pace * float64(time.Hour)))
 	}
 }
 
 // Only a gate crossing or reset can change the order without a new reading.
 // Replay those events with the same tie and held-back rules as the advisor.
-func (pr *providerRanking) forecast(cands []candidate, accounts map[string]account, now time.Time, r rules) {
+func (pr *providerRanking) forecast(cands []candidate, accounts map[string]account, history map[string][]sample, now time.Time, r rules) {
 	for _, x := range pr.NotOffered {
-		x.Week.project(now, r.gate7d, time.Hour)
-		x.FiveHour.project(now, r.gate5h, 5*time.Minute)
+		x.Week.project(history[x.ID], now, r.gate7d, time.Hour)
+		x.FiveHour.project(nil, now, r.gate5h, 5*time.Minute)
 	}
 	var events []switchView
 	for _, p := range pr.Places {
-		add := func(w *windowView, name string, gate float64, min time.Duration) {
-			w.project(now, gate, min)
+		add := func(w *windowView, h []sample, name string, gate float64, min time.Duration) {
+			w.project(h, now, gate, min)
 			if w == nil || !w.Running {
 				return
 			}
@@ -52,8 +89,8 @@ func (pr *providerRanking) forecast(cands []candidate, accounts map[string]accou
 				events = append(events, e)
 			}
 		}
-		add(p.Week, "weekly", r.gate7d, time.Hour)
-		add(p.FiveHour, "5-hour", r.gate5h, 5*time.Minute)
+		add(p.Week, history[p.ID], "weekly", r.gate7d, time.Hour)
+		add(p.FiveHour, nil, "5-hour", r.gate5h, 5*time.Minute)
 	}
 	if pr.Next == "" || len(cands) < 2 {
 		return

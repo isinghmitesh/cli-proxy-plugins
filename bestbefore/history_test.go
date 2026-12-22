@@ -175,3 +175,42 @@ func TestWindowStart(t *testing.T) {
 		t.Errorf("a window of unknown length has no start: %v", v.StartsAt)
 	}
 }
+
+// The ranking API measures the weekly pace from the recorded history, for
+// offered and disabled accounts alike.
+func TestReportPaceUsesHistory(t *testing.T) {
+	now := at("Dec 19 20:00")
+	a := account{id: "a", provider: "claude", week: window{known: true, used: 46, resetAt: now.Add(72 * time.Hour), length: weekLength}}
+	b := a
+	b.id, b.disabled = "b", true
+	st.Lock()
+	snap, history := st.snap, st.history
+	st.snap = historySnap(now, a, b)
+	st.snap.order = []string{"a", "b"}
+	flat := []sample{{at: now.Add(-24 * time.Hour), week: 46, short: -1}, {at: now, week: 46, short: -1}}
+	st.history = map[string][]sample{"a": flat, "b": flat}
+	st.Unlock()
+	defer func() {
+		st.Lock()
+		st.snap, st.history = snap, history
+		st.Unlock()
+	}()
+	check := func(when string, s status) {
+		p := s.Providers[0]
+		for id, w := range map[string]*windowView{"a": p.Places[0].Week, "b": p.NotOffered[0].Week} {
+			if w.Pace == nil || *w.Pace != 0 || *w.Unused != 54 {
+				t.Errorf("%s, %s: pace %v, unused %v; want 0 and 54 after a day without use", when, id, deref(w.Pace), deref(w.Unused))
+			}
+		}
+	}
+	check("fresh", report(now))
+	// A stale list predicts no switch, but the accounts still show what expires.
+	st.Lock()
+	st.snap.fetchedAt = now.Add(-24 * time.Hour)
+	st.Unlock()
+	old := report(now)
+	if !old.Stale || old.Providers[0].Next != "" || old.Providers[0].Switch != nil {
+		t.Errorf("stale list: %+v", old.Providers[0])
+	}
+	check("stale", old)
+}

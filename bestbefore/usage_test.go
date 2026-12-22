@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -198,7 +199,7 @@ func TestProjectedSwitch(t *testing.T) {
 	forecast := func() providerRanking {
 		m := accounts(a, b)
 		p := providerRanking{Places: rank(cs, m, now, defaults), Next: "a"}
-		p.forecast(cs, m, now, defaults)
+		p.forecast(cs, m, nil, now, defaults)
 		return p
 	}
 	p := forecast()
@@ -217,8 +218,62 @@ func TestProjectedSwitch(t *testing.T) {
 		t.Fatalf("held account forecast: %+v", p.Switch)
 	}
 	w := windowView{Running: true, StartsAt: now.Add(-time.Minute), ResetsAt: now.Add(time.Hour), UsedPercent: 30}
-	w.project(now, 90, 5*time.Minute)
+	w.project(nil, now, 90, 5*time.Minute)
 	if !w.GateAt.IsZero() || w.Unused != nil {
 		t.Fatal("estimated with too little data")
 	}
+}
+
+func TestWeeklyPaceFollowsRecentUse(t *testing.T) {
+	now := at("Dec 19 20:00")
+	// readings are evenly spaced over the last hours, oldest first.
+	readings := func(hours float64, use ...float64) []sample {
+		h := make([]sample, len(use))
+		for i, u := range use {
+			ago := time.Duration(hours * float64(time.Hour) * float64(len(use)-1-i) / float64(len(use)-1))
+			h[i] = sample{at: now.Add(-ago), week: u, short: -1}
+		}
+		return h
+	}
+	for _, c := range []struct {
+		name         string
+		used         float64
+		left         time.Duration
+		h            []sample
+		pace, unused float64
+	}{
+		{"no history uses the average since the week began", 48, 72 * time.Hour, nil, 0.5, 16},
+		{"the last 24 hours, not the days before", 48, 72 * time.Hour, readings(48, 20, 30, 36, 42, 48), 0.5, 16},
+		{"a day without use", 48, 72 * time.Hour, readings(24, 48, 48, 48), 0, 52},
+		{"a burst today", 48, 72 * time.Hour, readings(24, 24, 24, 48), 1, 0},
+		{"the last 3 hours when 3 are left", 46, 3 * time.Hour, readings(24, 30, 30, 30, 30, 30, 30, 30, 40, 46), 2, 48},
+		{"at least the last hour", 46, 10 * time.Minute, readings(2, 40, 40, 40, 43, 46), 6, 53},
+		{"too little of the span is covered", 48, 72 * time.Hour, readings(4, 28, 48), 0.5, 16},
+		{"a reset inside the span starts it over", 10, 72 * time.Hour, readings(24, 90, 95, 2, 6, 10), 8.0 / 12, 42},
+		{"unknown readings are skipped", 48, 72 * time.Hour, readings(24, 36, -1, 48), 0.5, 16},
+		{"use that slips a point is not a negative pace", 47, 72 * time.Hour, readings(24, 48, 48, 47), 0, 53},
+	} {
+		w := windowView{Running: true, StartsAt: now.Add(c.left - weekLength), ResetsAt: now.Add(c.left), UsedPercent: c.used}
+		w.project(c.h, now, 98, time.Hour)
+		if w.Pace == nil || math.Abs(*w.Pace-c.pace) > 0.001 || *w.Unused != c.unused {
+			t.Errorf("%s: pace %v, unused %v; want %v, %v", c.name, deref(w.Pace), deref(w.Unused), c.pace, c.unused)
+		}
+	}
+	w := windowView{Running: true, StartsAt: now.Add(-96 * time.Hour), ResetsAt: now.Add(72 * time.Hour), UsedPercent: 48}
+	w.project(readings(24, 24, 36, 48), now, 98, time.Hour)
+	if !w.GateAt.Equal(now.Add(50 * time.Hour)) {
+		t.Errorf("gate at %v, want 50 hours from now", w.GateAt)
+	}
+	young := windowView{Running: true, StartsAt: now.Add(-10 * time.Hour), ResetsAt: now.Add(158 * time.Hour), UsedPercent: 5}
+	young.project(readings(24, 90, 95, 5), now, 98, time.Hour)
+	if *young.Pace != 0.5 {
+		t.Errorf("a week that began 10 hours ago has pace %v, want its own average", *young.Pace)
+	}
+}
+
+func deref(v *float64) any {
+	if v == nil {
+		return nil
+	}
+	return *v
 }

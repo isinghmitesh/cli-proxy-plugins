@@ -22,11 +22,13 @@ const usagePage = `<!doctype html>
     color-scheme: light;
     --bg: #fff; --text: #191b22; --muted: #636977; --line: #e3e5eb; --soft: #f6f7f9; --edge: #d5d8e0;
     --ink: #514ad6; --volume: #8996bd; --ok: #18845e; --warn: #aa6605; --bad: #c23939;
+    --c1: #257de0; --c2: #ee7fac; --c3: #6a4ce2; --c4: #00b894;
   }
   :root[data-theme=dark] {
     color-scheme: dark;
     --bg: #121316; --text: #eeeef1; --muted: #a2a6b2; --line: #2b2d34; --soft: #1b1c21; --edge: #393c46;
     --ink: #a49aff; --volume: #7e8cba; --ok: #4ec69b; --warn: #ecb35c; --bad: #ff8080;
+    --c1: #338ced; --c2: #e24d8b; --c3: #9887ef; --c4: #00a888;
   }
   * { box-sizing: border-box; }
   html { -webkit-text-size-adjust: 100%; }
@@ -229,6 +231,49 @@ const usagePage = `<!doctype html>
   /* At 12px a whole key fits on one line of the dialog. A click selects all of it. */
   pre { margin: 0; padding: 12px; user-select: all; -webkit-user-select: all; font: 12px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; word-break: break-all; }
 
+  .burn { margin-top: 26px; }
+  .burn .heading { margin: 0 0 14px; }
+  .burn .panel { display: grid; grid-template-columns: minmax(0, 1fr) 268px; gap: 14px 20px; align-items: start; padding: 16px 18px; border: 1px solid var(--line); border-radius: 10px; }
+  .burn .panel.one { grid-template-columns: minmax(0, 1fr); }
+  .burn .idle { grid-column: 1/-1; font-size: 12px; color: var(--muted); }
+  .tc { position: relative; }
+  .tc-box { height: 300px; line-height: 0; border-radius: 6px; touch-action: pan-y; }
+  .tc svg { display: block; cursor: crosshair; }
+  .tc text { font-size: 11px; fill: var(--muted); }
+  .tc .name { font-weight: 600; fill: var(--text); paint-order: stroke; stroke: var(--bg); stroke-width: 4px; stroke-linejoin: round; }
+  .tc .now { font-weight: 600; fill: var(--text); }
+  .tc .grid { stroke: var(--line); }
+  .tc .limit { stroke: var(--bad); stroke-width: 1.5; stroke-dasharray: 6 4; }
+  .tc .even { stroke: var(--muted); stroke-width: 1.25; stroke-dasharray: 2 4; }
+  .tc .nowline { stroke: var(--text); opacity: .35; }
+  .tc .ln { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+  .tc .dash { stroke-dasharray: 5 4; }
+  .tc .dot { stroke: var(--bg); stroke-width: 2; }
+  .tc .cross { stroke: var(--text); opacity: .55; }
+  .tc .brush { fill: var(--ink); fill-opacity: .13; stroke: var(--ink); stroke-opacity: .55; }
+  .tc .unzoom { position: absolute; top: 0; right: 0; z-index: 2; }
+  .tip { position: absolute; top: 24px; z-index: 3; pointer-events: none; padding: 8px 10px; border-radius: 7px; background: var(--text); color: var(--bg);
+    font-size: 12px; line-height: 1.5; white-space: nowrap; box-shadow: 0 6px 22px #08101c38; }
+  .tip div { display: flex; align-items: center; gap: 7px; }
+  .tip span { opacity: .75; }
+  .swatch { display: inline-block; flex: none; width: 16px; border-top: 3px solid var(--k); border-radius: 2px; }
+  .swatch.dash { border-top-style: dashed; }
+  .picks { display: grid; gap: 6px; }
+  .picks button { display: grid; gap: 4px; width: 100%; padding: 9px 12px; text-align: left; font-weight: 400; border-color: var(--line); border-radius: 8px; }
+  .picks button:hover, .picks button[aria-pressed=true] { border-color: var(--k); }
+  .picks button[aria-pressed=true] { box-shadow: 0 0 0 1px var(--k) inset; }
+  .picks .who { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+  .picks .bar { position: relative; margin: 2px 0; }
+  .picks .bar i { position: absolute; inset: 0 auto 0 0; background: var(--k); }
+  .picks .bar i.next { opacity: .35; }
+  .keys { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 8px; font-size: 12px; color: var(--muted); }
+  .keys span { display: inline-flex; align-items: center; gap: 7px; }
+  .tc-table { max-height: 300px; overflow: auto; }
+  .tc-table table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  .tc-table th, .tc-table td { padding: 4px 8px; text-align: right; border-top: 1px solid var(--line); white-space: nowrap; }
+  .tc-table th { position: sticky; top: 0; border: 0; background: var(--bg); color: var(--muted); font-weight: 500; }
+  .tc-table th:first-child, .tc-table td:first-child { text-align: left; }
+
   @media (max-width: 1080px) {
     .columns { grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr) 126px repeat(2, minmax(0, 1fr)) 56px 60px;
       gap: 1.3%; padding-inline: 12px; }
@@ -238,6 +283,7 @@ const usagePage = `<!doctype html>
     .labels .line span { display: none; }
   }
   @media (max-width: 880px) {
+    .burn .panel { grid-template-columns: minmax(0, 1fr); padding: 14px; }
     .totals { padding: 18px; }
     .charts { padding-inline: 14px; }
     .wrap { padding-inline: 16px; }
@@ -409,7 +455,7 @@ $("#refresh").addEventListener("click", () => { if (!busy) return refresh(); });
 function signOut() {
   opener = "";
   if (editor.open) editor.close();
-  key = ""; admin = false; cfg = null; selected = ""; hours = 24;
+  key = ""; admin = false; cfg = null; selected = ""; hours = 24; burn = freshBurn(); burnHover = false;
   $("#out").replaceChildren(); $("#bar").hidden = true; $("#who").hidden = true; $("#signin").hidden = false;
   msg("");
 }
@@ -452,11 +498,14 @@ if (fromApp) {
 }
 
 // Usage refreshes every minute while the page is visible, nobody is typing and
-// the dialog is closed.
+// the dialog is closed. Someone reading a burn-up chart gets one more minute.
+let waited = false;
 setInterval(() => {
   if (!key || busy || document.hidden || editor.open) return;
   const a = document.activeElement;
   if (a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA" || a.tagName === "SELECT")) return;
+  waited = burnHover && !waited;
+  if (waited) return;
   refresh();
 }, 60000);
 
@@ -829,6 +878,328 @@ function dayChart(bins, name, sharedMax) {
     area, times);
 }
 
+// ---------- burn-up charts ----------
+// Best Before's weekly chart, for limits that roll. Behind now, the 7-day line
+// adds up the spend the limit counts today, and the 5-hour line shows what the
+// limit counted at each moment. Ahead of now, both show the rolling total at the
+// current pace, with old spend dropping out as it leaves the window.
+const MIN = 60000, HOUR = 60 * MIN, DAY = 24 * HOUR;
+// What the viewer picked, pinned or zoomed into stays through each refresh.
+const freshBurn = () => ({ span: "7d", unit: "pct", pick: "", pin: null, zoom: null, table: false });
+let burn = freshBurn(), burnHover = false, burnBox = null;
+const LINE_COLORS = ["var(--c1)", "var(--c2)", "var(--c3)", "var(--c4)"];
+const dayHour = t => new Date(t).toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit" });
+
+// Bucket costs as a running total from the start of the span, [[time, dollars]].
+function runningTotal(costs, width, now, from) {
+  const end = Math.ceil(now / width) * width, pts = [[from, 0]];
+  let sum = 0;
+  costs.forEach((cost, i) => {
+    const t = Math.min(end - (costs.length - 1 - i) * width, now);
+    if (t <= from) return;
+    sum += cost;
+    pts.push([t, sum]);
+  });
+  return pts;
+}
+// The value at t on a straight line between points, held level past either end.
+function valueAt(pts, t) {
+  if (t <= pts[0][0]) return pts[0][1];
+  let lo = 0, hi = pts.length - 1;
+  if (t >= pts[hi][0]) return pts[hi][1];
+  while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (pts[mid][0] <= t) lo = mid; else hi = mid; }
+  const [ta, a] = pts[lo], [tb, b] = pts[hi];
+  return a + (b - a) * (t - ta) / (tb - ta);
+}
+
+// One person's line in dollars: past points, projected points, and when the
+// projection reaches the limit. There is no projection for a blocked person.
+function burnLine(u, span, color) {
+  const now = u.as_of_ms, week = span === "7d", limit = u["limit_" + span] || 0;
+  const spent = week ? runningTotal(u.costs_1h, HOUR, now, now - 7 * DAY) : runningTotal(u.costs_15m, 15 * MIN, now, now - DAY);
+  const quarterEnd = Math.ceil(now / (15 * MIN)) * 15 * MIN, last = u.rolling_5h.length - 1;
+  const past = week ? spent : u.rolling_5h.map((v, i) => [Math.min(quarterEnd - (last - i) * 15 * MIN, now), v]);
+  const used = past.at(-1)[1], size = week ? 7 * DAY : 5 * HOUR, end = now + size;
+  const rate = week ? (used - valueAt(spent, now - DAY)) / DAY : (u.dollars_per_hour || 0) / HOUR;
+  const gone = valueAt(spent, now - size);
+  const ahead = t => Math.max(0, used - (valueAt(spent, t - size) - gone) + rate * (t - now));
+  const next = [];
+  let hit = week || !u.projected_5h_ms ? 0 : u.projected_5h_ms;
+  if (!u.blocked_until) {
+    next.push([now, used]);
+    const step = size / 84;
+    for (let i = 1; i <= 84; i++) {
+      const t = now + i * step, v = ahead(t);
+      if (week && !hit && limit && v >= limit) {
+        const [t0, v0] = next.at(-1);
+        hit = v > v0 ? t0 + (t - t0) * Math.max(0, limit - v0) / (v - v0) : t;
+      }
+      // The limit stops the person there, so the line ends.
+      if (hit && t >= hit) { next.push([hit, limit]); break; }
+      next.push([t, v]);
+    }
+  }
+  const stop = next.length ? next.at(-1)[0] : now;
+  return { u, name: u.name, color, limit, now, used, past, next, hit, end, stop,
+    at: t => t <= now ? valueAt(past, t) : t <= stop ? valueAt(next, t) : null };
+}
+function burnText(l, span) {
+  if (l.u.blocked_until) return "at limit until " + untilText(l.u.blocked_until);
+  if (l.hit) return "reaches the limit " + (span === "7d" ? dayHour(l.hit) : "around " + hhmm(new Date(l.hit)));
+  const last = l.next.at(-1)[1];
+  return (l.limit ? Math.round(last / l.limit * 100) + "%" : dollars(last)) + (span === "7d" ? " in 7 days" : " in 5 hours") + " at this pace";
+}
+
+// Round times that leave room for their labels.
+function timeTicks(x0, x1, width) {
+  const step = [5 * MIN, 15 * MIN, 30 * MIN, HOUR, 2 * HOUR, 3 * HOUR, 4 * HOUR, 6 * HOUR, 12 * HOUR].find(s => width * s / (x1 - x0) >= 64);
+  const out = [], d = new Date(x0);
+  d.setHours(0, 0, 0, 0);
+  while (d.getTime() <= x1) {
+    const midnight = d.getTime();
+    d.setDate(d.getDate() + 1);
+    for (let t = midnight; t < d.getTime(); t += step || 2 * DAY) {
+      if (t >= x0 && t <= x1) out.push([t, t === midnight ? new Date(t).toLocaleDateString("en-GB", { weekday: "short" }) : hhmm(new Date(t))]);
+    }
+  }
+  return out;
+}
+
+// Draws the lines into a box and redraws when the box changes size.
+function burnChart(lines, span, pct) {
+  const now = lines[0].now, full = [now - (span === "7d" ? 7 * DAY : DAY), lines[0].end];
+  const scale = (l, v) => pct ? v / l.limit * 100 : v;
+  const same = lines.every(l => l.limit && l.limit === lines[0].limit) ? lines[0].limit : 0;
+  const peak = Math.max(...lines.flatMap(l => [...l.past, ...l.next].map(p => p[1])));
+  const top = pct ? 112 : chartMax(Math.max(peak, same) || 1, true) * (same ? 1.04 : 1);
+  const limitY = pct ? 100 : same;
+  const format = (l, v) => pct ? Math.round(v / l.limit * 100) + "%" : dollars(v);
+  const box = el("div", { className: "tc-box", tabIndex: 0 }), tip = el("div", { className: "tip", hidden: true });
+  const unzoom = el("button", { type: "button", className: "slim unzoom", textContent: "Reset zoom", hidden: true, onclick: () => { zoomTo(null); box.focus({ preventScroll: true }); } });
+  const fig = el("div", { className: "tc" }, box, tip, unzoom);
+  box.setAttribute("role", "img");
+  box.setAttribute("aria-label", (span === "7d" ? "Spend over the last 7 days and the next 7" : "Rolling 5-hour spend over the last 24 hours and the next 5") + ". " +
+    lines.map(l => l.name + ": " + format(l, l.used) + " now, " + burnText(l, span)).join(". ") + ". Arrow keys read the values.");
+  let marks = [], show = () => {}, hide = () => {}, keys = () => {}, hovered = "";
+
+  function zoomTo(range) {
+    burn.zoom = range;
+    draw();
+  }
+  function focusLine(name) {
+    hovered = name;
+    const k = name || burn.pick;
+    for (const m of marks) m.node.setAttribute("opacity", m.area ? (k ? k === m.name : lines.length === 1) ? .1 : 0 : !k || k === m.name ? 1 : .16);
+  }
+  function draw() {
+    const W = Math.round(box.clientWidth), HT = 300;
+    if (!W) return;
+    const wide = W >= 520, L = pct ? 38 : 46, R = lines.length > 1 && wide ? 96 : 14, T = 20, B = 24;
+    let [x0, x1] = burn.zoom || full;
+    x0 = Math.max(full[0], x0); x1 = Math.min(full[1], x1);
+    if (x1 - x0 < 30 * MIN) { burn.zoom = null; [x0, x1] = full; }
+    unzoom.hidden = !burn.zoom;
+    const X = t => L + (t - x0) / (x1 - x0) * (W - L - R), Y = v => T + (1 - Math.min(top, v) / top) * (HT - T - B);
+    const line = (cls, a, b, c, d) => svg("line", { class: cls, x1: a, y1: b, x2: c, y2: d });
+    const text = (x, y, words, cls, anchor) => { const t = svg("text", { x, y, class: cls || "", "text-anchor": anchor || "start" }); t.textContent = words; return t; };
+    const root = svg("svg", { width: W, height: HT, viewBox: "0 0 " + W + " " + HT, "aria-hidden": "true" });
+    const clip = svg("clipPath", { id: "burn-plot" });
+    clip.append(svg("rect", { x: L, y: 0, width: W - L - R, height: HT }));
+    const plot = svg("g", { "clip-path": "url(#burn-plot)" });
+    root.append(clip);
+    const band = (from, to, color, opacity) => root.append(svg("rect", { x: L, y: Y(to), width: W - L - R, height: Y(from) - Y(to), fill: color, opacity }));
+    if (limitY) {
+      band(limitY * .8, limitY, "#fbb315", .1);
+      band(limitY, top, "#dc3c3d", .14);
+    }
+    if (now < x1) root.append(svg("rect", { x: Math.max(L, X(now)), y: T, width: X(x1) - Math.max(L, X(now)), height: HT - T - B, fill: "var(--muted)", opacity: .07 }));
+    for (const v of pct ? [0, 50, 100] : same ? [0, same / 2, same] : [0, top / 2, top]) {
+      root.append(line(v && v === limitY ? "limit" : "grid", L, Y(v), W - R, Y(v)), text(L - 7, Y(v) + 4, pct ? v + "%" : "$" + tickValue(v), "", "end"));
+    }
+    let free = -Infinity;
+    for (const [t, label] of timeTicks(x0, x1, W - L - R)) {
+      root.append(line("grid", X(t), T, X(t), HT - B));
+      if (X(t) < free || X(t) > W - R - 20) continue;
+      root.append(text(X(t) + 3, HT - 8, label));
+      free = X(t) + 38;
+    }
+    root.append(plot);
+    // An even pace spends exactly the limit over the 7 days.
+    if (span === "7d" && limitY) plot.append(line("even", X(full[0]), Y(0), X(now), Y(limitY)));
+    if (now >= x0 && now <= x1) root.append(line("nowline", X(now), T, X(now), HT - B), text(X(now), 13, "Now", "now", "middle"));
+    marks = [];
+    const mark = (l, node, area) => { marks.push({ name: l.name, node, area }); return node; };
+    const path = (l, pts) => pts.map(([t, v], i) => (i ? "L" : "M") + X(t).toFixed(1) + " " + Y(scale(l, v)).toFixed(1)).join("");
+    const names = [];
+    for (const l of lines) {
+      const at = X(l.now), end = l.next.at(-1) || [l.now, l.used];
+      plot.append(mark(l, svg("path", { d: path(l, l.past) + "L" + at + " " + Y(0) + "L" + X(l.past[0][0]) + " " + Y(0) + "Z", fill: l.color }), true),
+        mark(l, svg("path", { class: "ln", d: path(l, l.past), stroke: l.color })));
+      if (l.next.length) plot.append(mark(l, svg("path", { class: "ln dash", d: path(l, l.next), stroke: l.color })));
+      plot.append(mark(l, svg("circle", { class: "dot", cx: at, cy: Y(scale(l, l.used)), r: 4.5, fill: l.color })));
+      if (l.hit) plot.append(mark(l, svg("circle", { class: "dot", cx: X(l.hit), cy: Y(scale(l, l.limit)), r: 4.5, fill: "var(--bad)" })));
+      if (R > 14 && end[0] >= x0 && end[0] <= x1) names.push({ l, x: X(end[0]) + 9, y: Y(scale(l, end[1])) + 4, w: l.name.length * 7 });
+    }
+    // Names sit where their lines end. One that would cover another moves down.
+    const placed = [];
+    for (const n of names.sort((a, b) => a.y - b.y)) {
+      for (const p of placed) if (n.x < p.x + p.w + 6 && p.x < n.x + n.w + 6 && n.y < p.y + 13) n.y = p.y + 13;
+      placed.push(n);
+      const words = n.l.name.length > 13 ? n.l.name.slice(0, 12) + "\u2026" : n.l.name;
+      root.append(mark(n.l, text(n.x, n.y, words, "name")));
+    }
+
+    const cross = line("cross", 0, T, 0, HT - B), dots = svg("g", {}), brush = svg("rect", { class: "brush", y: T, height: HT - T - B, width: 0 });
+    cross.setAttribute("visibility", "hidden");
+    root.append(cross, dots, brush);
+    box.replaceChildren(root);
+    focusLine(hovered);
+
+    const step = [MIN, 5 * MIN, 10 * MIN, 30 * MIN, HOUR].find(s => (x1 - x0) / s <= 400) || HOUR;
+    const snap = t => {
+      const near = [now, ...lines.map(l => l.hit)].find(m => m && Math.abs(X(m) - X(t)) < 5);
+      return Math.max(x0, Math.min(x1, near || Math.round(t / step) * step));
+    };
+    let at = null, drag = null, dragged = false;
+    show = t => {
+      at = t;
+      const x = X(t), ahead = t > now;
+      cross.setAttribute("visibility", "visible");
+      cross.setAttribute("x1", x); cross.setAttribute("x2", x);
+      const read = lines.map(l => [l, l.at(t)]);
+      dots.replaceChildren(...read.filter(r => r[1] !== null).map(([l, v]) => svg("circle", { class: "dot", cx: x, cy: Y(scale(l, v)), r: 4.5, fill: l.color })));
+      tip.replaceChildren(el("div", {}, el("span", {}, (Math.abs(t - now) < MIN ? "Now" : dayHour(t)) + (ahead ? ", at this pace" : "") + (burn.pin === t ? ", pinned" : ""))),
+        ...read.map(([l, v]) => {
+          const swatch = el("i", { className: "swatch" + (ahead ? " dash" : "") });
+          swatch.setAttribute("style", "--k:" + l.color);
+          return el("div", {}, swatch, el("b", {}, v === null ? (l.hit ? "At limit" : "No projection") : format(l, v)),
+            el("span", {}, (pct && v !== null ? dollars(v) + " " : "") + (lines.length > 1 ? l.name : "")));
+        }));
+      tip.hidden = false;
+      const room = tip.offsetWidth || 0;
+      tip.style.left = Math.max(0, x + 14 + room > W ? x - 14 - room : x + 14) + "px";
+    };
+    hide = () => {
+      if (burn.pin !== null && burn.pin >= x0 && burn.pin <= x1) return show(burn.pin);
+      at = null;
+      cross.setAttribute("visibility", "hidden");
+      dots.replaceChildren();
+      tip.hidden = true;
+    };
+    const pin = t => { burn.pin = burn.pin === t ? null : t; show(t); };
+    keys = e => {
+      const move = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+      if (move) show(snap(Math.max(x0, Math.min(x1, (at ?? now) + move * step * (e.shiftKey ? 6 : 1)))));
+      else if (e.key === "Home") show(x0);
+      else if (e.key === "End") show(x1);
+      else if (e.key === "Enter" || e.key === " ") pin(at ?? now);
+      else if (e.key === "Escape") { burn.pin = null; hide(); }
+      else if (e.key === "+" || e.key === "=") { const mid = at ?? now, half = (x1 - x0) / 4; if (half > 15 * MIN) zoomTo([mid - half, mid + half]); }
+      else if (e.key === "-") { const more = (x1 - x0) / 2; zoomTo(x0 - more <= full[0] && x1 + more >= full[1] ? null : [x0 - more, x1 + more]); }
+      else if (e.key === "0") zoomTo(null);
+      else return;
+      e.preventDefault();
+    };
+    const px = e => Math.max(L, Math.min(W - R, e.clientX - root.getBoundingClientRect().left));
+    const time = x => x0 + (x - L) / (W - L - R) * (x1 - x0);
+    // A click pins the moment. A drag across the plot zooms into it.
+    root.onpointerdown = e => { drag = px(e); dragged = false; root.setPointerCapture?.(e.pointerId); show(snap(time(drag))); };
+    root.onpointermove = e => {
+      burnHover = true;
+      const x = px(e);
+      if (drag !== null && Math.abs(x - drag) > 4) {
+        dragged = true;
+        brush.setAttribute("x", Math.min(x, drag)); brush.setAttribute("width", Math.abs(x - drag));
+      }
+      show(snap(time(x)));
+    };
+    root.onpointerup = e => {
+      const from = drag, x = px(e);
+      drag = null;
+      if (from === null) return;
+      if (!dragged) return pin(at);
+      brush.setAttribute("width", 0);
+      const range = [time(Math.min(from, x)), time(Math.max(from, x))];
+      if (range[1] - range[0] >= 30 * MIN) zoomTo(range);
+    };
+    root.onpointercancel = () => { drag = null; brush.setAttribute("width", 0); };
+    root.onpointerleave = e => { if (e.pointerType === "mouse" && drag === null) { burnHover = false; hide(); } };
+    root.ondblclick = () => { burn.pin = null; zoomTo(null); };
+    hide();
+  }
+  box.onkeydown = e => keys(e);
+  box.onblur = () => { burnHover = false; hide(); };
+  if (typeof ResizeObserver === "function") new ResizeObserver(draw).observe(box);
+  burnBox = box;
+  return { fig, focusLine };
+}
+
+function burnTable(lines, span, pct) {
+  const { now, end } = lines[0], step = span === "7d" ? 12 * HOUR : HOUR, times = [];
+  for (let t = now - (span === "7d" ? 7 * DAY : DAY); t <= end; t += step) times.push(t);
+  const cell = (l, v) => v === null ? (l.hit ? "At limit" : "No projection") : pct ? Math.round(v / l.limit * 100) + "%" : dollars(v);
+  return el("div", { className: "tc-table", tabIndex: 0 }, el("table", {},
+    el("thead", {}, el("tr", {}, el("th", {}, "Time"), ...lines.map(l => el("th", {}, l.name)))),
+    el("tbody", {}, ...times.map(t => el("tr", {}, el("td", {}, dayHour(t) + (t > now ? " (at this pace)" : "")), ...lines.map(l => el("td", {}, cell(l, l.at(t)))))))));
+}
+
+function burnUp(users) {
+  const section = el("section", { className: "burn" });
+  // A person keeps their color while others come and go: it follows the config's order.
+  const order = cfg ? cfg.users.map(u => u.name) : users.map(u => u.name);
+  const color = u => LINE_COLORS[order.indexOf(u.name)] || "var(--muted)";
+  function draw() {
+    burnHover = false;
+    const { span } = burn, active = users.filter(u => !u.disabled && u.costs_1h && u.rolling_5h);
+    const limited = active.filter(u => u["limit_" + span] > 0), pct = burn.unit === "pct" && limited.length > 0;
+    const shown = pct ? limited : active, window = span === "7d" ? "7-day" : "5-hour";
+    const toggle = (field, value, label, title) => {
+      const b = el("button", { type: "button", textContent: label, title, ariaLabel: title,
+        onclick: () => { if (field === "span") burn.zoom = burn.pin = null; burn[field] = value; draw(); } });
+      b.setAttribute("aria-pressed", String(burn[field] === value));
+      return b;
+    };
+    const controls = el("div", { className: "controls" });
+    if (shown.length) controls.append(el("button", { type: "button", className: "slim", textContent: burn.table ? "Chart" : "Table", onclick: () => { burn.table = !burn.table; draw(); } }));
+    if (limited.length) controls.append(el("div", { className: "period" }, toggle("unit", "pct", "%", "Percent of each limit"), toggle("unit", "usd", "$", "Dollars")));
+    controls.append(el("div", { className: "period" }, toggle("span", "5h", "5h", "5-hour limit"), toggle("span", "7d", "7d", "7-day limit")));
+    const head = el("div", { className: "heading" }, el("h2", {}, "Burn-up"), controls);
+    if (!shown.length) return section.replaceChildren(head, el("div", { className: "empty" }, "Nobody has an active key."));
+    const lines = shown.map(u => burnLine(u, span, color(u)));
+    if (!lines.some(l => l.name === burn.pick)) burn.pick = "";
+    const one = lines.length === 1, chart = burn.table ? null : burnChart(lines, span, pct);
+    const key = (cls, style, words) => { const i = el("i", { className: cls }); i.setAttribute("style", style); return el("span", {}, i, words); };
+    const keys = el("div", { className: "keys" },
+      key("swatch", "--k:var(--text)", span === "7d" ? "Spent since 7 days ago" : "Spent in the 5 hours before"),
+      key("swatch dash", "--k:var(--text)", span === "7d" ? "At the pace of the last 24 hours" : "At the pace of the last hour"));
+    if (span === "7d" && (pct || limited.length)) keys.append(key("swatch dash", "--k:var(--muted);border-top-style:dotted", "Even pace"));
+    const left = el("div", {}, chart ? chart.fig : burnTable(lines, span, pct));
+    if (one) left.prepend(el("p", { className: "hint" }, el("b", {}, lines[0].name), " " + dollars(lines[0].used) + cap(lines[0].limit) + ", " + burnText(lines[0], span)));
+    if (chart) left.append(keys);
+    const panel = el("div", { className: "panel" + (one ? " one" : "") }, left);
+    if (!one) panel.append(el("div", { className: "picks" }, ...lines.map(l => {
+      const now = el("i"), next = el("i", { className: "next" }), last = l.next.length ? l.next.at(-1)[1] : l.used;
+      now.style.width = Math.min(100, l.limit ? l.used / l.limit * 100 : 0) + "%";
+      next.style.width = Math.min(100, l.limit ? last / l.limit * 100 : 0) + "%";
+      const b = el("button", { type: "button", title: "Bring " + l.name + "'s line forward" },
+        el("span", { className: "who" }, el("i", { className: "swatch" }), l.name, userStatus(l.u)));
+      if (l.limit) b.append(el("span", { className: "bar" }, next, now));
+      b.append(el("span", { className: "small" }, el("b", {}, dollars(l.used)), cap(l.limit) + (l.u.blocked_until ? "" : ", " + burnText(l, span))));
+      b.setAttribute("style", "--k:" + l.color);
+      b.setAttribute("aria-pressed", String(burn.pick === l.name));
+      b.onclick = () => { burn.pick = burn.pick === l.name ? "" : l.name; draw(); };
+      b.onpointerenter = () => chart?.focusLine(l.name);
+      b.onpointerleave = () => chart?.focusLine("");
+      return b;
+    })));
+    const out = users.filter(u => !shown.includes(u));
+    if (out.length) panel.append(el("p", { className: "idle" }, "Not shown: " + out.map(u => u.name + (u.disabled ? " (disabled)" : " (no " + window + " limit)")).join(", ") + "."));
+    section.replaceChildren(head, panel);
+  }
+  draw();
+  return section;
+}
+
 function overview(users) {
   const panel = el("section", { className: "overview" });
   const filters = el("div", { className: "controls filters" });
@@ -1144,7 +1515,11 @@ function limitButton(u, field, short) {
 function render(users, prices) {
   const out = $("#out");
   openers = new Map();
+  // A redraw replaces the chart, so keyboard focus goes to the new one.
+  const reading = burnBox && document.activeElement === burnBox;
   out.replaceChildren(overview(users));
+  if (users.length) out.append(burnUp(users));
+  if (reading) burnBox.focus({ preventScroll: true });
   if (!admin) return;
   peopleList(users);
   out.append(...priceSection(prices));

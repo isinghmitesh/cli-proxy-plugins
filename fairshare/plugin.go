@@ -590,6 +590,8 @@ type report struct {
 	AsOfMS        int64     `json:"as_of_ms"`
 	Costs15m      []float64 `json:"costs_15m"`
 	Requests15m   []int     `json:"requests_15m"`
+	Costs1h       []float64 `json:"costs_1h"`
+	Rolling5h     []float64 `json:"rolling_5h"`
 	SeriesEnd     int64     `json:"series_end_ms"`
 	BucketSeconds int       `json:"bucket_seconds"`
 	Series        []bucket  `json:"series"`
@@ -630,6 +632,8 @@ func reportFor(u *user, now time.Time) report {
 	if st.led != nil {
 		r.AsOfMS = now.UnixMilli()
 		r.Costs15m, r.Requests15m = st.led.quarters(u.Name, now)
+		r.Costs1h, _ = st.led.split(u.Name, window7d, time.Hour, now)
+		r.Rolling5h = st.led.rolling5h(u.Name, now)
 		r.SeriesEnd = seriesEnd(now)
 		r.BucketSeconds = int(bucketWidth / time.Second)
 		r.Series = st.led.series(u.Name, now)

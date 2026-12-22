@@ -612,6 +612,38 @@ func TestQuarters(t *testing.T) {
 	}
 }
 
+// The burn-up charts draw costs_1h as a running total and rolling_5h as it is,
+// so both have to end at the spend the limits count.
+func TestBurnUp(t *testing.T) {
+	const h = int64(3600000)
+	for _, now := range []int64{1700000250000, 1700002800000} {
+		at := time.UnixMilli(now)
+		l := ledger{events: map[string][]event{"alice": {
+			{T: now - 7*24*h, Cost: 99}, {T: now - 7*24*h + 1, Cost: 1},
+			{T: now - 27*h, Cost: 8}, {T: now - 6*h, Cost: 16},
+			{T: now - 5*h, Cost: 32}, {T: now - 5*h + 1, Cost: 2},
+			{T: now, Cost: 4}, {T: now + 1, Cost: 99},
+		}}}
+		costs, _ := l.split("alice", window7d, time.Hour, at)
+		if spent, _ := l.spend("alice", window7d, at); len(costs) != 169 || sumCosts(costs) != spent || costs[168] < 4 {
+			t.Errorf("now %d: %d hours adding up to %v, want 169 and %v", now, len(costs), sumCosts(costs), spent)
+		}
+		rolling := l.rolling5h("alice", at)
+		if spent, _ := l.spend("alice", window5h, at); len(rolling) != 97 || rolling[96] != spent || spent != 6 {
+			t.Errorf("now %d: %d rolling values ending at %v, want 97 and %v", now, len(rolling), rolling[len(rolling)-1], spent)
+		}
+		// The first quarter still counts a request from before the last 24 hours.
+		if rolling[0] != 8 {
+			t.Errorf("now %d: the oldest rolling value is %v, want 8", now, rolling[0])
+		}
+		// The window that ended over an hour ago still counts the request from
+		// 6 hours back. The next one has dropped it.
+		if rolling[91] != 50 || rolling[92] != 34 {
+			t.Errorf("now %d: rolling values %v and %v, want 50 and 34", now, rolling[91], rolling[92])
+		}
+	}
+}
+
 func sumCosts(costs []float64) (total float64) {
 	for _, cost := range costs {
 		total += cost
@@ -670,6 +702,9 @@ func TestSeriesReports(t *testing.T) {
 		if u.AsOfMS != team.Users[0].AsOfMS || len(u.Costs15m) != 97 || sumCosts(u.Costs15m) != u.Spend5h ||
 			len(u.Requests15m) != 97 || sumCounts(u.Requests15m) != u.Requests5h {
 			t.Errorf("unexpected daily costs for %s: %+v", u.Name, u)
+		}
+		if len(u.Costs1h) != 169 || sumCosts(u.Costs1h) != u.Spend7d || len(u.Rolling5h) != 97 || u.Rolling5h[96] != u.Spend5h {
+			t.Errorf("unexpected burn-up for %s: %+v", u.Name, u)
 		}
 		if len(u.Series) != 31 || sum(u.Series) != (bucket{u.Spend5h, u.Requests5h}) || u.Spend5h != map[string]float64{"alice": 0.2, "bob": 0.4}[u.Name] {
 			t.Errorf("incorrect series for %s: %+v", u.Name, u)

@@ -55,8 +55,8 @@ To remove Fair Share, turn it off in the Management Center or set `plugins.confi
 
 Open the usage page at `/v0/resource/plugins/fairshare/usage` on the proxy, for example `https://proxy.example.com/v0/resource/plugins/fairshare/usage`. The Management Center lists it under Plugins as "Fair Share", with the Fair Share mark. The EasyCLIProxyAPI app lists it too and shows the mark on the plugin's card, but its sidebar shows the same icon for every plugin.
 
-- **Teammates** paste their own key and see their usage against their limits, plus their setup command. The page gets their usage from the proxy's model list (`GET /v1/models`), which the core answers only for a key it accepts.
-- **Admins** tick "Admin" and paste the management key. "+ Add person" asks for a name, generates a key and shows the setup commands to send. "Setup commands" under a person's name shows that person's commands again, with their key, for example when they set up another computer. If their key is turned off, the dialog says setup fails until it is on again. "Edit" in a person's row opens a dialog with that person's 5-hour and 7-day dollar limits, max running requests, requests per minute, Fable switch and Fable limits. The dialog can also turn their key off or remove them. "Defaults" opens the same kind of dialog for everyone's defaults.
+- **Teammates** paste their own key and see their usage against their limits. The page gets their usage from the proxy's model list (`GET /v1/models`), which the core answers only for a key it accepts.
+- **Admins** tick "Admin" and paste the management key. "+ Add person" asks for a name, generates a key and shows it with a Copy button. "API key" under a person's name shows that person's key again, for example when they set up another computer. If their key is turned off, the dialog says it won't work until it is on again. "Edit" in a person's row opens a dialog with that person's 5-hour and 7-day dollar limits, max running requests, requests per minute, Fable switch and Fable limits. The dialog can also turn their key off or remove them. "Defaults" opens the same kind of dialog for everyone's defaults.
 
 To go straight to one person's 5-hour, 7-day or Fable limit, click the limit in their row, for example "of $200". The dialog opens with that box selected. Type the amount, then press Save or Enter. Each box shows the team default under it. An empty box puts the person back on the team default, so later changes to the defaults apply to them again. A number gives them their own limit, even one equal to today's default, and 0 means no limit. Cancel, Escape or the close button discards the changes. A click outside the dialog closes it only if nothing was changed. A wrong value is marked under its box, and a failed save keeps the dialog open with what you typed. Removing someone asks for confirmation inside the dialog. The page doesn't refresh while the dialog is open.
 
@@ -70,7 +70,7 @@ Choose "5h" to see spend and completed requests per 10 minutes over the rolling 
 
 Each person's spending bars are green below 80% of a limit, amber from 80%, and red at the limit. The list fits phones down to 320px wide. The page follows the Management Center's theme and refreshes every minute while visible. It pauses while you edit settings or use an input. The plugin version shows next to the name at the top of the page.
 
-Set `public_url` to the address teammates use to reach the proxy. The setup commands use it. Without it they use the address the page was opened on, which may be `http://127.0.0.1:8317`.
+Set `public_url` to the address teammates use to reach the proxy. The usage page doesn't show it. A team installer can read it with a person's key, as described under [Setting up a teammate's agents](#setting-up-a-teammates-agents).
 
 If a reverse proxy in front of the core only lets some paths through, also allow `/v0/resource/plugins/fairshare/usage`. Teammates' usage comes from `/v1/models`, which agents use anyway.
 
@@ -90,7 +90,9 @@ A person's row shows Fable spend under each dollar meter when Fable is on and ha
 
 ## Setting up a teammate's agents
 
-The usage page shows each person a setup command with their key, the proxy address and the `agy` models filled in. The command downloads [setup.sh](setup.sh) or [setup.ps1](setup.ps1) from this repository at the tag of the plugin version the proxy runs, for example `fairshare-v0.7.0`. The plugin doesn't serve the scripts itself. Its resource routes need no key, and the plugin store allows only static pages there. The teammate's machine needs to reach `raw.githubusercontent.com`.
+The usage page gives an admin each person's key to send, and no commands. The person enters the key in your team's own installer, or runs one of the commands below with the key and the proxy address filled in. The commands download [setup.sh](setup.sh) or [setup.ps1](setup.ps1) from this repository. Use the tag of the plugin version the proxy runs, for example `fairshare-v0.7.0`. The version shows next to the name at the top of the usage page.
+
+A team installer can look up the rest itself. The `const SCRIPTS = "..."` line in the usage page's source is the address of the scripts for the running version, and `GET /v1/models` with `X-Fairshare-Usage: 1` and the person's key returns `public_url`, `agy_model` and `agy_models` under `setup`. The plugin doesn't serve the scripts itself. Its resource routes need no key, and the plugin store allows only static pages there. The teammate's machine needs to reach `raw.githubusercontent.com`.
 
 On a Mac or Linux, a teammate runs:
 
@@ -208,7 +210,7 @@ A price applies to requests from then on. Past requests keep the cost they were 
 | Path | Auth | Returns |
 | --- | --- | --- |
 | `/v0/resource/plugins/fairshare/usage` | none, the page asks for a key | The usage page, the same bytes for every request |
-| `GET /v1/models` with `X-Fairshare-Usage: 1` | the person's key, checked by the core | That person's usage as JSON, plus `setup`: `public_url`, `agy_model` and `agy_models` for their setup command. The response has `X-Fairshare-Usage: 1`. Without the request header, or for a key that isn't a Fair Share key, the core's own model list. |
+| `GET /v1/models` with `X-Fairshare-Usage: 1` | the person's key, checked by the core | That person's usage as JSON, plus `setup`: `public_url`, `agy_model` and `agy_models` for a team installer. The response has `X-Fairshare-Usage: 1`. Without the request header, or for a key that isn't a Fair Share key, the core's own model list. |
 | `/v0/management/fairshare/usage` | management key | Everyone's usage, plus `prices`: the price sources' state and each model used in the last 7 days with its price and source |
 
 The usage page is the plugin's only route under `/v0/resource/plugins/`. The core serves those routes without a key, so the CLIProxyAPI plugin store allows only static pages there.

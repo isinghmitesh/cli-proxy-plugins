@@ -181,11 +181,9 @@ const usagePage = `<!doctype html>
   .newkey { margin-bottom: 14px; }
   .newkey > p { margin-bottom: 10px; font-size: 14px; font-weight: 600; }
 
-  /* One dialog edits a person, edits the team defaults, adds a person or shows a person's setup commands. */
+  /* One dialog edits a person, edits the team defaults, adds a person or shows a person's API key. */
   dialog { width: min(480px, calc(100% - 24px)); max-height: calc(100% - 24px); padding: 0; overflow: auto; overscroll-behavior: contain;
     border: 1px solid var(--edge); border-radius: 12px; background: var(--bg); color: var(--text); box-shadow: 0 24px 60px #00000038; }
-  dialog.wide { width: min(680px, calc(100% - 24px)); }
-  .dlg .setup { grid-template-columns: minmax(0, 1fr); }
   [data-embedded] dialog { max-height: calc(100% - 168px); }
   dialog::backdrop { background: #10121880; }
   [data-theme=dark] dialog::backdrop { background: #000000b3; }
@@ -212,8 +210,6 @@ const usagePage = `<!doctype html>
   .alert { padding: 9px 11px; border-radius: 6px; background: var(--soft); color: var(--bad); font-size: 13px; }
   .dlg footer { display: flex; justify-content: flex-end; gap: 8px; }
   .empty { text-align: center; color: var(--muted); padding: 28px 12px; }
-  .setup { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-  .setup .hint, .more { grid-column: 1/-1; }
   .code { border: 1px solid var(--line); border-radius: 7px; overflow: hidden; }
   .pricebox > summary { display: flex; flex-wrap: wrap; gap: 6px 10px; width: fit-content; max-width: 100%; margin: 26px 0 14px;
     padding-left: 0; cursor: pointer; }
@@ -230,9 +226,8 @@ const usagePage = `<!doctype html>
   .price .warn { color: var(--warn); }
   .ch { padding: 6px 8px 6px 12px; background: var(--soft); font-size: 13px; font-weight: 550; }
   .ch button { flex: none; }
-  pre { margin: 0; padding: 12px; font: 12.5px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; word-break: break-all; }
-  .more pre { margin-top: 6px; background: var(--soft); }
-  .more summary { padding-left: 0; color: var(--ink); }
+  /* At 12px a whole key fits on one line of the dialog. A click selects all of it. */
+  pre { margin: 0; padding: 12px; user-select: all; -webkit-user-select: all; font: 12px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; word-break: break-all; }
 
   @media (max-width: 1080px) {
     .columns { grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr) 126px repeat(2, minmax(0, 1fr)) 56px 60px;
@@ -266,7 +261,7 @@ const usagePage = `<!doctype html>
     .price { grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; }
     .price span:last-child { grid-column: 1/-1; }
     .top { flex-wrap: wrap; padding: 10px 0; gap: 0; }
-    .overview, .setup { grid-template-columns: minmax(0, 1fr); }
+    .overview { grid-template-columns: minmax(0, 1fr); }
     .totals { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; padding: 14px; border: 0; border-bottom: 1px solid var(--line); }
     .total strong { font-size: 21px; }
     .running { grid-column: 1/-1; border: 0; padding: 0; }
@@ -364,7 +359,7 @@ try { pricesOpen = localStorage.getItem(PRICES_OPEN) === "1"; } catch (e) {}
 const $ = s => document.querySelector(s);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); for (const k of kids) e.append(k); return e; };
 // One dialog edits a person, edits the team defaults, adds a person or shows a
-// person's setup commands. It sits outside #out, so a refresh that redraws the
+// person's API key. It sits outside #out, so a refresh that redraws the
 // list leaves it open.
 const editor = $("#editor");
 let saving = false, changed = () => false, alertBox = null, opener = "";
@@ -503,9 +498,6 @@ async function load(first) {
       const me = await r.json();
       if (requestKey !== key) return;
       render([me]);
-      const s = me.setup || {};
-      $("#out").append(el("h2", {}, "Set up your coding agents"),
-        el("div", { className: "card" }, setupBlock(publicBase(s.public_url), key, s.agy_model, s.agy_models)));
       signedIn(me.name || "Teammate");
       return msg("");
     }
@@ -958,13 +950,11 @@ function checkFields(fields) {
 // anything changed, and save() returns true once saved, which closes the
 // dialog. A failed save keeps the dialog open with what was typed. Cancel,
 // Escape and the close button never save. A dialog with nothing to save sets
-// cancel to false, and its submit button only closes it. wide fits two-line
-// commands.
-function openDialog({ from, title, intro, body, submit, check, dirty, save, focus, cancel: hasCancel = true, wide = false }) {
+// cancel to false, and its submit button only closes it.
+function openDialog({ from, title, intro, body, submit, check, dirty, save, focus, cancel: hasCancel = true }) {
   opener = from;
   changed = dirty;
   saving = false;
-  editor.className = wide ? "wide" : "";
   alertBox = el("p", { className: "alert", role: "alert" });
   const x = el("button", { type: "button", className: "x", ariaLabel: "Close", title: "Close", textContent: "×", onclick: () => editor.close() });
   const cancel = hasCancel ? el("button", { type: "button", textContent: "Cancel", onclick: () => editor.close() }) : null;
@@ -1074,7 +1064,7 @@ function addPerson() {
     "Letters, numbers, dot, dash, underscore or @.");
   openDialog({
     from: "add", title: "Add a person", submit: "Add person",
-    intro: "This makes an API key for them and shows the setup commands to send.",
+    intro: "This makes an API key for them and shows it, ready to copy.",
     body: [name.node],
     check: () => {
       const err = valueOf(name.input) ? "" : "Enter a name.";
@@ -1093,22 +1083,21 @@ function addPerson() {
   });
 }
 
-// A person's setup commands, to send again later. The admin page already holds
-// every key, because it reads and writes the whole plugin config.
-function showSetup(name, from) {
+// A person's key, to send again later. The admin page already holds every key,
+// because it reads and writes the whole plugin config.
+function showKey(name, from) {
   const conf = cfg && cfg.users.find(x => x.name === name);
   if (!conf) return msg(name + " is not in the config.", "err");
-  const block = setupBlock(publicBase(cfg.public_url), conf.key, cfg.agy_model, cfg.agy_models);
+  const box = keyBox(name, conf.key);
   const off = conf.disabled
-    ? [el("p", { className: "hint warn" }, name + "'s key is turned off, so setup fails until you turn it on in Edit.")] : [];
+    ? [el("p", { className: "hint warn" }, name + "'s key is turned off, so it won't work until you turn it on in Edit.")] : [];
   openDialog({
-    from, title: "Setup commands for " + name, submit: "Done", cancel: false, wide: true,
-    intro: "Send " + name + " the command for their computer. Each command holds their key.",
-    body: [...off, block],
+    from, title: "API key for " + name, submit: "Done", cancel: false,
+    body: [...off, box],
     check: () => true,
     dirty: () => false,
     save: async () => true,
-    focus: block.querySelector("button"),
+    focus: box.querySelector("button"),
   });
 }
 
@@ -1117,10 +1106,10 @@ function personRow(u, bins, max) {
   const f = fableState(u);
   if (f) identity.append(el("span", { className: "status " + f.cls }, f.text));
   if (u.models?.length) identity.append(el("div", { className: "models" }, "Models: " + u.models.join(", ")));
-  const setup = el("button", { type: "button", className: "link", textContent: "Setup commands", ariaHasPopup: "dialog",
-    ariaLabel: "Setup commands for " + u.name, onclick: () => showSetup(u.name, u.name + "|setup") });
-  openers.set(u.name + "|setup", setup);
-  identity.append(setup);
+  const apiKey = el("button", { type: "button", className: "link", textContent: "API key", ariaHasPopup: "dialog",
+    ariaLabel: "API key for " + u.name, onclick: () => showKey(u.name, u.name + "|key") });
+  openers.set(u.name + "|key", apiKey);
+  identity.append(apiKey);
   function meter(label, spend, field, short, requests) {
     const limit = u[field];
     const box = el("div", { className: "meter" }, el("span", { className: "mobile" }, label),
@@ -1309,20 +1298,12 @@ async function addUser(name) {
   if (!(await put(next))) return false;
   // The add dialog closes onto this card, so it can take focus.
   const card = el("div", { className: "card newkey", tabIndex: -1 },
-    el("p", {}, "Added " + name + ". Send them this. Setup commands under their name shows it again."),
-    setupBlock(publicBase(cfg.public_url), newKey, cfg.agy_model, cfg.agy_models));
+    el("p", {}, "Added " + name + ". Send them this key. \"API key\" under their name shows it again."),
+    keyBox(name, newKey));
   $("#newkey").replaceChildren(card);
   openers.set("newkey", card);
   msg("");
   return true;
-}
-
-// The address teammates reach the proxy at: public_url, or else this page's
-// own address. Inside the app the page runs on 127.0.0.1, which teammates
-// cannot reach, so the app's owner sets public_url.
-function publicBase(u) {
-  return typeof u === "string" && /^https?:\/\/[A-Za-z0-9:\/._-]+$/.test(u.trim())
-    ? u.trim().replace(/\/+$/, "") : location.origin;
 }
 
 function copyButton(label, value, aria) {
@@ -1334,61 +1315,13 @@ function copyButton(label, value, aria) {
   };
   return b;
 }
-const codeBox = (title, value, aria) => el("div", { className: "code" },
-  el("div", { className: "ch" }, el("span", {}, title), copyButton("Copy", value, aria)), el("pre", {}, value));
+const keyBox = (name, k) => el("div", { className: "code" },
+  el("div", { className: "ch" }, el("span", {}, "API key"), copyButton("Copy", k, "Copy " + name + "'s API key")), el("pre", {}, k));
 
-// The one-line installers run setup.sh and setup.ps1 from this plugin's GitHub
-// repository, at the tag of the running version. The plugin doesn't serve them:
-// its resource routes are public, and the plugin store allows only static
-// pages there. The line passes the proxy address, the key and the agy models.
-// They check for Claude Code, Codex and agy, install any missing ones with each
-// vendor's official installer (--no-install / -NoInstall skips installing), and
-// configure all three.
-// The Windows line starts Windows PowerShell itself, so it works when pasted into
-// PowerShell, Command Prompt or Git Bash. It has no $, " or % inside the quotes,
-// and the values in single quotes have no quotes of their own.
-// 3072 turns on TLS 1.2, which Windows PowerShell 5.1 may leave off for https.
+// The folder of setup.sh and setup.ps1 at the tag of the running version. The
+// page doesn't use it. Team installers such as BacAlt's read this exact line
+// from the page to run the scripts that match the proxy, so keep its form.
 const SCRIPTS = "{{scripts}}";
-function setupBlock(base, k, agyModel, agyModels) {
-  const label = typeof agyModel === "string" && /^[A-Za-z0-9 ._()-]+$/.test(agyModel) ? agyModel : "";
-  const pool = (Array.isArray(agyModels) ? agyModels : []).filter(m => typeof m === "string" && /^[A-Za-z0-9._:-]+$/.test(m)).join(" ");
-  const shVars = "FAIRSHARE_URL=" + base + " FAIRSHARE_KEY=" + k +
-    (label ? " FAIRSHARE_AGY_MODEL='" + label + "'" : "") + (pool ? " FAIRSHARE_AGY_MODELS='" + pool + "'" : "");
-  const script = SCRIPTS + "setup.sh";
-  const oneLine = "curl -fsSL " + script + " | " + shVars + " sh";
-  const ps = arg => "powershell -NoProfile -Command \"[Net.ServicePointManager]::SecurityProtocol = " +
-    "[Net.ServicePointManager]::SecurityProtocol -bor 3072; & ([scriptblock]::Create((irm " +
-    SCRIPTS + "setup.ps1))) " + arg + "\"";
-  const psLine = ps("-Url " + base + " -Key " + k +
-    (label ? " -AgyModel '" + label + "'" : "") + (pool ? " -AgyModels '" + pool + "'" : ""));
-  const text = [
-    "Key: " + k, "",
-    "One-step setup. It checks for Claude Code, Codex and agy, installs any missing ones, and sets them up.",
-    "Mac or Linux, in a terminal:",
-    "  " + oneLine,
-    "  Without curl: wget -qO- " + script + " | " + shVars + " sh",
-    "  Undo: curl -fsSL " + script + " | sh -s -- --undo",
-    "Windows, in PowerShell or Command Prompt:",
-    "  " + psLine,
-    "  Undo: " + ps("-Undo"), "",
-    "Or by hand. On Windows, run setx NAME value where these say export NAME=value.",
-    "Claude Code:", "  export ANTHROPIC_BASE_URL=" + base, "  export ANTHROPIC_AUTH_TOKEN=" + k, "",
-    "Codex and other OpenAI-compatible tools:", "  base URL: " + base + "/v1", "  API key:  " + k, "",
-    "Antigravity CLI (agy):", "  export GOOGLE_GEMINI_BASE_URL=" + base, "  export GEMINI_API_KEY=" + k,
-    "  in ~/.gemini/antigravity-cli/settings.json set \"modelProvider\": \"gemini\"" +
-      (label ? " and \"model\": \"" + label + "\"" : ", then pick a model with /model"), "",
-    "agy in T3 Code:", "  The one-step setup does this if T3 Code has run on this computer. By hand, set the Antigravity provider's sign-in method to \"Gemini API key\" and its API key to " + k,
-    "  and add GOOGLE_GEMINI_BASE_URL=" + base + " to the provider's environment variables.",
-    "  Then pick the model the one-step setup printed, or another Gemini model the proxy serves.", "",
-    "Usage page: " + base + "/v0/resource/plugins/fairshare/usage",
-  ].join("\n");
-  return el("div", { className: "setup" },
-    codeBox("Mac or Linux, in a terminal", oneLine, "Copy Mac or Linux command"),
-    codeBox("Windows, in PowerShell or Command Prompt", psLine, "Copy Windows command"),
-    el("p", { className: "hint" }, "Each one checks for Claude Code, Codex and agy, installs any missing ones, and configures them. To skip installing, replace sh with sh -s -- --no-install (Mac or Linux) or add -NoInstall before the closing quote (Windows). Open a new terminal afterwards."),
-    el("details", { className: "more" }, el("summary", {}, "Key, undo and manual setup"),
-      el("div", { className: "btns" }, copyButton("Copy all", text, "Copy all")), el("pre", {}, text)));
-}
 
 // Reloads without losing a new person's key that is on screen. It moves the
 // old box over, not a copy, so its copy buttons keep working.

@@ -136,7 +136,7 @@ summary{font-size:15px}details details{margin-top:12px}.choices summary{font-siz
 .sum-more .ic{width:12px;height:12px}.sum-more.end .ic{transform:rotate(180deg)}
 .sum-item{position:relative;flex:none;border:1px solid var(--line);border-radius:10px;transition:border-color .15s,opacity .15s}
 .sum-item.lose-r{border-color:var(--r);background:color-mix(in srgb,var(--r) 7%,var(--panel))}
-.sum-item.lose-r .pill.st-r{color:#fff;background:#c42b2c}
+.sum-item.lose-r .pill.expiring{color:#fff;background:#c42b2c}
 .sum-pick{display:flex;flex-direction:column;align-items:stretch;gap:4px;width:100%;border:0;background:none;padding:9px 12px;text-align:left;font-weight:400;border-radius:10px;color:var(--ink)}
 .sum-pick:hover{color:var(--ink)}
 .sum-pick .t{display:flex;align-items:center;gap:8px;min-width:0;padding-right:62px}
@@ -884,9 +884,16 @@ function statusOf(x, d) {
   return w;
 }
 function statusPill(st) {
-  const p = el("span", "pill st-" + st.lv, icon(st.icon || st.lv), st.label);
+  const p = el("span", "pill st-" + st.lv + (st.lose ? " expiring" : ""), icon(st.icon || st.lv), st.label);
   if (st.text) p.title = st.text;
   return p;
+}
+// Quota keeps expiring while an account is held back, refused or cooling down,
+// so those show both labels. A disabled account was turned off on purpose.
+const warnsOf = (x, loss) => !!loss && (loss.lv === "a" || loss.lv === "r") && x.why !== "Disabled";
+function statusPills(x, d) {
+  const st = statusOf(x, d), loss = lossOf(x, d);
+  return !st.lose && warnsOf(x, loss) ? [statusPill(lossStatus(loss)), statusPill(st)] : [statusPill(st)];
 }
 const nextPill = () => el("span", "pill nextp", icon("next"), "Next");
 function statusKey() {
@@ -949,7 +956,7 @@ function summary(p, d, now) {
     return card;
   }
   const st = statusOf(x, d);
-  card.append(div("name-row", div("name", x.label), statusPill(st), about("why " + brand(p.provider) + " picks " + x.label, reason(x, p, d, now), st.text)),
+  card.append(div("name-row", div("name", x.label), ...statusPills(x, d), about("why " + brand(p.provider) + " picks " + x.label, reason(x, p, d, now), st.text)),
     div("minis", mini("Weekly", x.week, d.rules.gate_7d), mini("5-hour", x.five_hour, d.rules.gate_5h)));
   const e = p.projected_switch;
   if (e) {
@@ -1036,9 +1043,10 @@ function weekUse(ctx) {
   // Routing order: by provider, the next account first.
   const entries = ranked.flatMap(p => all(p).map(x => ({ p, x })));
   const running = entries.filter(e => inUse(e.x, now)).map(e => lineOf(ctx, e.p, e.x, ids.get(e.x.id), x0));
-  // Accounts whose status is red for expiring quota come first, so the list never hides one below its fold.
-  const urgent = l => { const st = statusOf(l.x, d); return !!st.lose && st.lv === "r"; };
-  const lines = running.filter(urgent).concat(running.filter(l => !urgent(l)));
+  // Accounts that lose quota within a day come first, held back or not, soonest reset
+  // first, so the list never hides one below its fold.
+  const urgent = l => warnsOf(l.x, l.loss) && l.loss.lv === "r";
+  const lines = running.filter(urgent).sort((a, b) => a.end - b.end).concat(running.filter(l => !urgent(l)));
   const idle = entries.filter(e => !lines.some(l => l.id === e.x.id));
   const sec = el("section", "panel sum");
   if (!lines.length) {
@@ -1135,7 +1143,7 @@ function weekUse(ctx) {
     bar.append(endI, nowI, gateB);
     const pick = button("sum-pick", "pick:" + l.id,
       div("t", el("i", "sw-line"), bold(x.label)),
-      div("p", statusPill(statusOf(x, d)), next ? nextPill() : null),
+      div("p", ...statusPills(x, d), next ? nextPill() : null),
       bar,
       div("n m", el("span", "", el("strong", "", w.used_percent + "%"), " used"), el("span", "left", until(w.resets_at, now) + " left")),
       l.loss ? div("n need", needText(l.loss)) : null);
@@ -1333,7 +1341,7 @@ function card(ctx, p, x) {
   const ab = st.text || readings ? about(x.label, st.text, readings) : null;
   c.append(div("card-h",
     div("who", el("span", "nm", sw, bold(x.label), ab), sub(brand(p.provider) + week)),
-    div("row", statusPill(st), next ? nextPill() : null, tier(x), x.ahead_of_tier ? pill("Ahead of tier " + x.ahead_of_tier) : null)));
+    div("row", ...statusPills(x, d), next ? nextPill() : null, tier(x), x.ahead_of_tier ? pill("Ahead of tier " + x.ahead_of_tier) : null)));
   if (st.lv === "r" && !st.lose) {
     const red = segments(x, d, now).find(sg => sg.lv === "r" && sg.from <= now);
     c.append(div("alert held", icon("r"), el("span", "", (x.reason || st.label) + ". New sessions go elsewhere" + (red ? " until " + clock(red.to) : "") + ".")));

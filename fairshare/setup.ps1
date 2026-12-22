@@ -106,15 +106,27 @@ function Join-Lines($list, [string]$nl) {
   if ($list.Count -eq 0) { return "" }
   return [string]::Join($nl, $list.ToArray()) + $nl
 }
-# Drops the lines from Begin to End, and the one blank line the install put before Begin.
+# Drops the Begin and End lines, the fairshare tables between them, and the one blank line the
+# install put before Begin. Codex adds new tables before the closing comment, so they end up
+# inside the block. Those stay.
 function Remove-Block([string]$t) {
   $out = New-Object System.Collections.Generic.List[string]
-  $skip = $false
+  $block = $false
+  $own = $false
   $pend = $false
   foreach ($l in (Split-Lines $t)) {
-    if ($l -ceq $Begin) { $skip = $true; $pend = $false; continue }
-    if ($l -ceq $End) { $skip = $false; continue }
-    if ($skip) { continue }
+    if ($l -ceq $Begin) { $block = $true; $own = $false; $pend = $false; continue }
+    if ($l -ceq $End) {
+      if ($own) { $pend = $false }
+      $block = $false; $own = $false
+      continue
+    }
+    if ($block -and $l -cmatch '^[ \t]*\[') {
+      $own = $l -cmatch '^[ \t]*\[model_providers\.fairshare[\].]'
+      if ($own) { $pend = $false; continue }
+    }
+    if ($own -and $l -eq "") { $pend = $true; continue }
+    if ($own -and $l -cnotmatch '^[ \t]*#') { $pend = $false; continue }
     if ($pend) { $out.Add(""); $pend = $false }
     if ($l -eq "") { $pend = $true; continue }
     $out.Add($l)

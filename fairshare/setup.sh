@@ -276,6 +276,22 @@ AWK_STRIP='
   $0 == "" { pend = 1; next }
   { print }
   END { if (pend) print "" }'
+# The same for Codex's config.toml, but it keeps other programs' lines between BEGIN and END.
+# Codex adds new tables before the closing comment, so they end up inside the block. Only the
+# fairshare tables go: their header, their keys and the blank lines after them.
+AWK_STRIP_CODEX='
+  $0 == b { block = 1; own = 0; pend = 0; next }
+  $0 == e { if (own) pend = 0; block = 0; own = 0; next }
+  block && /^[ \t]*\[/ {
+    own = ($0 ~ /^[ \t]*\[model_providers\.fairshare(\]|\.)/)
+    if (own) { pend = 0; next }
+  }
+  own && $0 == "" { pend = 1; next }
+  own && $0 !~ /^[ \t]*#/ { pend = 0; next }
+  pend { print ""; pend = 0 }
+  $0 == "" { pend = 1; next }
+  { print }
+  END { if (pend) print "" }'
 
 backup() { if [ -f "$1" ]; then cp -p "$1" "$1.fairshare-$STAMP"; fi; }
 
@@ -404,7 +420,7 @@ codex_clean() {
   awk -v b="$BEGIN" -v e="$END" '
     $0 == "model_provider = \"fairshare\" # fairshare" { next }
     /^# fairshare-previous: / { sub(/^# fairshare-previous: /, "") }
-    '"$AWK_STRIP" "$f" > "$f.tg.$$" || return 1
+    '"$AWK_STRIP_CODEX" "$f" > "$f.tg.$$" || return 1
   replace_with "$f" "$f.tg.$$"
 }
 codex_install() {

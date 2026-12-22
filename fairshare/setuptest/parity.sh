@@ -97,6 +97,40 @@ runps "$C" -Key "$KEY" >/dev/null
 runps "$C" -Undo >/dev/null
 same "$T/crlf-orig" "$C/.codex/config.toml" "CRLF codex undo restores byte for byte"
 
+echo "== tables that Codex added inside the fairshare block"
+# Codex writes new tables before the closing comment, which puts them inside the block.
+cat > "$T/foreign" <<'EOF'
+
+# my own server
+[mcp_servers.my_own_server]
+command = "my-server"
+args = ["--fast"]
+
+[mcp_servers.pubmed]
+url = "https://example.com/mcp"
+EOF
+add_foreign() { # config.toml
+  awk -v add="$T/foreign" '$0 == "# <<< fairshare <<<" { while ((getline l < add) > 0) print l } { print }' "$1" > "$T/foreign-new" && cat "$T/foreign-new" > "$1"
+}
+foreign_case() { # name, runner, undo option, key arguments
+  who="$1"; run="$2"; undo="$3"; shift 3
+  F="$T/foreign-$run"; sh "$P/setuptest/fixture.sh" "$F"; c="$F/.codex/config.toml"
+  cat "$c" "$T/foreign" > "$T/foreign-want"
+  "$run" "$F" "$@" >/dev/null; add_foreign "$c"; cp "$c" "$T/foreign-inside"
+  "$run" "$F" "$undo" >/dev/null
+  same "$T/foreign-want" "$c" "$who undo keeps tables inside the block"
+  cat "$T/foreign-inside" > "$c"
+  "$run" "$F" "$@" >/dev/null; cp "$c" "$T/foreign-rerun"
+  [ "$(grep -c '^\[model_providers\.fairshare\]$' "$c")" = 1 ] && [ "$(grep -c '^# >>> fairshare >>>$' "$c")" = 1 ] &&
+    [ "$(tail -n 1 "$c")" = "# <<< fairshare <<<" ] && ok "$who rerun writes one fairshare block" || { bad "$who rerun block"; cat "$c"; }
+  "$run" "$F" "$@" >/dev/null
+  same "$T/foreign-rerun" "$c" "$who second rerun changes nothing"
+  "$run" "$F" "$undo" >/dev/null
+  same "$T/foreign-want" "$c" "$who rerun keeps tables inside the block"
+}
+foreign_case setup.sh runsh --undo
+foreign_case setup.ps1 runps -Undo -Key "$KEY"
+
 echo "== numbers keep their text, broken JSON is left alone"
 N="$T/num"; sh "$P/setuptest/fixture.sh" "$N"
 printf '{"big": 29384756102938475610, "tiny": 1e-7, "dec": 1.50}\n' > "$N/.claude/settings.json"

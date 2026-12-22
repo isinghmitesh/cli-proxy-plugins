@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"html"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -326,6 +327,7 @@ func report(now time.Time) status {
 	r := st.cfg.rules
 	accounts := make(map[string]account, len(st.snap.accounts))
 	history := make(map[string][][]any)
+	samples := make(map[string][]sample) // copies, because thin reuses the originals
 	out.FetchedAt = st.snap.fetchedAt
 	out.Stale = now.Sub(st.snap.fetchedAt) > staleAfter(st.cfg)
 	rc := st.snap.routing
@@ -336,6 +338,7 @@ func report(now time.Time) status {
 	var names []string
 	for _, id := range st.snap.order {
 		a := st.snap.accounts[id]
+		samples[id] = slices.Clone(st.history[id])
 		pr := byProvider[a.provider]
 		if pr == nil {
 			pr = &providerRanking{Provider: a.provider, QuotaSupported: readsQuota(a.provider), Places: []place{}}
@@ -368,8 +371,9 @@ func report(now time.Time) status {
 		if p, ok := choose(pr.Places); ok && !out.Stale {
 			pr.Next = p.ID
 		}
-		if pr.QuotaSupported && !out.Stale {
-			pr.forecast(cands[name], accounts, now, r)
+		// With a stale list Next is empty, so this estimates use but no switch.
+		if pr.QuotaSupported {
+			pr.forecast(cands[name], accounts, samples, now, r)
 		}
 		out.Providers = append(out.Providers, *pr)
 	}

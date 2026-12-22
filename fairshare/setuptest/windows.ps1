@@ -96,6 +96,21 @@ foreach ($shell in @('powershell.exe', 'pwsh.exe')) {
 
     $out = (& $shell -NoProfile -NonInteractive -Command "$download -Url '$url' -Key 'sk-team-0000wrong'" 2>&1 | Out-String)
     Check ($out -match 'did not accept that key' -and $null -eq (UserVar 'FAIRSHARE_KEY')) "a wrong key is refused and changes nothing"
+
+    # Codex writes new tables before the closing comment, which puts them inside the block.
+    $foreign = "`r`n# my own server`r`n[mcp_servers.my_own_server]`r`ncommand = `"my-server`"`r`n`r`n[mcp_servers.pubmed]`r`nurl = `"https://example.com/mcp`"`r`n"
+    $endLine = "# <<< fairshare <<<`r`n"
+    $install = "$download -Url '$url' -Key '$key' -AgyModel 'Gemini 4 Hydrogen (High)'"
+    [void](& $shell -NoProfile -NonInteractive -Command $install 2>&1 | Out-String)
+    $inside = [IO.File]::ReadAllText($codex).Replace($endLine, $foreign + $endLine)
+    [IO.File]::WriteAllText($codex, $inside, $utf8)
+    $out = (& $shell -NoProfile -NonInteractive -Command $install 2>&1 | Out-String)
+    $t = [IO.File]::ReadAllText($codex)
+    Check ($inside.Contains($foreign) -and $t.Contains($foreign + "`r`n# >>> fairshare >>>`r`n") -and $t.EndsWith($endLine)) "rerun keeps tables that Codex added inside the block" $t
+    Check (([regex]::Matches($t, '\[model_providers\.fairshare\]')).Count -eq 1) "rerun writes one fairshare provider" $t
+    [IO.File]::WriteAllText($codex, $inside, $utf8)
+    $out = (& $shell -NoProfile -NonInteractive -Command "$download -Undo" 2>&1 | Out-String)
+    Check ([IO.File]::ReadAllText($codex) -ceq ($codexToml + $foreign)) "undo keeps tables that Codex added inside the block" $out
   } finally {
     $env:USERPROFILE = $savedProfile
     $env:LOCALAPPDATA = $savedLocalAppData

@@ -93,6 +93,8 @@ class Node_ {
   // Layout: everything is 800px wide unless hidden or switched to a table.
   get clientWidth() { return this.hidden || this.closest(".as-table") ? 0 : 800; }
   get offsetWidth() { return 120; }
+  scrollWidth = 800;
+  scrollLeft = 0;
   getBoundingClientRect() { return { left: 0, top: 0, right: 800, bottom: 100, width: 800, height: 100 }; }
   getBBox() { return { x: +this.attrs.x || 0, y: (+this.attrs.y || 0) - 10, width: this.textContent.length * 6, height: 12 }; }
   focus() { doc.activeElement = this; if (this.listeners.focus) this.listeners.focus({}); }
@@ -180,6 +182,17 @@ const ranking = {
     { at: at(-8), providers: "codex", chosen: "d", label: "team@example.com", tier: 1, reason: "Ordered by weekly reset" },
   ],
 };
+
+const reset = (action, expires, extra = {}) => ({ label: "Full reset (Weekly + 5 hr)", action, expires_at: at(expires), ...extra });
+const withResets = structuredClone(ranking);
+{
+  const [[a, b], [, e]] = withResets.providers.map(p => p.places);
+  a.use_up_by = at(1000);
+  a.resets = [reset("burn", 1200, { use_by: at(1000), worth_percent: 59, best_worth_percent: 95 }), reset("save", 30 * 1440, { best_week_from: at(23 * 1440), best_week_to: at(30 * 1440) })];
+  b.resets = [reset("scoped", 70 * 1440, { label: "One Fable reset" })];
+  e.resets = [reset("use", 2 * 1440, { use_by: at(2 * 1440), worth_percent: 100, best_worth_percent: 100 })];
+  e.reset_error = "The provider returned HTTP 500";
+}
 
 await test("next accounts, status, gate forecast, reset forecast and local times", async () => {
   const { els, calls, out } = await loaded(ranking);
@@ -331,6 +344,42 @@ await test("account cards: status, charts, alerts and where readings came from",
   assert(!/Lines turn amber/.test(seen(out)), "explanations stay behind the eye buttons");
 });
 
+await test("banked resets: what to do with each, when, and where the charts show it", async () => {
+  const plain = await loaded(ranking);
+  assert(!plain.out.find("resets") && !plain.out.find("gem"), "no resets, no panel");
+  const { out } = await loaded(withResets);
+  const panel = out.find("resets"), rows = panel.findAll(n => n.has("rs-row"));
+  const when = m => new Date(at(m)).toLocaleString(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" });
+  // Due ones first, then by deadline; saved ones and the ones that don't count last.
+  assert.deepEqual(rows.map(n => n.attrs["data-action"] + " " + n.find("rs-who").find("nm").textContent), ["use studio@example.com", "burn alex@example.com", "save alex@example.com", "scoped work@example.com"]);
+  assert.match(seen(panel), /^Banked resets 1 to use now /);
+  assert.match(seen(rows[0]), /Use now Expires .*, in 2d 0h Adds 100% of a week$/);
+  assert(seen(rows[1]).includes("Use up first by " + when(1000)) && /Claude · Full reset .*Adds 59% of a week, up to 95%$/.test(seen(rows[1])));
+  assert.match(seen(rows[2]), /Save .* to .* Expires .*, in 30d 0h$/);
+  assert.match(seen(rows[3]), /Not in the order Expires/);
+  // The bar runs to the best moment, and on, fainter, to the expiry.
+  assert.equal(rows[1].findAll(n => n.has("rs-seg")).length, 2);
+  assert(rows[1].find("rs-gem") && rows[1].find("rs-end") && !rows[2].find("rs-gem"));
+  assert.match(pops(panel)[0], /Claude keeps its weekly reset day.*Codex starts a new week.*Best Before doesn't use resets for you/);
+  // The weekly chart marks each expiry in range on the account's strip, and its card marks the best moment.
+  assert.deepEqual(out.find("sum").findAll(n => n.has("gem")).map(n => n.parent.attrs["data-k"]), ["a", "e"]);
+  const [a, , , , e] = out.findAll(n => n.has("card"));
+  assert(seen(a).includes("Reset by " + when(1000)) && a.findAll(n => n.has("pl")).map(n => n.textContent).join() === "Now,Reset by");
+  assert.match(e.textContent, /Use reset now.*Use its banked reset now\. It adds 100% of a week.*\/usage/);
+  assert.match(e.textContent, /Couldn't read when its banked resets expire\. The provider returned HTTP 500\./);
+  assert.match(pops(out.find("summary"))[0], /banked reset, which adds the most once this week is used up/);
+});
+
+await test("after a refill the pace counts from it", async () => {
+  const week = { ...win(20, 5080, null), pace_per_hour: 1.2, starts_at: at(-5000), refilled_at: at(-1000) };
+  const { out } = await loaded({ ...ranking, providers: [{ provider: "claude", quota_supported: true, next: "r", places: [{ id: "r", label: "r@example.com", group: "ready", week, five_hour: win(1, 280), history: day(20, 1) }] }] });
+  // 20% in 1000 minutes is over 100% by the reset; from the week's start it would be 40%.
+  assert.match(out.find("card").textContent, /100% at reset/);
+  assert.deepEqual(out.find("card").findAll(n => n.has("pl")).map(n => n.textContent), ["Now", "Refilled"]);
+  // Too early to call slow, though the week itself began days ago.
+  assert.equal(out.find("sum-item").find("pill").textContent, "Just refilled");
+});
+
 await test("the status of each window: on track, near a gate, fast pace, at the gate", async () => {
   const p = (id, week, five) => ({ id, label: id, group: "ready", week, five_hour: five });
   const fast = { ...win(40, 3000, 0), gate_at: at(2000) };
@@ -362,13 +411,13 @@ await test("quota about to expire: amber, red in the last day, and never for a n
     last: "st-r 47% will expire", day: "st-r 78% will expire", almost: "st-g On track",
     new: "st-n New week", burst: "st-r 47% will expire", shut: "st-r 47% will expire, st-r Refused", full: "st-r At the gate",
   });
-  // Red ones lead the list, soonest reset first, and the rest keep the routing order.
+  // The cards keep the routing order, and red ones stand out in place.
   const items = out.findAll(n => n.has("sum-item")), item = id => items.find(i => i.attrs["data-k"] === id);
-  assert.deepEqual(items.map(i => i.attrs["data-k"]), ["last", "burst", "shut", "day", "slow", "fine", "over", "almost", "new", "full"]);
-  assert.deepEqual(items.filter(i => i.has("lose-r")).map(i => i.attrs["data-k"]), ["last", "burst", "shut", "day"]);
+  assert.deepEqual(items.map(i => i.attrs["data-k"]), places.map(x => x.id));
+  assert.deepEqual(items.filter(i => i.has("lose-r")).map(i => i.attrs["data-k"]), ["last", "day", "burst", "shut"]);
   // Paces read per hour in the last day and per day before it.
-  assert.match(item("last").textContent, /46% used 2h 42m left Use 19%\/h to finish it, now 2\.6%\/h Card$/);
-  assert.match(item("slow").textContent, /8% used 3d 22h left Use 23%\/day to finish it, now 1%\/day Card$/);
+  assert.match(item("last").textContent, /46% used 2h 42m left Use 19%\/h to finish it, now 2\.6%\/h$/);
+  assert.match(item("slow").textContent, /8% used 3d 22h left Use 23%\/day to finish it, now 1%\/day$/);
   assert(!item("full").find("need"), "nothing left to use up");
   // The hatched part of the bar runs from the projection to the gate, and the chart draws the same gap.
   const lose = item("last").find("lose");
@@ -382,7 +431,8 @@ await test("expiring quota: disabled accounts, a low gate and a fast pace", asyn
   const one = (x, rules = {}) => ({ ...ranking, rules: { ...ranking.rules, ...rules }, providers: [{ provider: "claude", quota_supported: true, places: [{ id: "far", label: "far", group: "ready", week: win(8, 5640, 88), five_hour: win(20, 100) }], not_offered: [], ...x }] });
   const off = await loaded(one({ not_offered: [{ id: "off", label: "off", why: "Disabled", week: win(46, 162, 47), five_hour: win(20, 100) }] }));
   const items = off.out.findAll(n => n.has("sum-item"));
-  assert.deepEqual(items.map(i => i.attrs["data-k"]), ["far", "off"], "a disabled account doesn't lead the list");
+  assert.deepEqual(items.map(i => i.attrs["data-k"]), ["far", "off"], "a disabled account comes last");
+  assert.deepEqual(items.map(i => i.find("sum-n")?.textContent), ["1", undefined], "a disabled account gets no sessions, so it has no number");
   assert(!items[1].has("lose-r") && items[1].find("pill").textContent === "Disabled");
   const status = async (week, gate_7d) => (await loaded(one({ places: [{ id: "x", label: "x", group: "ready", week, five_hour: win(20, 100) }] }, { gate_7d }))).out.find("sum-item").find("pill").textContent;
   assert.equal(await status(win(40, 3000, 20), 80), "On track", "a week that ends at a gate of 80% isn't slow");
@@ -390,45 +440,60 @@ await test("expiring quota: disabled accounts, a low gate and a fast pace", asyn
   assert.equal(await status({ ...win(40, 3000, 15), gate_at: at(2500) }, 80), "Fast pace");
 });
 
-await test("an account held back by its 5-hour window still warns and leads the list", async () => {
+await test("an account held back by its 5-hour window still warns", async () => {
   const held = { group: "held back", reason: "5-hour window 93% used, limit 90%", five_hour: win(93, 100) };
   const places = [{ id: "fine", label: "fine", group: "ready", week: win(80, 3000, 10), five_hour: win(20, 100) },
     { id: "later", label: "later", week: win(8, 5640, 88), ...held }, { id: "soon", label: "soon", week: win(56, 111, 33), ...held }];
   const { out } = await loaded({ ...ranking, providers: [{ provider: "claude", quota_supported: true, next: "fine", places }] });
   const items = out.findAll(n => n.has("sum-item")), labels = i => i.findAll(n => n.has("pill")).map(n => n.textContent);
   assert.deepEqual(items.map(i => [i.attrs["data-k"], i.has("lose-r"), ...labels(i)]), [
-    ["soon", true, "33% will expire", "Held back"], ["fine", false, "On track", "Next"], ["later", false, "88% will expire", "Held back"]]);
+    ["fine", false, "On track", "Next"], ["later", false, "88% will expire", "Held back"], ["soon", true, "33% will expire", "Held back"]]);
   assert.match(out.findAll(n => n.attrs["data-acct"] === "soon")[0].find("held").textContent, /93% used, limit 90%\. New sessions go elsewhere/, "its card still says why");
 });
 
-await test("the list shows five accounts, scrolls for the rest, and the chart is as tall as the list", async () => {
-  const places = n => Array.from({ length: n }, (_, i) => ({ id: "p" + i, label: "p" + i, group: "ready", week: win(40, 3000 + i, 30), five_hour: win(20, 100) }));
-  const body = n => ({ ...ranking, providers: [{ provider: "claude", quota_supported: true, next: "p0", places: places(n) }] });
-  const five = await loaded(body(5));
-  assert(!five.out.find("sum-legend").has("more") && !five.out.find("sum-more"));
-  const { out, els } = await loaded(body(7), [{ status: 200, body: body(7) }]);
-  assert(out.find("sum-legend").has("more"));
-  assert.equal(out.find("sum-more").textContent, "2 more");
-  // Lay the list beside the chart: 130px cards with 6px gaps, and a 26px button under them.
-  const layout = () => {
-    const rect = (left, top, height) => () => ({ left, top, height, right: left + 300, bottom: top + height, width: 300 });
-    const legend = out.find("sum-legend");
-    legend.children.forEach((c, i) => { c.getBoundingClientRect = rect(500, i * 136, 130); });
-    legend.getBoundingClientRect = rect(500, 0, 674);
-    out.find("sum-side").getBoundingClientRect = rect(500, 0, 706);
-    Object.assign(legend, { clientHeight: 674, scrollHeight: 946, scrollTop: 0 });
-    out.find("sum-grid")._fit();
-    return legend;
+await test("cards run in session order, numbered for each provider", async () => {
+  const { out } = await loaded(ranking);
+  const provs = out.findAll(n => n.has("sum-prov"));
+  assert.deepEqual(provs.map(p => [p.find("sub").textContent, ...p.findAll(n => n.has("sum-item")).map(i => i.find("sum-n").textContent + " " + i.attrs["data-k"])]),
+    [["Claude", "1 a", "2 b"], ["Codex", "1 d", "2 e"]]);
+  assert.deepEqual(provs.map(p => p.style["--n"]), [2, 2], "a provider's share of the strip follows its number of accounts");
+  assert.deepEqual(out.findAll(n => n.has("sum-n") && n.has("first")).map(n => n.textContent), ["1", "1"]);
+  // The strip sits under the chart, which has the panel's full width and its own height.
+  const kids = out.find("sum").children.map(n => n.className.split(" ")[0]);
+  assert.deepEqual(kids.slice(0, 3), ["sum-head", "tc", "sum-order"]);
+  assert.equal(byFk(out, "chart:sum").style.height, "342px", "four accounts: a 250px plot, its axis and four strips");
+});
+
+await test("the card strip scrolls sideways, counts what is hidden and keeps its place", async () => {
+  const places = Array.from({ length: 7 }, (_, i) => ({ id: "p" + i, label: "p" + i, group: "ready", week: i === 6 ? win(46, 162, 47) : win(40, 3000 + i, 30), five_hour: win(20, 100) }));
+  const body = { ...ranking, providers: [{ provider: "claude", quota_supported: true, next: "p0", places }] };
+  const { out, els } = await loaded(body, [{ status: 200, body }]);
+  assert(out.find("sum-more").hidden, "no button until the cards overflow");
+  // Seven 256px cards with 10px gaps in an 800px strip.
+  const layout = left => {
+    const legend = out.find("sum-legend"), more = out.find("sum-more");
+    legend.scrollWidth = 1852;
+    if (left != null) legend.scrollLeft = left;
+    legend.findAll(n => n.has("sum-item")).forEach((c, i) => { c.getBoundingClientRect = () => ({ left: i * 266 - legend.scrollLeft, right: i * 266 + 256 - legend.scrollLeft }); });
+    legend.scrollTo = o => { legend.scrollLeft = Math.min(o.left, 1052); legend.listeners.scroll(); };
+    out.find("sum-order")._fit();
+    return { legend, more };
   };
-  let legend = layout();
-  assert.equal(legend.style.maxHeight, "674px", "five cards and the gaps between them");
-  assert.equal(byFk(out, "chart:sum").style.height, "706px");
-  out.find("sum-more").listeners.click();
-  legend.scrollTop = 272; // a browser stops at the end
-  legend.listeners.scroll();
-  assert.equal(out.find("sum-more").textContent, "Back to top");
+  let { legend, more } = layout();
+  assert(!more.hidden && legend.has("more"));
+  assert.equal(more.textContent, "4 more, 1 expiring");
+  assert(more.has("lose"), "a hidden account that is losing quota turns the button red");
+  more.listeners.click();
+  assert.equal(legend.scrollLeft, 640);
+  assert.equal(more.textContent, "2 more, 1 expiring");
+  more.listeners.click();
+  assert.equal(more.textContent, "Back to the first");
+  assert(more.has("end") && !more.has("lose"));
   await again(els);
-  assert.equal(out.find("sum-legend").scrollTop, 272, "a refresh keeps the list where it was");
+  ({ legend, more } = layout());
+  assert.equal(legend.scrollLeft, 1052, "a refresh keeps the strip where it was");
+  more.listeners.click();
+  assert.equal(legend.scrollLeft, 0);
 });
 
 await test("a week that began minutes ago has no estimate yet", async () => {

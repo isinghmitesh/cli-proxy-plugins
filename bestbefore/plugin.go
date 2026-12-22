@@ -252,6 +252,8 @@ type notOffered struct {
 	Why        string      `json:"why"`
 	Week       *windowView `json:"week,omitempty"`
 	FiveHour   *windowView `json:"five_hour,omitempty"`
+	Resets     []resetView `json:"resets,omitempty"`
+	ResetError string      `json:"reset_error,omitempty"`
 	UsageError string      `json:"usage_error,omitempty"`
 	RetryAt    time.Time   `json:"retry_at,omitzero"`
 	History    [][]any     `json:"history,omitempty"` // as in place
@@ -328,6 +330,7 @@ func report(now time.Time) status {
 	accounts := make(map[string]account, len(st.snap.accounts))
 	history := make(map[string][][]any)
 	samples := make(map[string][]sample) // copies, because thin reuses the originals
+	refills := make(map[string]time.Time)
 	out.FetchedAt = st.snap.fetchedAt
 	out.Stale = now.Sub(st.snap.fetchedAt) > staleAfter(st.cfg)
 	rc := st.snap.routing
@@ -346,7 +349,12 @@ func report(now time.Time) status {
 			names = append(names, a.provider)
 		}
 		if a.disabled || a.unavailable {
-			x := notOffered{ID: id, Label: a.label, Priority: a.priority, Tier: tierOf(tiers, a.priority), Why: "Cooling down", Week: view(effective(a.week, now)), FiveHour: view(effective(a.short, now)), History: historyOf(id)}
+			week, running := effective(a.week, now)
+			x := notOffered{ID: id, Label: a.label, Priority: a.priority, Tier: tierOf(tiers, a.priority), Why: "Cooling down", Week: view(week, running), FiveHour: view(effective(a.short, now)), ResetError: a.resets.err, History: historyOf(id)}
+			x.Resets = viewResets(a.provider, week, running, a.resets.list, planResets(a.provider, week, running, a.resets.list, now), now, r.gate7d)
+			if x.Week != nil {
+				x.Week.RefilledAt = lastRefill(st.history[id], a.week, now)
+			}
 			if a.disabled {
 				x.Why = "Disabled"
 			} else if a.usage.err != "" {
@@ -356,6 +364,7 @@ func report(now time.Time) status {
 		} else {
 			accounts[id] = a
 			history[id] = historyOf(id)
+			refills[id] = lastRefill(st.history[id], a.week, now)
 			cands[a.provider] = append(cands[a.provider], candidate{ID: id, Provider: a.provider, Priority: a.priority})
 		}
 	}
@@ -367,6 +376,9 @@ func report(now time.Time) status {
 		markTiers(pr.Places, tiers)
 		for i := range pr.Places {
 			pr.Places[i].History = history[pr.Places[i].ID]
+			if w := pr.Places[i].Week; w != nil {
+				w.RefilledAt = refills[pr.Places[i].ID]
+			}
 		}
 		if p, ok := choose(pr.Places); ok && !out.Stale {
 			pr.Next = p.ID

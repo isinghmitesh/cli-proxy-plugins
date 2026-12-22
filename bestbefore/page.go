@@ -1,8 +1,8 @@
 package main
 
-// statusPage is the status page. The design lives in design/mockups at the
-// repository root: bestbefore-status.html draws the same page from sample
-// data.
+// statusPage is the status page. Its design began in design/mockups at the
+// repository root, where bestbefore-status.html draws an earlier version from
+// sample data.
 const statusPage = `<!doctype html>
 <html lang="en">
 <head>
@@ -10,39 +10,39 @@ const statusPage = `<!doctype html>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Best Before</title>
 <style>
-:root{color-scheme:light;--bg:#f4f6fa;--panel:#fff;--ink:#152439;--muted:#53657b;--line:#dbe2eb;--track:#e7edf5;--bar:#257de0;--accent:#1757ac;--soft:#ebf3ff;--warn:#8c440c;--notice:#fff3dc;--good:#11644a;--ok:#e4f6ed;--g:#0aac23;--a:#fbb315;--r:#dc3c3d;--g-ink:#0b6b1d;--a-ink:#7a4800;--r-ink:#b0201c;--n-ink:#53657b;--g-bg:#e3f5e6;--a-bg:#fff1d1;--r-bg:#fde4e3;--n-bg:#eef1f5;--c1:#257de0;--c2:#ee7fac;--c3:#6a4ce2;--c4:#00b894;--grid:#e9eef4;--axis:#c9d3df;--tip:#152439;--tip-ink:#fff;--tip-muted:#b8c4d4}
-:root[data-theme=dark]{color-scheme:dark;--bg:#101620;--panel:#18202c;--ink:#f1f5fa;--muted:#aebdd0;--line:#354051;--track:#344257;--bar:#338ced;--accent:#94c7ff;--soft:#213a57;--warn:#ffca88;--notice:#402f21;--good:#92e6bd;--ok:#173c35;--g-ink:#7fe0a0;--a-ink:#ffd27a;--r-ink:#ff9e9b;--n-ink:#aebdd0;--g-bg:#173a26;--a-bg:#3d2f10;--r-bg:#4a1d20;--n-bg:#263142;--c1:#338ced;--c2:#e24d8b;--c3:#9887ef;--c4:#00a888;--grid:#263244;--axis:#3d4a5e;--tip:#eef3f9;--tip-ink:#101620;--tip-muted:#4c5d72}
+:root{color-scheme:light;--bg:#f3f5f9;--wash:#e2ebfa;--panel:#fff;--ink:#0f1b2d;--muted:#53657b;--line:#e2e8f0;--track:#e8edf4;--sh:0 1px 2px rgba(15,27,45,.05),0 14px 34px -18px rgba(15,27,45,.2);--bar:#257de0;--accent:#1757ac;--soft:#ebf3ff;--warn:#8c440c;--notice:#fff3dc;--good:#11644a;--ok:#e4f6ed;--g:#0aac23;--a:#fbb315;--r:#dc3c3d;--g-ink:#0b6b1d;--a-ink:#7a4800;--r-ink:#b0201c;--n-ink:#53657b;--g-bg:#e3f5e6;--a-bg:#fff1d1;--r-bg:#fde4e3;--n-bg:#eef1f5;--c1:#257de0;--c2:#ee7fac;--c3:#6a4ce2;--c4:#00b894;--grid:#e9eef4;--axis:#c9d3df;--tip:rgba(15,27,45,.93);--tip-ink:#fff;--tip-muted:#b8c4d4;--on-accent:#fff}
+:root[data-theme=dark]{color-scheme:dark;--bg:#0b1018;--wash:#15233a;--panel:#131a26;--ink:#f1f5fa;--muted:#a3b3c8;--line:#253043;--track:#293448;--sh:inset 0 1px 0 rgba(255,255,255,.045),0 18px 40px -22px rgba(0,0,0,.8);--bar:#338ced;--accent:#94c7ff;--soft:#213a57;--warn:#ffca88;--notice:#402f21;--good:#92e6bd;--ok:#173c35;--g-ink:#7fe0a0;--a-ink:#ffd27a;--r-ink:#ff9e9b;--n-ink:#aebdd0;--g-bg:#173a26;--a-bg:#3d2f10;--r-bg:#4a1d20;--n-bg:#263142;--c1:#338ced;--c2:#e24d8b;--c3:#9887ef;--c4:#00a888;--grid:#202a3a;--axis:#3a475c;--tip:rgba(238,243,249,.95);--tip-ink:#101620;--tip-muted:#4c5d72;--on-accent:#0b1018}
 *{box-sizing:border-box;min-width:0}
-body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-.wrap{max-width:1160px;margin:auto;padding:24px 32px 48px}
+body{margin:0;background:radial-gradient(1100px 420px at 50% -140px,var(--wash),transparent) no-repeat var(--bg);-webkit-font-smoothing:antialiased;color:var(--ink);font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.wrap{max-width:1560px;margin:auto;padding:24px 32px 48px}
 [data-embedded] .wrap{padding-top:56px}
 header,.row,.spread,.brand,.keys{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 header,.spread{justify-content:space-between}
 header{border-bottom:1px solid var(--line);padding-bottom:16px;margin-bottom:24px}
-.brand{font-weight:680;font-size:17px;gap:7px;letter-spacing:0}.brand svg{color:var(--accent);width:23px;height:23px}
+.brand{font-weight:700;font-size:17px;gap:9px;letter-spacing:-.2px}.brand svg{color:var(--on-accent);background:linear-gradient(140deg,var(--accent),var(--c3));width:29px;height:29px;padding:5px;border-radius:9px}
 .version,#updated,.sub,.keys{font-size:13px;font-weight:400;color:var(--muted)}
-h1,h2,h3,p{margin:0}h2{font-size:18px;letter-spacing:-.25px}h3{font-size:15px}
-h2.lead{font-size:26px;letter-spacing:-.7px}.after-top{margin-top:30px}
-button,input{font:inherit;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);padding:7px 14px}
-button,summary{cursor:pointer;font-weight:600}button:hover,summary:hover{color:var(--accent)}
+h1,h2,h3,p{margin:0}h2{font-size:18px;font-weight:700;letter-spacing:-.35px}h3{font-size:15px}
+h2.lead{font-size:27px;letter-spacing:-.85px}.after-top{margin-top:30px}
+button,input{font:inherit;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink);padding:7px 14px;transition:border-color .15s,background .15s,color .15s}
+button,summary{cursor:pointer;font-weight:600}button:hover:not(:disabled){border-color:var(--accent)}button:hover,summary:hover{color:var(--accent)}
 button:disabled,button:disabled:hover{cursor:default;color:var(--muted)}#refresh{min-width:9.5em}
 :focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 .signin{max-width:470px;margin:48px auto}.signin p{margin:6px 0 20px}.signin .row{margin-top:6px}.signin input{flex:1}.primary,.primary:hover{background:var(--ink);color:var(--panel)}
-#msg:not(:empty),.alert{padding:11px 15px;margin:12px 0;border-radius:9px}.alert,.err{color:var(--warn);background:var(--notice)}
-.panel,.signin{border-radius:14px;background:var(--panel);border:1px solid var(--line);padding:20px 22px}
+#msg:not(:empty),.alert{padding:11px 15px;margin:12px 0;border-radius:12px}.alert,.err{color:var(--warn);background:var(--notice)}
+.panel,.signin{border-radius:18px;background:var(--panel);border:1px solid var(--line);box-shadow:var(--sh);padding:22px 24px}
 main>section,main>details{margin-top:18px}
 .now{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,370px),1fr));gap:14px;margin-top:14px}
 .summary{display:flex;flex-direction:column;gap:6px}
 .summary h2{color:var(--accent);font-size:15px}
 .name{font-weight:680;font-size:clamp(18px,2vw,22px);line-height:1.3;letter-spacing:-.4px}
-.summary>p{margin-bottom:4px}.event{margin-top:auto;padding:12px 14px;background:var(--soft);border-radius:9px}.event strong{display:block;margin-bottom:2px}
-.pill{display:inline-flex;align-items:center;gap:5px;background:var(--soft);color:var(--accent);padding:3px 9px;border-radius:6px;font-size:12px;font-weight:650;white-space:nowrap}
+.summary>p{margin-bottom:4px}.event{margin-top:auto;padding:12px 14px;background:var(--soft);border-radius:12px}.event strong{display:block;margin-bottom:2px}
+.pill{display:inline-flex;align-items:center;gap:5px;background:var(--soft);color:var(--accent);padding:3px 10px;border-radius:99px;font-size:12px;font-weight:650;white-space:nowrap}
 .pill.on{color:var(--good);background:var(--ok)}.pill.off{color:var(--warn);background:var(--notice)}.tier{background:var(--bg);color:var(--muted)}
 .keys{gap:8px 16px;margin-top:6px}.keys span{display:inline-flex;gap:7px;align-items:center}
 .keys i{display:inline-block;background:var(--bar);height:8px;width:20px;border-radius:0 3px 3px 0}
 .routing{display:grid;grid-template-columns:1fr 1fr;gap:12px 28px}.routing p{margin-top:5px}
-.meter{position:relative;height:10px;border-radius:3px;background:var(--track);margin:7px 0 6px}
-.meter>i{position:absolute;left:0;top:0;bottom:0;border-radius:3px}
+.meter{position:relative;height:8px;border-radius:99px;background:var(--track);margin:9px 0 7px}
+.meter>i{position:absolute;left:0;top:0;bottom:0;border-radius:99px}
 .accounts{margin-top:26px}.accounts>h2{font-size:21px}.accounts .panel{margin-top:14px}.accounts h3{font-size:17px}
 .choice,.otherrow{display:grid;grid-template-columns:100px 100px 1fr 1.35fr;align-items:baseline;gap:14px;padding:12px 0;border-top:1px solid var(--line)}
 .otherrow{grid-template-columns:1fr 2fr 1fr}.choice:last-child,.otherrow:last-child{padding-bottom:0}.choices h2,details[open]>summary{margin-bottom:12px}
@@ -57,31 +57,36 @@ summary{font-size:15px}details details{margin-top:12px}.choices summary{font-siz
 .name-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .minis{display:flex;flex-wrap:wrap;gap:6px 18px;margin:2px 0 8px;font-size:13px;color:var(--muted)}
 .mini{display:inline-flex;align-items:center;gap:7px}.mini b{color:var(--ink);font-weight:650}
-.mini .mt{width:56px;height:6px;border-radius:3px;background:var(--track);overflow:hidden;display:inline-block}
-.mini .mt i{display:block;height:100%;border-radius:0 3px 3px 0}
+.mini .mt{width:64px;height:6px;border-radius:99px;background:var(--track);overflow:hidden;display:inline-block}
+.mini .mt i{display:block;height:100%;border-radius:99px}
 .event.ev-a{background:var(--a-bg)}
 .event .evh{display:flex;align-items:center;gap:6px;margin-bottom:2px}.event .evh strong{margin:0}
 .ev-a .evh .ic{color:var(--a-ink)}
 .tc{position:relative}
 .tc-box{position:relative;display:block;line-height:0;border-radius:6px;outline-offset:2px;touch-action:pan-y}
 .tc-box svg{display:block;overflow:visible}
-.tc text{font:11px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;fill:var(--muted)}
+.tc text{font:500 10.5px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;letter-spacing:.1px;fill:var(--muted)}
 .tc .tc-lab{font-size:11.5px;font-weight:650;fill:var(--ink)}
-.tc .gl{stroke:var(--grid);stroke-width:1}
+.tc .gl{stroke:var(--grid);stroke-width:1}.tc .gl.v{stroke-dasharray:1 4;stroke:var(--axis);opacity:.7}
 .tc .ax{stroke:var(--axis);stroke-width:1}
-.tc .ref{stroke:var(--muted);stroke-width:1.5;stroke-dasharray:6 4;opacity:.75}
+.tc .ref{stroke:var(--muted);stroke-width:1;stroke-dasharray:5 4;opacity:.7}
 .tc .pace{stroke:var(--muted);stroke-width:1.25;stroke-dasharray:2 4;opacity:.8}
-.tc .nowl{stroke:var(--ink);stroke-width:1;opacity:.35}
+.tc .nowl{stroke:var(--ink);stroke-width:1;opacity:.32}
+.tc .rstl{stroke:var(--accent);stroke-width:1.5;stroke-dasharray:3 3}
+.tc .plate{fill:var(--ink)}.tc .plate.rs{fill:var(--accent)}
+.tc .pl{font-size:10px;font-weight:700;fill:var(--panel)}.tc .pl.rs{fill:var(--on-accent)}
 .tc .ln{fill:none;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
 .tc .proj{fill:none;stroke-width:2;stroke-dasharray:5 4;stroke-linecap:round;opacity:.9}
-.tc .dot{stroke:var(--panel);stroke-width:2}
-.tc-cross{stroke:var(--ink);stroke-width:1;opacity:.55}
+.tc .glow{fill:none;stroke-width:7;stroke-linejoin:round;stroke-linecap:round;opacity:.13}
+.tc .dot{stroke:var(--panel);stroke-width:2}.tc .halo{opacity:.18}
+.tc .gem{stroke:var(--panel);stroke-width:1.5}
+.tc-cross{stroke:var(--ink);stroke-width:1;stroke-dasharray:2 2;opacity:.6}
 .tc-hdot{stroke:var(--panel);stroke-width:2}
 .tc .tc-vlab{font-size:11.5px;font-weight:700;fill:var(--ink);paint-order:stroke;stroke:var(--panel);stroke-width:3px;stroke-linejoin:round}
 .tc .strip-track{fill:var(--track)}.tc .strip-gap{fill:var(--panel)}
 .tc .strip-key{stroke-width:3;stroke-linecap:round}
 .tc .nowlab,.tc .rstlab{font-weight:650;fill:var(--ink)}
-.tip{position:absolute;z-index:20;pointer-events:none;min-width:150px;max-width:260px;background:var(--tip);color:var(--tip-ink);border-radius:8px;padding:8px 10px 9px;font-size:12px;line-height:1.45;box-shadow:0 6px 22px rgba(8,16,28,.22)}
+.tip{position:absolute;z-index:20;pointer-events:none;min-width:150px;max-width:260px;background:var(--tip);color:var(--tip-ink);border-radius:12px;padding:10px 12px 11px;font-size:12px;line-height:1.5;box-shadow:0 14px 34px -8px rgba(8,16,28,.45);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
 .tip[hidden]{display:none}
 .tip .tt{color:var(--tip-muted);font-weight:600;margin-bottom:4px;white-space:nowrap}
 .tip .tr{display:grid;grid-template-columns:14px auto 1fr;align-items:center;gap:7px;white-space:nowrap}
@@ -90,7 +95,7 @@ summary{font-size:15px}details details{margin-top:12px}.choices summary{font-siz
 .tip .k.g{background:var(--g)}.tip .k.a{background:var(--a)}.tip .k.r{background:var(--r)}
 .tip .k.dash.g{background:repeating-linear-gradient(90deg,var(--g) 0 4px,transparent 4px 7px)}.tip .k.dash.a{background:repeating-linear-gradient(90deg,var(--a) 0 4px,transparent 4px 7px)}.tip .k.dash.r{background:repeating-linear-gradient(90deg,var(--r) 0 4px,transparent 4px 7px)}
 .tip .tn{margin-top:5px;color:var(--tip-muted);white-space:normal}
-.tbtn{font-size:12px;padding:2px 9px;border-radius:6px;font-weight:600;color:var(--muted)}
+.tbtn{font-size:12px;padding:3px 10px;border-radius:8px;font-weight:600;color:var(--muted)}
 .tc.as-table .tc-box{display:none}
 .tc-tablewrap{display:none;max-height:260px;overflow:auto}
 .tc.as-table .tc-tablewrap{display:block}
@@ -102,7 +107,7 @@ summary{font-size:15px}details details{margin-top:12px}.choices summary{font-siz
 .prov-h h3{font-size:17px}
 .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,500px),1fr));gap:14px;margin-top:10px}
 .card{display:flex;flex-direction:column;scroll-margin-top:96px}
-.card.next{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
+.card.next{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset,0 22px 44px -28px var(--accent),var(--sh)}
 .card-h{display:flex;justify-content:space-between;align-items:flex-start;gap:8px 12px;flex-wrap:wrap}
 .card-h .who b{font-size:16px}
 .card-h .row{gap:6px}
@@ -127,23 +132,32 @@ summary{font-size:15px}details details{margin-top:12px}.choices summary{font-siz
 .sum-head h2{font-size:21px}
 .sum-head .row{gap:8px}
 .sum>.sub{max-width:860px;margin-top:2px}
-.sum-grid{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:12px 20px;margin-top:12px;align-items:start}
-.sum-legend{display:flex;flex-direction:column;gap:6px;overflow-y:auto;overscroll-behavior:contain}
-.sum-legend.more{padding-right:8px}.sum-legend.more::-webkit-scrollbar{width:6px}.sum-legend.more::-webkit-scrollbar-thumb{background:var(--axis);border-radius:3px}
+.sum>.tc{margin-top:12px}
+.sum-order{margin-top:16px}
+.sum-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:27px;margin-bottom:6px}
+.sum-bar h3{font-size:14px}
+.sum-legend{display:flex;gap:22px;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x proximity}
+.sum-legend.more{padding-bottom:10px}.sum-legend.more::-webkit-scrollbar{height:6px}.sum-legend.more::-webkit-scrollbar-thumb{background:var(--axis);border-radius:3px}
 @supports not selector(::-webkit-scrollbar){.sum-legend.more{scrollbar-width:thin}}
 .sum-legend :focus-visible{outline-offset:-2px}
-.sum-more{display:flex;align-items:center;justify-content:center;gap:4px;width:100%;margin-top:6px;padding:3px 8px;font-size:12.5px;color:var(--muted)}
+.sum-prov{display:flex;flex-direction:column;align-items:flex-start;flex:var(--n) 0 calc(var(--n)*266px - 10px)}
+.sum-prov>.sub{position:sticky;left:0;display:inline-block;font-size:12.5px;margin-bottom:5px}
+.sum-row{display:flex;flex:1;align-self:stretch;gap:10px}
+.sum-more{display:inline-flex;align-items:center;gap:4px;padding:3px 10px;font-size:12.5px;color:var(--muted)}
+.sum-more[hidden]{display:none}.sum-more.lose{color:var(--r-ink);border-color:var(--r)}
 .sum-more .ic{width:12px;height:12px}.sum-more.end .ic{transform:rotate(180deg)}
-.sum-item{position:relative;flex:none;border:1px solid var(--line);border-radius:10px;transition:border-color .15s,opacity .15s}
+.sum-item{position:relative;flex:1 1 0;min-width:0;max-width:400px;scroll-snap-align:start;border:1px solid var(--line);border-radius:13px;transition:border-color .15s,opacity .15s}
 .sum-item.lose-r{border-color:var(--r);background:color-mix(in srgb,var(--r) 7%,var(--panel))}
 .sum-item.lose-r .pill.expiring{color:#fff;background:#c42b2c}
 .sum-pick{display:flex;flex-direction:column;align-items:stretch;gap:4px;width:100%;border:0;background:none;padding:9px 12px;text-align:left;font-weight:400;border-radius:10px;color:var(--ink)}
 .sum-pick:hover{color:var(--ink)}
-.sum-pick .t{display:flex;align-items:center;gap:8px;min-width:0;padding-right:62px}
+.sum-pick .t{display:flex;align-items:center;gap:8px;min-width:0;padding-right:32px}
 .sum-pick .t b{font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.sum-pick .p{display:flex;gap:6px;flex-wrap:wrap}
+.sum-n{display:inline-flex;align-items:center;justify-content:center;flex:none;min-width:22px;height:22px;padding:0 6px;border-radius:99px;background:var(--soft);color:var(--ink);font-size:12.5px;font-weight:700;font-variant-numeric:tabular-nums}
+.sum-n.first{background:var(--accent);color:var(--on-accent)}
+.sum-pick .p{display:flex;gap:6px;flex-wrap:wrap}.sum-pick .pill{padding:3px 8px}
 .sum-pick .n{font-size:12.5px;color:var(--muted)}.sum-pick .n strong{color:var(--ink);font-weight:650}
-.sum-go{position:absolute;top:8px;right:8px;padding:2px 8px;font-size:12px;color:var(--muted);display:inline-flex;align-items:center;gap:3px}
+.sum-go{position:absolute;top:8px;right:8px;padding:5px;color:var(--muted);display:inline-flex}
 .sum-go .ic{width:12px;height:12px}
 .sum-item:hover,.sum-item.on{border-color:var(--k)}
 .sum-item.on{box-shadow:0 0 0 1px var(--k) inset}
@@ -156,8 +170,8 @@ summary{font-size:15px}details details{margin-top:12px}.choices summary{font-siz
 .sum .tc .areas path.ar{opacity:0;transition:opacity .15s}
 .sum .tc.focus .areas path.ar.on{opacity:1}
 .sum .tc .lines path,.sum .tc .marks circle,.sum .tc .labels text,.sum .tc .strip{transition:opacity .15s}
-.sum .tc.focus .off{opacity:.16}
-.sum .tc.focus .lines path:not(.off){stroke-width:2.75}
+.sum .tc.focus .off{opacity:.16}.sum .tc.focus .glow.off,.sum .tc.focus .halo.off{opacity:.03}
+.sum .tc.focus .lines path:not(.off):not(.glow){stroke-width:2.75}
 .sum .tc .xbands text{paint-order:stroke;stroke:var(--panel);stroke-width:4px;stroke-linejoin:round}
 .keys .rdot{width:8px;height:8px;border-radius:50%;background:var(--ink)}
 .keys .lanek{display:inline-flex;flex-direction:column;gap:2px;width:20px;height:auto;background:none}.keys .lanek b{display:block;height:3px;border-radius:2px;background:linear-gradient(90deg,var(--g) 0 55%,var(--a) 55% 80%,var(--r) 80%)}
@@ -166,7 +180,7 @@ summary{font-size:15px}details details{margin-top:12px}.choices summary{font-siz
 .eye{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;padding:0;border:0;border-radius:50%;background:none;color:var(--muted)}
 .eye:hover,.about.open .eye{color:var(--accent);background:var(--soft)}
 .eye .ic{width:16px;height:16px;stroke-width:1.7}
-.about .pop{position:absolute;z-index:30;top:100%;left:-6px;margin-top:6px;width:max-content;max-width:min(360px,82vw);padding:11px 13px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink);box-shadow:0 8px 26px rgba(8,16,28,.18);visibility:hidden;opacity:0;transition:opacity .12s,visibility .12s;text-align:left}
+.about .pop{position:absolute;z-index:30;top:100%;left:-6px;margin-top:6px;width:max-content;max-width:min(360px,82vw);padding:11px 13px;border:1px solid var(--line);border-radius:14px;background:var(--panel);color:var(--ink);box-shadow:0 18px 44px -10px rgba(8,16,28,.35);visibility:hidden;opacity:0;transition:opacity .12s,visibility .12s;text-align:left}
 .about .pop::before{content:"";position:absolute;left:0;right:0;top:-8px;height:8px}
 .about.left .pop{left:auto;right:-6px}
 .about:hover .pop,.eye:focus-visible+.pop,.about.open .pop{visibility:visible;opacity:1}
@@ -174,8 +188,8 @@ summary{font-size:15px}details details{margin-top:12px}.choices summary{font-siz
 .pop .keys,.pop .statuskey{flex-direction:column;align-items:flex-start;gap:5px;margin-top:9px;font-size:12.5px}
 .name-row .about{margin-left:-4px}
 .evto{display:flex;align-items:center;gap:6px;font-size:15px}.evto .ic{color:var(--accent)}
-.lmeter{position:relative;display:block;height:8px;margin:3px 0 1px;border-radius:3px;background:var(--track)}
-.lmeter i{position:absolute;left:0;top:0;bottom:0;border-radius:3px}
+.lmeter{position:relative;display:block;height:8px;margin:3px 0 1px;border-radius:99px;background:var(--track)}
+.lmeter i{position:absolute;left:0;top:0;bottom:0;border-radius:99px}
 .lmeter i.pj{opacity:.35}
 .lmeter i.lose{border-radius:0;background:repeating-linear-gradient(135deg,var(--lose) 0 3px,transparent 3px 6px)}
 .lmeter b{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--r);border-radius:1px}
@@ -187,8 +201,30 @@ summary{font-size:15px}details details{margin-top:12px}.choices summary{font-siz
 .tc-brush{fill:var(--accent);fill-opacity:.13;stroke:var(--accent);stroke-opacity:.55;stroke-width:1;pointer-events:none}
 .tc-zoom{position:absolute;top:0;right:14px;z-index:5;background:var(--panel)}
 .tc-zoom[hidden]{display:none}
-@media(max-width:900px){.sum-grid{grid-template-columns:1fr}}
-@media(max-width:800px){.wrap{padding:18px 16px 36px}.panel,.signin{padding:16px}.routing{grid-template-columns:1fr}.choice{grid-template-columns:80px 1fr 2fr;gap:5px}.choice>:last-child{grid-column:2/-1}}
+.keys .gemk,.rs-gem{display:inline-block;width:9px;height:9px;border-radius:2px;transform:rotate(45deg);background:var(--k,var(--ink))}
+.rs-axis,.rs-row{display:grid;grid-template-columns:minmax(0,200px) minmax(0,1fr) minmax(0,276px);gap:8px 22px;align-items:center}
+.rs-axis{margin-top:14px;font-size:11px;font-weight:500;color:var(--muted)}
+.rs-days{position:relative;grid-column:2;height:18px}.rs-days span{position:absolute;top:0;white-space:nowrap;padding-left:4px}.rs-days .n{padding:0;color:var(--ink);font-weight:700}
+.rs-row{padding:13px 0;border-top:1px solid var(--line)}.rs-row:last-child{padding-bottom:2px}
+.rs-who b{display:block;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rs-who .nm{display:grid;grid-template-columns:18px minmax(0,1fr);align-items:center;gap:8px}
+.rs-who .sub{font-size:12.5px;padding-left:26px;line-height:1.4}
+.rs-track{position:relative;height:30px}
+.rs-track::before{content:"";position:absolute;left:0;right:0;top:12px;height:6px;border-radius:99px;background:var(--track)}
+.rs-day{position:absolute;top:-6px;bottom:-6px;width:0;border-left:1px dotted var(--axis);opacity:.7}
+.rs-seg{position:absolute;top:12px;height:6px;border-radius:99px;background:var(--k)}
+.rs-seg.late{opacity:.3;border-radius:0 99px 99px 0}.rs-seg.far{-webkit-mask-image:linear-gradient(90deg,#000,transparent);mask-image:linear-gradient(90deg,#000,transparent)}
+.rs-gem{position:absolute;top:8px;width:14px;height:14px;margin-left:-7px;border:2px solid var(--panel);border-radius:4px}
+.rs-end{position:absolute;top:6px;width:2px;height:18px;margin-left:-2px;border-radius:2px;background:var(--ink)}
+.keys .rs-endk{width:2px;height:14px;border-radius:2px;background:var(--ink);margin:0 9px}
+.rs-say .row{gap:4px 8px}.rs-say .row b{font-size:14px}.rs-say .sub{font-size:12.5px;margin-top:2px}
+.rs-worth{display:flex;align-items:center;gap:9px;margin-top:6px;font-size:12px;color:var(--muted)}
+.rs-worth .bar{position:relative;flex:none;width:72px;height:6px;border-radius:99px;background:var(--track)}
+.rs-worth .bar i{position:absolute;left:0;top:0;bottom:0;border-radius:99px;background:var(--k)}.rs-worth .bar i.pj{opacity:.32}
+.pill.act{color:var(--on-accent);background:var(--accent)}
+.card .alert.usenow{color:var(--accent);background:var(--soft)}
+a{color:var(--accent);font-weight:600;text-underline-offset:2px}
+@media(max-width:900px){.rs-row{grid-template-columns:1fr;gap:6px}.rs-axis{grid-template-columns:1fr}.rs-days{grid-column:1}.rs-who .sub{padding-left:0}}
+@media(max-width:800px){.wrap{padding:18px 16px 36px}.panel,.signin{padding:17px 16px}.routing{grid-template-columns:1fr}.choice{grid-template-columns:80px 1fr 2fr;gap:5px}.choice>:last-child{grid-column:2/-1}}
 @media(max-width:600px){h2.lead{font-size:22px}.after-top{margin-top:24px}header{margin-bottom:16px;gap:8px}header .row{gap:6px}.version{display:none}#updated{font-size:11px}.brand{font-size:15px}.brand svg{width:19px}button{padding:6px 10px}.choice{grid-template-columns:1fr 1fr}.choice>:nth-child(n+3){grid-column:1/-1}.otherrow{grid-template-columns:1fr auto;gap:4px}.otherrow>:nth-child(2){grid-row:2;grid-column:1/-1}.keys{font-size:12px}.summary .event{padding:10px}.routing .spread{gap:6px}.card-h .row{width:100%}}
 @media(prefers-reduced-motion:no-preference){.pulse{animation:pulse 2.4s ease-out infinite}@keyframes pulse{0%{r:4.5;opacity:.55}70%{r:11;opacity:0}100%{r:11;opacity:0}}}
 @media(prefers-reduced-motion:reduce){.card.flash{animation:none;outline:3px solid var(--accent);outline-offset:3px}}
@@ -614,12 +650,6 @@ function timeChart(spec) {
   box.addEventListener("focus", () => fig._hover && fig._hover.focus());
   box.addEventListener("blur", () => fig._hover && fig._hover.hide());
   fig._draw = () => drawTime(fig, box, tip, spec);
-  fig._resize = h => {
-    if (h === spec.height) return;
-    spec.height = h;
-    box.style.height = h + "px";
-    fig._w = 0;
-  };
   return fig;
 }
 // The narrowest a chart zooms: 1/200 of its full span, and never under 15 minutes.
@@ -684,13 +714,18 @@ function drawTime(fig, box, tip, spec) {
   };
   const fade = id + "f";
   defs.append(S("linearGradient", { id: fade + "l", x1: 0, x2: 0, y1: 0, y2: 1 },
-    S("stop", { offset: 0, "stop-color": "#fff", "stop-opacity": 0.36 }),
-    S("stop", { offset: 1, "stop-color": "#fff", "stop-opacity": 0.04 })));
+    S("stop", { offset: 0, "stop-color": "#fff", "stop-opacity": 0.42 }),
+    S("stop", { offset: 1, "stop-color": "#fff", "stop-opacity": 0.02 })));
   defs.append(S("mask", { id: fade, maskUnits: "userSpaceOnUse", x: 0, y: 0, width: W, height: HH },
     S("rect", { x: 0, y: pad.t, width: W, height: ph, fill: "url(#" + fade + "l)" })));
   const hatch = id + "h";
   defs.append(S("pattern", { id: hatch, width: 6, height: 6, patternUnits: "userSpaceOnUse", patternTransform: "rotate(45)" },
     S("line", { x1: 0, y1: 0, x2: 0, y2: 6, style: "stroke:var(--line);stroke-width:2" })));
+  // Time ahead is shaded, fading out to the right.
+  const ahead = id + "a";
+  defs.append(S("linearGradient", { id: ahead, x1: 0, x2: 1, y1: 0, y2: 0 },
+    S("stop", { offset: 0, style: "stop-color:var(--grid);stop-opacity:1" }),
+    S("stop", { offset: 1, style: "stop-color:var(--grid);stop-opacity:.3" })));
   // Data layers stay inside the plot, so a zoomed chart cuts its lines at the edges.
   const clip = id + "c";
   defs.append(S("clipPath", { id: clip }, S("rect", { x: pad.l, y: 0, width: pw, height: HH })));
@@ -699,7 +734,7 @@ function drawTime(fig, box, tip, spec) {
 
   for (const b of spec.xbands || []) {
     const a = X(Math.max(x0, b.from)), c = X(Math.min(x1, b.to));
-    if (c > a) L.xb.append(S("rect", { x: a, y: pad.t, width: c - a, height: ph, style: b.hatch ? "fill:url(#" + hatch + ")" : "fill:var(--grid);opacity:" + (b.op ?? 0.55) }));
+    if (c > a) L.xb.append(S("rect", { x: a, y: pad.t, width: c - a, height: ph, style: "fill:url(#" + (b.hatch ? hatch + ")" : ahead + ");opacity:" + (b.op ?? 0.55)) }));
     if (b.label && c - a > 60) L.xb.append(S("text", { x: (a + c) / 2, y: pad.t + ph / 2 + 4, "text-anchor": "middle" }, b.label));
   }
   for (const b of spec.bands || []) {
@@ -715,7 +750,7 @@ function drawTime(fig, box, tip, spec) {
   const xTicks = zoom ? autoTicks(x0, x1, pw) : typeof spec.xTicks === "function" ? spec.xTicks(X, W) : spec.xTicks || [];
   for (const tk of xTicks) {
     const px = X(tk.at);
-    if (spec.vgrid) L.grid.append(S("line", { class: "gl", x1: px, x2: px, y1: pad.t, y2: pad.t + ph }));
+    if (spec.vgrid) L.grid.append(S("line", { class: "gl v", x1: px, x2: px, y1: pad.t, y2: pad.t + ph }));
     if (tk.label && px - lastLab >= minGap && px >= pad.l - 1 && px <= W - pad.r + 1) {
       const anchor = tk.anchor || (px < pad.l + 12 ? "start" : px > W - pad.r - 12 ? "end" : "middle");
       L.grid.append(S("text", { x: px + (tk.dx || 0), y: HH - 7, "text-anchor": anchor, class: tk.cls || null }, tk.label));
@@ -726,10 +761,18 @@ function drawTime(fig, box, tip, spec) {
     L.ref.append(S("line", { class: r.cls || "ref", x1: X(r.from ?? x0), x2: X(r.to ?? x1), y1: Y(r.y0 ?? r.y), y2: Y(r.y1 ?? r.y) }));
     if (r.label) L.lab.append(S("text", { x: r.lx ?? W - pad.r, y: Y(r.y ?? r.y1) + (r.ly ?? -5), "text-anchor": r.anchor || "end" }, r.label));
   }
+  // Vertical marks with their labels on plates above the plot. A plate that
+  // would cover an earlier one drops inside the plot.
+  const plates = [];
   for (const v of (spec.vrefs || []).filter(v => inX(v.t))) {
     const px = X(v.t);
-    L.ref.append(S("line", { class: "nowl", x1: px, x2: px, y1: pad.t, y2: pad.t + ph }));
-    if (v.label) L.lab.append(S("text", { x: px + (v.dx ?? 4), y: pad.t + (v.dy ?? 9), "text-anchor": v.anchor || "start", class: v.lcls || "" }, v.label));
+    L.ref.append(S("line", { class: v.cls || "nowl", x1: px, x2: px, y1: pad.t, y2: pad.t + ph }));
+    if (!v.label) continue;
+    const w = v.label.length * 5.8 + 13, x = Math.max(pad.l, Math.min(W - pad.r - w, px - w / 2));
+    const y = plates.some(p => x < p.x + p.w + 4 && p.x < x + w + 4) ? pad.t + 3 : pad.t - 18;
+    plates.push({ x, w });
+    L.lab.append(S("rect", { x, y, width: w, height: 15, rx: 7.5, class: "plate " + (v.kind || "") }),
+      S("text", { x: x + w / 2, y: y + 11, "text-anchor": "middle", class: "pl " + (v.kind || "") }, v.label));
   }
   for (const s of spec.series || []) {
     if (!s.pts || !s.pts.length) continue;
@@ -737,11 +780,13 @@ function drawTime(fig, box, tip, spec) {
     const gap = s.dash ? Infinity : s.gap ?? 30 * M; // a projection is drawn from sparse points
     if (s.area) { const d = areaOf(s.pts, X, Y, Y(y0), gap); if (d) L.area.append(S("path", { d, class: s.area === true ? null : s.area, "data-k": s.key, style: "fill:" + paint, mask: "url(#" + fade + ")" })); }
     const d = pathOf(s.pts, X, Y, gap);
+    if (d && !s.dash && !s.cls) L.line.append(S("path", { d, class: "glow", "data-k": s.key, style: "stroke:" + paint }));
     if (d) L.line.append(S("path", { d, class: s.cls || (s.dash ? "proj" : "ln"), "data-k": s.key, style: "stroke:" + paint }));
   }
   for (const m of (spec.dots || []).filter(m => inX(m.t))) {
     const cx = X(m.t), cy = Y(m.v), fill = m.color || VAR[m.lv] || "var(--ink)";
     if (m.pulse) L.mark.append(S("circle", { cx, cy, r: 4.5, class: "pulse", "data-k": m.key, style: "fill:" + fill }));
+    if (!m.r) L.mark.append(S("circle", { cx, cy, r: 9, class: "halo", "data-k": m.key, style: "fill:" + fill }));
     L.mark.append(S("circle", { cx, cy, r: m.r || 4.5, class: "dot", "data-k": m.key, style: "fill:" + fill }));
     if (m.label) {
       const right = m.side ? m.side === "left" : cx > W - pad.r - 96;
@@ -754,14 +799,18 @@ function drawTime(fig, box, tip, spec) {
     if (tx.flip && anchor === "start" && x + tx.flip > W - pad.r) { x -= 2 * (tx.dx || 0); anchor = "end"; }
     L.lab.append(S("text", { x, y: Y(tx.v) + (tx.dy || 0), "text-anchor": anchor, "data-k": tx.key, class: (tx.cls || "") + (tx.avoid ? " avoid" : "") }, tx.text));
   }
-  // Status strips under the plot, one lane each: strips [{segs: [{from, to, lv}], color, key}].
+  // Status strips under the plot, one lane each: strips [{segs: [{from, to, lv}], color, key,
+  // gems: [t]}]. A gem marks when a banked reset expires.
   // A lane's color marks it in the left gutter. A short spell is at least 2px wide and drawn
   // over calmer levels, so ten minutes at a gate still shows. Wider spells get a 2px gap where
   // the level changes.
   let bottom = pad.t + ph;
   (spec.strips || []).forEach((lane, li) => {
     const sh = 6, sy = pad.t + ph + 5 + li * (sh + 4);
-    const g = S("g", { class: "strip", "data-k": lane.key }, S("rect", { x: pad.l, y: sy, width: pw, height: sh, rx: 2, class: "strip-track" }));
+    const round = id + "s" + li;
+    defs.append(S("clipPath", { id: round }, S("rect", { x: pad.l, y: sy, width: pw, height: sh, rx: 3 })));
+    const lit = S("g", { "clip-path": "url(#" + round + ")" }, S("rect", { x: pad.l, y: sy, width: pw, height: sh, class: "strip-track" }));
+    const g = S("g", { class: "strip", "data-k": lane.key }, lit);
     if (lane.color) g.append(S("line", { x1: pad.l - 26, x2: pad.l - 10, y1: sy + sh / 2, y2: sy + sh / 2, class: "strip-key", style: "stroke:" + lane.color }));
     const segs = lane.segs.filter(sg => sg.to > x0 && sg.from < x1).map(sg => ({ lv: sg.lv, a: X(Math.max(x0, sg.from)), c: X(Math.min(x1, sg.to)) }));
     const calm = segs.map((sg, i) => i).sort((i, j) => (RANK[segs[i].lv] || 0) - (RANK[segs[j].lv] || 0));
@@ -769,12 +818,16 @@ function drawTime(fig, box, tip, spec) {
       const sg = segs[i];
       let a = sg.a, c = sg.c;
       if (c - a < 2) { const m = (a + c) / 2; a = m - 1; c = m + 1; }
-      g.append(S("rect", { x: a, y: sy, width: c - a, height: sh, style: "fill:" + (VAR[sg.lv] || "var(--track)") }));
+      lit.append(S("rect", { x: a, y: sy, width: c - a, height: sh, style: "fill:" + (VAR[sg.lv] || "var(--track)") }));
     }
     segs.forEach((sg, i) => {
       const next = segs[i + 1];
-      if (next && next.lv !== sg.lv && next.a - sg.c < 1 && sg.c - sg.a >= 4 && next.c - next.a >= 4) g.append(S("rect", { x: sg.c - 1, y: sy, width: 2, height: sh, class: "strip-gap" }));
+      if (next && next.lv !== sg.lv && next.a - sg.c < 1 && sg.c - sg.a >= 4 && next.c - next.a >= 4) lit.append(S("rect", { x: sg.c - 1, y: sy, width: 2, height: sh, class: "strip-gap" }));
     });
+    for (const t of (lane.gems || []).filter(inX)) {
+      const cx = X(t), cy = sy + sh / 2;
+      g.append(S("path", { d: "M" + cx + " " + (cy - 5) + "l5 5-5 5-5-5z", class: "gem", style: "fill:" + lane.color }));
+    }
     L.mark.before(g);
     bottom = sy + sh;
   });
@@ -805,7 +858,7 @@ function drawTime(fig, box, tip, spec) {
   });
 }
 function drawIn(root) {
-  for (const g of root.querySelectorAll(".sum-grid")) if (g._fit) g._fit();
+  for (const g of root.querySelectorAll(".sum-order")) if (g._fit) g._fit();
   for (const f of root.querySelectorAll("[data-chart]")) if (f._draw) f._draw();
 }
 
@@ -843,7 +896,8 @@ function winStatus(w, gate) {
 // Quota the week is about to lose. need is the pace that uses the week up to
 // its gate by the reset, and rate the pace now, both in percent per hour. More
 // than LOSS points unused at the reset is amber, or red in the week's last
-// day. A week's first day is too early to call slow.
+// day. The first day of a week, or after a used reset refills it, is too
+// early to call slow.
 const LOSS = 10;
 function lossOf(x, d) {
   const w = x.week, now = ms(d.now), gate = d.rules.gate_7d;
@@ -852,9 +906,10 @@ function lossOf(x, d) {
   // A gate set below 100 - LOSS leaves more than LOSS unused at any pace, which isn't slow.
   const slow = unused != null && !w.gate_at && unused > Math.max(LOSS, 100 - gate);
   if (left <= 0) return null;
-  const out = { left, unused, need: (gate - w.used_percent) / (left / H), rate: w.pace_per_hour, lv: null };
+  const refilled = w.refilled_at && (!w.starts_at || ms(w.refilled_at) > ms(w.starts_at)), began = refilled ? w.refilled_at : w.starts_at;
+  const out = { left, unused, need: (gate - w.used_percent) / (left / H), rate: w.pace_per_hour, lv: null, refilled };
   if (left <= D && slow) out.lv = "r";
-  else if (w.starts_at && now - ms(w.starts_at) < D) out.lv = "n";
+  else if (began && now - ms(began) < D) out.lv = "n";
   else if (slow) out.lv = "a";
   return out;
 }
@@ -865,7 +920,7 @@ function paceText(loss, v) {
 }
 const needText = loss => "Use " + paceText(loss, loss.need) + " to finish it" + (loss.rate == null ? "" : ", now " + paceText(loss, loss.rate));
 function lossStatus(loss) {
-  if (loss.lv === "n") return { lv: "n", label: "New week", text: "This week began less than a day ago, so it's too early to call its pace slow. " + needText(loss) + "." };
+  if (loss.lv === "n") return { lv: "n", label: loss.refilled ? "Just refilled" : "New week", text: "This week " + (loss.refilled ? "was refilled" : "began") + " less than a day ago, so it's too early to call its pace slow. " + needText(loss) + "." };
   return { lv: loss.lv, icon: "lose", lose: true, label: loss.unused + "% will expire", text: "At this pace " + loss.unused + "% of the week is still unused when it resets in " + duration(loss.left) + ". " + needText(loss) + "." };
 }
 function statusOf(x, d) {
@@ -934,6 +989,8 @@ function reason(x, p, d, now) {
   if (p.places.length === 1) return "The core has only one available account.";
   if (x.group === "held back") return "Every account is held back. This one frees up first.";
   if (x.group === "no data") return "The other accounts are held back. This account has no quota reading.";
+  if (x.tie_group && p.places.some(a => a.tie_group === x.tie_group && a.use_up_by)) return "The deadlines fall within " + d.rules.tie_hours + " hours of each other, counting banked resets. The 5-hour reset breaks the tie.";
+  if (x.use_up_by) return "It has a banked reset, which adds the most once this week is used up. The deadline for that comes first among ready accounts, in " + until(x.use_up_by, now) + ".";
   if (x.tie_group) return "The weekly resets fall within " + d.rules.tie_hours + " hours of each other. The 5-hour reset breaks the tie.";
   if (!x.week?.running) return "No weekly window is running. The 5-hour reset and account order decide.";
   return "Its week resets first among ready accounts, in " + until(x.week.resets_at, now) + ".";
@@ -962,7 +1019,7 @@ function summary(p, d, now) {
   if (e) {
     const label = id => p.places.find(a => a.id === id)?.label || id;
     const subject = e.account === x.id ? "This account" : label(e.account);
-    const cause = e.gate ? subject + " reaches the " + e.gate + "% " + e.window + " gate." : "The " + e.window + " window resets for " + (e.account === x.id ? "this account" : subject) + ".";
+    const cause = e.window === "banked reset" ? "A banked reset of " + (e.account === x.id ? "this account" : subject) + " expires." : e.gate ? subject + " reaches the " + e.gate + "% " + e.window + " gate." : "The " + e.window + " window resets for " + (e.account === x.id ? "this account" : subject) + ".";
     card.append(div("event" + (e.gate ? " ev-a" : ""),
       div("evh", icon(e.gate ? "a" : "reset"), el("strong", "", "In about " + until(e.at, now) + " · " + clock(e.at)), about("the " + brand(p.provider) + " switch", cause + " New sessions would go to " + label(e.to) + ".")),
       div("evto", icon("next"), bold(label(e.to)))));
@@ -989,11 +1046,11 @@ function identities(d) {
 }
 const inUse = (x, now) => !!(x.week && x.week.running && pace(x.week, now));
 const shortName = (p, x) => brand(p.provider) + " " + String(x.label).split("@")[0];
+const glide = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
 function jump(id) {
   const target = [...document.querySelectorAll(".accounts [data-acct]")].find(e => e.dataset.acct === id);
   if (!target) return;
-  const still = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
-  target.scrollIntoView({ behavior: still ? "auto" : "smooth", block: "start" });
+  target.scrollIntoView({ behavior: glide(), block: "start" });
   target.focus({ preventScroll: true });
   target.classList.remove("flash");
   void target.offsetWidth;
@@ -1033,20 +1090,19 @@ function lineOf(ctx, p, x, color, x0) {
   const segs = pastSegs(hist, d.rules.gate_7d, d.rules.gate_5h, now, gap).concat(ahead);
   const valueAt = t => t <= now ? (t < first ? null : interp(pts, t)) : pw.est && t <= pw.end ? Math.min(100, pw.at(t)) : null;
   const segAt = t => segs.find(sg => t >= sg.from && t < sg.to) || segs.find(sg => sg.to === t);
-  return { p, x, id: x.id, color, name: shortName(p, x), pts, proj, first, end: pw.end, endV, loss, losing, segs, valueAt, segAt };
+  const gems = (x.resets || []).filter(q => q.expires_at && q.action !== "scoped").map(q => ms(q.expires_at));
+  return { p, x, id: x.id, color, name: shortName(p, x), pts, proj, first, end: pw.end, endV, loss, losing, segs, gems, valueAt, segAt };
 }
-// Accounts the list shows before it scrolls, and the chart's least height.
-const SHOWN = 5, CHART = 330;
+// The height of the plot itself. Each account adds a status strip under it.
+const PLOT = 250;
 function weekUse(ctx) {
   const { d, now, ranked, ids } = ctx, g7 = d.rules.gate_7d;
   const x0 = now - 7 * D, x1 = now + 7 * D;
   // Routing order: by provider, the next account first.
   const entries = ranked.flatMap(p => all(p).map(x => ({ p, x })));
-  const running = entries.filter(e => inUse(e.x, now)).map(e => lineOf(ctx, e.p, e.x, ids.get(e.x.id), x0));
-  // Accounts that lose quota within a day come first, held back or not, soonest reset
-  // first, so the list never hides one below its fold.
+  const lines = entries.filter(e => inUse(e.x, now)).map(e => lineOf(ctx, e.p, e.x, ids.get(e.x.id), x0));
+  // Accounts that lose quota within a day, held back or not.
   const urgent = l => warnsOf(l.x, l.loss) && l.loss.lv === "r";
-  const lines = running.filter(urgent).sort((a, b) => a.end - b.end).concat(running.filter(l => !urgent(l)));
   const idle = entries.filter(e => !lines.some(l => l.id === e.x.id));
   const sec = el("section", "panel sum");
   if (!lines.length) {
@@ -1081,16 +1137,16 @@ function weekUse(ctx) {
   }
   const grp = syncGroup();
   let picked = lines.some(l => l.id === ui.pick) ? ui.pick : null, hovered = null;
-  const legend = div("sum-legend");
+  const legend = div("sum-legend"), under = 32 + lines.length * 10, tall = 20 + PLOT + under;
   const fig = timeChart({
-    name: "sum", cls: "sumc", height: CHART, pad: { l: 34, r: 14, t: 20, b: 32 + lines.length * 10 }, x: [x0, x1], y: [0, 100], yTicks: [0, 50],
+    name: "sum", cls: "sumc", height: tall, pad: { l: 34, r: 14, t: 20, b: under }, x: [x0, x1], y: [0, 100], yTicks: [0, 50],
     bands: [{ from: g7 - WARN, to: g7, lv: "a", op: .1 }, { from: g7, to: 100, lv: "r", op: .16 }],
     xbands: [{ from: now, to: x1, op: .5 }].concat(first > x0 + 30 * M ? [{ from: x0, to: first, hatch: true, label: "No history yet" }] : []),
     xTicks: dayTicks(x0, x1).map(t => ({ at: t, label: fmt.day(t), anchor: "start", dx: 3 })), tickGap: 28, vgrid: true,
     refs: [{ y: g7, label: g7 + "%", lx: 28, anchor: "end", ly: 3.5 }],
-    vrefs: [{ t: now, label: "Now", dy: -7, dx: 0, anchor: "middle", lcls: "nowlab" }],
+    vrefs: [{ t: now, label: "Now" }],
     series: series_, dots, texts,
-    strips: lines.map(l => ({ segs: l.segs, color: l.color, key: l.id })),
+    strips: lines.map(l => ({ segs: l.segs, color: l.color, key: l.id, gems: l.gems })),
     snaps, group: grp, focusAt: now, tipY: 26,
     tip: t => {
       const fut = t > now;
@@ -1110,6 +1166,7 @@ function weekUse(ctx) {
     label: "Weekly use of every subscription in use, over the last 7 days and the next 7. " + lines.map(l => l.name + ": " + l.x.week.used_percent + "% now, " + (l.x.week.gate_at ? "reaches the " + g7 + "% gate " + clock(l.x.week.gate_at) : l.endV == null ? "no estimate yet" : Math.round(100 - l.endV) + "% unused at the reset " + clock(l.x.week.resets_at))).join(". ") + ".",
     table: { cols: ["Time"].concat(lines.map(l => l.name)), rows },
   });
+  fig.style.setProperty("--list", tall + "px");
   // Picking an account brings its line forward and fades the others.
   function paint() {
     const k = hovered || picked;
@@ -1118,14 +1175,23 @@ function weekUse(ctx) {
       e.classList.toggle("off", !!k && e.dataset.k !== k);
       if (e.classList.contains("ar")) e.classList.toggle("on", e.dataset.k === k);
     }
-    for (const it of legend.children) if (it.dataset.k) {
+    for (const it of legend.querySelectorAll(".sum-item")) {
       it.classList.toggle("on", it.dataset.k === picked);
       it.querySelector(".sum-pick").setAttribute("aria-pressed", it.dataset.k === picked);
     }
     legend.classList.toggle("picking", !!picked);
   }
+  // The cards run left to right in the order accounts get new sessions, counted
+  // from 1 for each provider. A disabled account gets none, so it has no number.
+  const provs = new Map();
   for (const l of lines) {
     const x = l.x, w = x.week, next = selected(l.p, d) === x;
+    if (!provs.has(l.p)) {
+      const row = div("sum-row"), prov = div("sum-prov", el("span", "sub", brand(l.p.provider)), row);
+      provs.set(l.p, { row, prov, n: 0 });
+      legend.append(prov);
+    }
+    const group = provs.get(l.p), n = l.p.places.includes(x) ? ++group.n : 0;
     const pace_ = w.gate_at ? " · reaches " + g7 + "% " + clock(w.gate_at) : w.projected_unused_percent != null ? " · " + w.projected_unused_percent + "% unused at reset" : " · no estimate yet";
     // A bar of this week's use: solid now, faint to the reset at this pace, hatched
     // for what expires, and a red tick at the gate.
@@ -1142,50 +1208,48 @@ function weekUse(ctx) {
     }
     bar.append(endI, nowI, gateB);
     const pick = button("sum-pick", "pick:" + l.id,
-      div("t", el("i", "sw-line"), bold(x.label)),
+      div("t", n ? el("span", "sum-n" + (next ? " first" : ""), String(n)) : null, el("i", "sw-line"), bold(x.label)),
       div("p", ...statusPills(x, d), next ? nextPill() : null),
       bar,
       div("n m", el("span", "", el("strong", "", w.used_percent + "%"), " used"), el("span", "left", until(w.resets_at, now) + " left")),
       l.loss ? div("n need", needText(l.loss)) : null);
-    pick.title = brand(l.p.provider) + ", " + w.used_percent + "% now" + pace_ + ", resets " + clock(w.resets_at) + ". Click to pick out this account's line.";
+    pick.title = x.label + ", " + brand(l.p.provider) + (n ? " number " + n : "") + ", " + w.used_percent + "% now" + pace_ + ", resets " + clock(w.resets_at) + ". Click to pick out this account's line.";
     pick.addEventListener("click", () => { ui.pick = picked = picked === l.id ? null : l.id; paint(); });
     pick.addEventListener("pointerenter", () => { hovered = l.id; paint(); });
     pick.addEventListener("pointerleave", () => { hovered = null; paint(); });
-    const go = button("sum-go", "card:" + l.id, "Card", icon("down"));
+    const go = button("sum-go", "card:" + l.id, icon("down"));
     go.title = "Jump to this account's card";
     go.setAttribute("aria-label", x.label + ", " + brand(l.p.provider) + ". Jump to its card.");
     go.addEventListener("click", () => jump(x.id));
     const item = div("sum-item" + (urgent(l) ? " lose-r" : ""), pick, go);
     item.dataset.k = l.id;
     item.style.setProperty("--k", l.color);
-    legend.append(item);
+    group.row.append(item);
+    group.prov.style.setProperty("--n", group.row.children.length);
   }
 
-  // The list shows SHOWN accounts and scrolls for the rest. Beside it, the chart
-  // is as tall as the list, so neither leaves a gap under the other.
-  const side = div("sum-side", legend), grid = div("sum-grid", fig, side);
-  const hidden = lines.length - SHOWN, moreText = el("span"), more = button("sum-more", "more-accounts", moreText, icon("down"));
-  const atEnd = () => legend.scrollTop > 0 && legend.scrollTop + legend.clientHeight >= legend.scrollHeight - 2;
+  // The strip scrolls sideways when the cards don't fit. The button counts the
+  // cards past its right edge, and turns red when one of them is losing quota.
+  const moreText = el("span"), more = button("sum-more", "more-accounts", moreText, icon("next"));
+  const order = div("sum-order", div("sum-bar", el("h3", "", "Order for new sessions"), more), legend);
+  const fits = () => legend.scrollWidth <= legend.clientWidth + 2;
+  const atEnd = () => legend.scrollLeft + legend.clientWidth >= legend.scrollWidth - 2;
   const label = () => {
+    const edge = legend.getBoundingClientRect().right + 2;
+    const past = [...legend.querySelectorAll(".sum-item")].filter(i => i.getBoundingClientRect().right > edge);
+    const losing = past.filter(i => i.classList.contains("lose-r")).length;
+    more.hidden = fits();
+    legend.classList.toggle("more", !fits());
     more.classList.toggle("end", atEnd());
-    moreText.textContent = atEnd() ? "Back to top" : hidden + " more";
+    more.classList.toggle("lose", !atEnd() && losing > 0);
+    moreText.textContent = atEnd() ? "Back to the first" : past.length + " more" + (losing ? ", " + losing + " expiring" : "");
   };
-  if (hidden > 0) {
-    legend.classList.add("more");
-    side.append(more);
-    label();
-  }
-  legend.addEventListener("scroll", () => { ui.scroll = legend.scrollTop; label(); });
-  more.addEventListener("click", () => { legend.scrollTop = atEnd() ? 0 : legend.scrollHeight; });
-  grid._fit = () => {
-    const box = e => e.getBoundingClientRect(), items = legend.children;
-    const h = Math.ceil(box(items[Math.min(SHOWN, items.length) - 1]).bottom - box(items[0]).top);
-    if (!h) return; // the page is hidden, and showing it resizes it
-    legend.style.maxHeight = h + "px";
-    const tall = Math.max(CHART, Math.ceil(box(side).height));
-    grid.style.setProperty("--list", tall + "px");
-    fig._resize(box(side).left > box(fig).left ? tall : CHART);
-    legend.scrollTop = ui.scroll;
+  more.hidden = true;
+  legend.addEventListener("scroll", () => { ui.scroll = legend.scrollLeft; label(); });
+  more.addEventListener("click", () => legend.scrollTo({ left: atEnd() ? 0 : legend.scrollLeft + legend.clientWidth * .8, behavior: glide() }));
+  order._fit = () => {
+    if (!legend.clientWidth) return; // the page is hidden, and showing it resizes it
+    legend.scrollLeft = ui.scroll;
     label();
   };
 
@@ -1210,15 +1274,84 @@ function weekUse(ctx) {
     el("span", "", el("i", "rdot"), "Weekly reset"),
     el("span", "", el("span", "lk gatek"), "Gate, " + g7 + "%"),
     el("span", "", el("i", "losek"), "Expires unused at this pace"),
-    el("span", "", el("i", "lanek", el("b"), el("b"), el("b")), "Status strips, one per account"));
+    el("span", "", el("i", "lanek", el("b"), el("b"), el("b")), "Status strips, one per account"),
+    lines.some(l => l.gems.length) ? el("span", "", el("i", "gemk"), "A banked reset expires") : null);
   sec.append(
     div("sum-head", titled("h2", "", "Weekly use", about("weekly use",
       "One line per subscription in use, with the last 7 days measured and the next 7 at the current pace. Each line ends at its weekly reset, and the bar above that point is quota that expires unused.",
       "Pace is use over the last 24 hours. In a week's last day, it's use over as much time as is left, and at least the last hour. An account turns red when more than " + LOSS + "% of its week expires within a day.",
-      "Hover the chart for every account at one moment, click to pin it, and drag across it to zoom in. Double-click or press Reset zoom to see the whole range. Pick an account on the right to bring its line forward.",
+      "Hover the chart for every account at one moment, click to pin it, and drag across it to zoom in. Double-click or press Reset zoom to see the whole range. Pick an account below the chart to bring its line forward. The numbers are the order in which each provider's accounts get new sessions.",
       keys)), div("row", chip, tableButton(fig, "sum"))),
-    grid);
+    fig, order);
   if (idle.length) sec.append(div("sum-idle", "Not in use: " + idle.map(e => brand(e.p.provider) + " " + e.x.label + (e.x.week?.running ? "" : ", no week running")).join("; ") + "."));
+  return sec;
+}
+
+// ---------- banked resets ----------
+// The reset that sets an account's pace now, if any.
+const dueReset = x => (x.resets || []).find(q => q.use_by && (q.action === "burn" || q.action === "use"));
+const ACTIONS = { use: ["Use now", "act"], burn: ["Use up first", "nextp"], save: ["Save", "st-n"], low: ["Little to gain", "st-n"], scoped: ["Not in the order", "st-n"] };
+const HOW = { claude: "On claude.ai, open Settings, Usage and press Reset for free.", codex: "In the Codex CLI, enter /usage and pick Redeem reset." };
+const shortDay = t => new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+const farWhen = (t, now) => ms(t) - now > 6 * D ? shortDay(t) : clock(t);
+function resetsPanel(ctx) {
+  const { ranked, now, ids } = ctx;
+  const order = ["use", "burn", "low", "save", "scoped"], at = q => ms(q.use_by || q.best_week_from || q.expires_at || 8e15);
+  const rows = ranked.flatMap(p => all(p).flatMap(x => (x.resets || []).map(q => ({ p, x, q }))))
+    .sort((a, b) => order.indexOf(a.q.action) - order.indexOf(b.q.action) || at(a.q) - at(b.q));
+  if (!rows.length) return null;
+  // One time axis for every row: a week, or up to two when something falls in the second.
+  const near = rows.flatMap(({ q }) => [q.expires_at, q.use_by]).filter(Boolean).map(ms).filter(t => t < now + 14 * D);
+  const x0 = now, x1 = Math.max(now + 7 * D, ...near.map(t => t + 6 * H)), pos = t => 100 * (t - x0) / (x1 - x0);
+  const put = (cls, from, to) => {
+    const e = el("i", cls);
+    e.style.left = pos(from) + "%";
+    if (to != null) e.style.width = Math.max(0, pos(Math.min(to, x1)) - pos(from)) + "%";
+    return e;
+  };
+  const days = dayTicks(x0, x1), axis = div("rs-days"), first = el("span", "n", "Now");
+  first.style.left = "0%";
+  axis.append(first);
+  for (const t of days) if (pos(t) > 6 && pos(t) < 95) { const e = el("span", "", fmt.day(t)); e.style.left = pos(t) + "%"; axis.append(e); }
+  const sec = el("section", "panel resets"), due = rows.filter(({ q }) => q.action === "use").length;
+  sec.append(div("sum-head", titled("h2", "", "Banked resets", about("banked resets",
+    "A banked reset refills an account's limits once and is lost when it expires. It adds the most when the week is already used up, so an account with a reset to use gets new sessions sooner.",
+    "Claude keeps its weekly reset day, so a refill needs the last 48 hours of the week to be used up. Codex starts a new week, so its reset adds more the earlier the week is used up. Any other reset is saved for the last week with room for it.",
+    "Best Before doesn't use resets for you. " + HOW.claude + " " + HOW.codex,
+    div("keys", el("span", "", el("i"), "Use up the week"), el("span", "", el("i", "gemk"), "Best time to use the reset, unless the week is used up sooner"), el("span", "", el("i", "rs-endk"), "Expires")))),
+    due ? pill(due + " to use now", "act") : null), div("rs-axis", axis));
+  for (const { p, x, q } of rows) {
+    const [label, cls] = ACTIONS[q.action] || ACTIONS.save, exp = q.expires_at ? ms(q.expires_at) : null, by = q.use_by ? ms(q.use_by) : null;
+    const track = div("rs-track", ...days.map(t => put("rs-day", t)));
+    if (q.action === "burn" || q.action === "use") {
+      const mid = Math.max(now, by);
+      if (q.action === "burn") track.append(put("rs-seg", now, mid));
+      if (exp > mid || q.action === "use") track.append(put("rs-seg late", q.action === "use" ? now : mid, exp));
+      track.append(put("rs-gem", q.action === "use" ? now : mid));
+    } else if (exp) {
+      const from = q.best_week_from ? ms(q.best_week_from) : now;
+      if (from < x1) track.append(put("rs-seg late" + (exp > x1 ? " far" : ""), from, exp));
+    }
+    if (exp && exp <= x1) track.append(put("rs-end", exp));
+    const gone = exp ? "expires " + farWhen(exp, now) + ", in " + until(exp, now) : "no expiry given";
+    const best = q.action === "burn" ? "by " + clock(by) : q.action === "save" && q.best_week_from ? shortDay(q.best_week_from) + " to " + shortDay(q.best_week_to) : "";
+    const say = div("rs-say", div("row", pill(label, cls), best ? bold(best) : null), sub(gone[0].toUpperCase() + gone.slice(1)));
+    if (q.worth_percent != null && q.best_worth_percent != null) {
+      const bar = el("span", "bar"), pj = el("i", "pj"), nowI = el("i");
+      pj.style.width = Math.min(100, q.best_worth_percent) + "%";
+      nowI.style.width = Math.min(100, q.worth_percent) + "%";
+      bar.append(pj, nowI);
+      const more = q.best_worth_percent > q.worth_percent;
+      say.append(div("rs-worth", bar, "Adds " + q.worth_percent + "% of a week" + (more ? ", up to " + q.best_worth_percent + "%" : "")));
+    }
+    const row = div("rs-row", div("rs-who", div("nm", el("i", "sw-line"), bold(x.label)), sub(brand(p.provider) + (q.label ? " · " + q.label.replace(/\s*\([^)]*\)$/, "") : ""))), track, say);
+    row.dataset.action = q.action;
+    row.title = q.label || "";
+    row.style.setProperty("--k", ids.get(x.id) || "var(--muted)");
+    track.setAttribute("role", "img");
+    track.setAttribute("aria-label", label + (best ? " " + best : "") + ". " + gone + ".");
+    sec.append(row);
+  }
   return sec;
 }
 
@@ -1252,12 +1385,16 @@ function weekChart(ctx, x) {
   const valueAt = t => t <= now ? interp(hist, t) : p.est ? Math.min(100, p.at(t)) : null;
   const even = t => (t - start) / (end - start) * 100;
   const endV = p.est ? Math.min(100, p.at(end)) : null;
-  const dots = [{ t: now, v: w.used_percent, lv: levelOf(w.used_percent, gate), pulse: true, label: w.used_percent + "%" }];
+  const dots = [{ t: now, v: w.used_percent, lv: levelOf(w.used_percent, gate), pulse: true, label: w.used_percent + "%", dy: w.used_percent > 82 ? 18 : -9 }];
   const gateAt = w.gate_at ? ms(w.gate_at) : null;
   // The reset label only fits when the reset is well clear of now; the header gives the same number.
   const roomy = (end - now) / (end - start) > 0.22;
   if (endV != null) dots.push({ t: end, v: endV, lv: levelOf(endV, gate), r: 3.5, label: roomy ? Math.round(endV) + "% at reset" : null, side: "left", dy: endV > 80 ? 16 : -8 });
   if (gateAt) dots.push({ t: gateAt, v: gate, lv: "r", r: 3.5 });
+  // The moment a banked reset adds the most, and when one last refilled this week.
+  const due = dueReset(x), marks = [{ t: now, label: "Now" }];
+  if (due && due.action === "burn" && ms(due.use_by) > now) marks.push({ t: ms(due.use_by), label: "Reset by", cls: "rstl", kind: "rs" });
+  if (w.refilled_at) marks.push({ t: ms(w.refilled_at), label: "Refilled", cls: "rstl", kind: "rs" });
   const rows = [];
   for (let t = start; t <= end; t += 6 * H) { const v = valueAt(t); if (v != null) rows.push([clock(t) + (t > now ? " (projected)" : ""), fmt.pct(v), fmt.pct(even(t))]); }
   const fig = timeChart({
@@ -1266,7 +1403,7 @@ function weekChart(ctx, x) {
     xbands: [{ from: now, to: end, op: .5 }].concat(full ? [] : [{ from: start, to: hist[0][0], hatch: true, label: "No history yet" }]),
     xTicks: dayTicks(start, end).map(t => ({ at: t, label: fmt.day(t), anchor: "start", dx: 4 })), vgrid: true,
     refs: [{ y: gate, label: gate + "%", lx: 28, anchor: "end", ly: 3.5 }, { cls: "pace", from: start, to: end, y0: 0, y1: 100 }],
-    vrefs: [{ t: now, label: "Now", dy: -7, dx: 0, anchor: "middle", lcls: "nowlab" }],
+    vrefs: marks,
     series: [{ pts: hist, gate, area: true, gap }, { pts: proj, gate, dash: true }],
     dots, snaps: hist.map(q => q[0]).concat(fut), focusAt: now, tipY: 24,
     tip: t => {
@@ -1280,7 +1417,7 @@ function weekChart(ctx, x) {
       };
     },
     hoverDots: t => [{ v: valueAt(t), lv: levelOf(valueAt(t), gate) }],
-    label: x.label + ", this week: " + w.used_percent + "% used, " + (endV != null ? Math.round(endV) + "% projected at the reset " : "resets ") + clock(w.resets_at) + (gateAt ? ", reaching the " + gate + "% gate " + clock(w.gate_at) : "") + ".",
+    label: x.label + ", this week: " + w.used_percent + "% used, " + (endV != null ? Math.round(endV) + "% projected at the reset " : "resets ") + clock(w.resets_at) + (gateAt ? ", reaching the " + gate + "% gate " + clock(w.gate_at) : "") + (due ? ", with a banked reset to use by " + clock(due.use_by) : "") + ".",
     table: { cols: ["Time", "Used", "Even pace"], rows },
   });
   return { el: fig, btn: tableButton(fig, name) };
@@ -1306,7 +1443,7 @@ function shortChart(ctx, x) {
     name, height: 118, pad: { l: 34, r: 14, t: 10, b: 22 }, x: [x0, x1], y: [0, 100], yTicks: [0, 50],
     bands: gateBands(gate),
     xbands: [{ from: now, to: x1, op: .5 }].concat(first > x0 + 30 * M ? [{ from: x0, to: first, hatch: true, label: "No history yet" }] : []),
-    xTicks: ticks(hourTicks(x0, x1, 6).map(t => ({ at: t, label: fmt.time(t) })), marks), tickGap: 40,
+    xTicks: ticks(hourTicks(x0, x1, 6).map(t => ({ at: t, label: fmt.time(t) })), marks), tickGap: 58,
     refs: [{ y: gate, label: gate + "%", lx: 28, anchor: "end", ly: 3.5 }],
     vrefs: [{ t: now }],
     series: [{ pts: hist, gate, area: true, gap }, { pts: proj, gate, dash: true }],
@@ -1324,7 +1461,7 @@ function shortChart(ctx, x) {
 }
 function card(ctx, p, x) {
   const { d, now } = ctx, w = x.week, s = x.five_hour;
-  const next = selected(p, d) === x, st = statusOf(x, d);
+  const next = selected(p, d) === x, st = statusOf(x, d), due = dueReset(x);
   const c = el("article", "card panel" + (next ? " next" : ""));
   c.dataset.acct = x.id;
   c.tabIndex = -1;
@@ -1341,11 +1478,13 @@ function card(ctx, p, x) {
   const ab = st.text || readings ? about(x.label, st.text, readings) : null;
   c.append(div("card-h",
     div("who", el("span", "nm", sw, bold(x.label), ab), sub(brand(p.provider) + week)),
-    div("row", ...statusPills(x, d), next ? nextPill() : null, tier(x), x.ahead_of_tier ? pill("Ahead of tier " + x.ahead_of_tier) : null)));
+    div("row", ...statusPills(x, d), next ? nextPill() : null, due ? el("span", "pill " + (due.action === "use" ? "act" : "nextp"), icon("reset"), due.action === "use" ? "Use reset now" : "Reset by " + clock(due.use_by)) : null, tier(x), x.ahead_of_tier ? pill("Ahead of tier " + x.ahead_of_tier) : null)));
   if (st.lv === "r" && !st.lose) {
     const red = segments(x, d, now).find(sg => sg.lv === "r" && sg.from <= now);
     c.append(div("alert held", icon("r"), el("span", "", (x.reason || st.label) + ". New sessions go elsewhere" + (red ? " until " + clock(red.to) : "") + ".")));
   }
+  if (due && due.action === "use") c.append(div("alert usenow", icon("reset"), el("span", "", "Use its banked reset now. It adds " + due.worth_percent + "% of a week and expires " + clock(due.expires_at) + ". " + (HOW[p.provider] || ""))));
+  if (x.reset_error) c.append(div("alert", icon("n"), el("span", "", "Couldn't read when its banked resets expire. " + x.reset_error + ".")));
   if (x.usage_error) {
     const retry = x.retry_at && ms(x.retry_at) > now ? " Next check in " + until(x.retry_at, now) + "." : "";
     c.append(div("alert", icon("n"), el("span", "", "Provider check failed. " + x.usage_error + "." + retry)));
@@ -1431,6 +1570,8 @@ function render(d) {
   if (r.read && !r.session_affinity) out.append(div("alert", "Session affinity is off. The core never asks Best Before. Turn on routing.session-affinity in config.yaml."));
   const top = d.fetched_at && ranked.length ? weekUse(ctx) : null;
   if (top) out.append(top);
+  const resets = d.fetched_at ? resetsPanel(ctx) : null;
+  if (resets) out.append(resets);
   if (d.fetched_at) {
     const heading = !ranked.length ? "Account routing" : d.stale ? "Last known accounts" : "Next new session";
     out.append(div("spread" + (top ? " after-top" : ""), titled("h2", "lead", heading, ranked.length ? about("the next session", "Running sessions keep their account. Picks assume the model can use all available accounts.", statusKey()) : null), pill(r.read ? "Session affinity " + (r.session_affinity ? "on" : "off") : "Routing unknown", r.read && r.session_affinity ? "on" : "off")));

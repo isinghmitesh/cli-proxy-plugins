@@ -5,7 +5,7 @@ Plugins for [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) and Easy
 | Plugin | What it does |
 | --- | --- |
 | [Fair Share](fairshare) | Gives each teammate their own API key, with dollar, running-request, per-minute and model limits on top of the pooled accounts, plus a Fable switch and Fable budget per person. Includes a usage page and one-command agent setup. |
-| [Best Before](bestbefore) | Binds each new session to the Claude or Codex account whose weekly quota resets soonest. The 5-hour window breaks ties and holds back accounts near their limit. Running sessions keep their account. |
+| [Best Before](bestbefore) | Binds each new session to the Claude or Codex account whose weekly quota resets soonest, and uses up accounts with a banked limit reset in time for it. The 5-hour window breaks ties and holds back accounts near their limit. Running sessions keep their account. |
 | [Pulls Weight](pullsweight) | Shows which tools agents use across every chat and which are dead weight: built-in tools, MCP servers, Claude Code plugins such as context-mode, skills, slash commands and shell programs. Flags calls agents didn't run because nobody approved them, and counts what rtk and context-mode saved on each teammate's computer. Keeps its counts in SQLite. |
 
 ## Setting up a new server

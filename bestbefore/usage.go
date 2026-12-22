@@ -12,8 +12,10 @@ import (
 )
 
 const (
-	claudeUsageURL = "https://api.anthropic.com/api/oauth/usage"
+	// Claude Code asks with cedar_ember=1 to get banked resets in the answer.
+	claudeUsageURL = "https://api.anthropic.com/api/oauth/usage?cedar_ember=1&skip_spend=1"
 	codexUsageURL  = "https://chatgpt.com/backend-api/wham/usage"
+	codexResetsURL = "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits"
 )
 
 type usageState struct {
@@ -28,6 +30,7 @@ func (a account) sameCredential(b account) bool {
 }
 
 func (a *account) merge(other account) {
+	reset := false
 	newer := func(current, incoming window) window {
 		if incoming.known && (!current.known || incoming.observedAt.After(current.observedAt)) {
 			current, incoming = incoming, current
@@ -36,6 +39,11 @@ func (a *account) merge(other account) {
 		if current.missingUse && incoming.known && !incoming.missingUse && incoming.resetAt.After(current.observedAt) {
 			current.used, current.missingUse = incoming.used, false
 			current.observedAt, current.source = incoming.observedAt, incoming.source
+		}
+		// A refusal seen before a reset refilled the window is over.
+		if refilled(incoming, current) {
+			reset = true
+			return current
 		}
 		// Claude usage reports utilization, not whether requests were rejected.
 		if a.provider == "claude" && current.source == "provider" && incoming.blocked && incoming.resetAt.After(current.observedAt) {
@@ -48,6 +56,9 @@ func (a *account) merge(other account) {
 	a.week = newer(a.week, other.week)
 	if other.observedAt.After(a.observedAt) {
 		a.observedAt = other.observedAt
+		if reset {
+			a.blocked, a.blockedUntil = false, time.Time{}
+		}
 		if a.provider != "claude" || (other.short.source != "provider" && other.week.source != "provider") {
 			a.blocked, a.blockedUntil = other.blocked, other.blockedUntil
 		}
@@ -63,7 +74,8 @@ func (a account) usageDue(now time.Time, interval time.Duration) bool {
 			return true
 		}
 	}
-	return false
+	// Headers keep the windows fresh but say nothing about resets.
+	return now.Sub(a.resets.readAt) >= resetRefresh
 }
 
 func nextUsage(now time.Time, s settings) (account, bool) {
@@ -112,6 +124,12 @@ func (a *account) applyUsage(reading account, err error, now time.Time, interval
 		interval = min(interval<<a.usage.failures, max(time.Hour, interval))
 	} else {
 		a.usage = usageState{}
+		// Without the details, the expiries read last time still hold as
+		// long as the number of resets hasn't changed.
+		if reading.resets.err != "" && len(reading.resets.list) == len(a.resets.list) {
+			reading.resets.list = a.resets.list
+		}
+		a.resets = reading.resets
 		a.merge(reading)
 	}
 	a.usage.last, a.usage.next = now, now.Add(interval)
@@ -137,39 +155,66 @@ func fetchUsage(ctx context.Context, s settings, a account) (account, error) {
 	default:
 		return account{}, errors.New("Unsupported provider")
 	}
-	key, err := s.managementKey()
+	body, err := apiCall(ctx, s, a.authIndex, url, h)
 	if err != nil {
 		return account{}, err
 	}
-	payload, err := json.Marshal(map[string]any{"auth_index": a.authIndex, "method": "GET", "url": url, "header": h})
+	reading, err := parseUsage(a.provider, body, time.Now())
+	if err != nil || a.provider != "codex" || len(reading.resets.list) == 0 {
+		return reading, err
+	}
+	// Codex's usage has only the number of resets. Losing their expiries
+	// doesn't lose the quota reading.
+	body, err = apiCall(ctx, s, a.authIndex, codexResetsURL, h)
+	if err == nil {
+		var list []bankedReset
+		if list, err = parseCodexResets(body); err == nil {
+			reading.resets.list = list
+			reading.resets.sort()
+		}
+	}
 	if err != nil {
-		return account{}, err
+		reading.resets.err = err.Error()
+	}
+	return reading, nil
+}
+
+// apiCall has the core send a GET to a provider with the account's token,
+// and returns the provider's answer.
+func apiCall(ctx context.Context, s settings, authIndex, url string, h map[string]string) ([]byte, error) {
+	key, err := s.managementKey()
+	if err != nil {
+		return nil, err
+	}
+	payload, err := json.Marshal(map[string]any{"auth_index": authIndex, "method": "GET", "url": url, "header": h})
+	if err != nil {
+		return nil, err
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.url+"/v0/management/api-call", bytes.NewReader(payload))
 	if err != nil {
-		return account{}, err
+		return nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+key)
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := httpClient.Do(req)
 	if err != nil {
-		return account{}, errors.New("Could not reach the core's api-call route")
+		return nil, errors.New("Could not reach the core's api-call route")
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode/100 != 2 {
-		return account{}, fmt.Errorf("The core's api-call route returned HTTP %d", resp.StatusCode)
+		return nil, fmt.Errorf("The core's api-call route returned HTTP %d", resp.StatusCode)
 	}
 	var reply struct {
 		Status int    `json:"status_code"`
 		Body   string `json:"body"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 2<<20)).Decode(&reply); err != nil || reply.Status == 0 {
-		return account{}, errors.New("The core returned an invalid api-call response")
+		return nil, errors.New("The core returned an invalid api-call response")
 	}
 	if reply.Status/100 != 2 {
-		return account{}, fmt.Errorf("The provider returned HTTP %d", reply.Status)
+		return nil, fmt.Errorf("The provider returned HTTP %d", reply.Status)
 	}
-	return parseUsage(a.provider, []byte(reply.Body), time.Now())
+	return []byte(reply.Body), nil
 }
 
 // Codex has returned both snake_case and camelCase keys, and numbers as strings.
@@ -196,7 +241,7 @@ func (f usageFields) numeric(key, alt string) string {
 
 func parseUsage(provider string, body []byte, now time.Time) (account, error) {
 	invalid := errors.New("The provider returned no readable 5-hour or weekly quota")
-	a := account{observedAt: now}
+	a := account{observedAt: now, resets: resetState{readAt: now}}
 	switch provider {
 	case "claude":
 		type limit struct {
@@ -206,6 +251,8 @@ func parseUsage(provider string, body []byte, now time.Time) (account, error) {
 		var data struct {
 			Short limit `json:"five_hour"`
 			Week  limit `json:"seven_day"`
+
+			Resets json.RawMessage `json:"cedar_ember"`
 		}
 		if json.Unmarshal(body, &data) != nil {
 			return account{}, invalid
@@ -215,6 +262,8 @@ func parseUsage(provider string, body []byte, now time.Time) (account, error) {
 			return window{known: ok, used: u, resetAt: l.Reset, length: length}
 		}
 		a.short, a.week = read(data.Short, shortLength), read(data.Week, weekLength)
+		a.resets.list = parseClaudeResets(data.Resets)
+		a.resets.sort()
 	case "codex":
 		var root usageFields
 		if json.Unmarshal(body, &root) != nil {
@@ -236,6 +285,11 @@ func parseUsage(provider string, body []byte, now time.Time) (account, error) {
 			}
 			sec, _ := number(fields.numeric("limit_window_seconds", "limitWindowSeconds"))
 			a.setCodexWindow(w, i, sec/60)
+		}
+		// fetchUsage fills in the expiries.
+		n, _ := number(root.object("rate_limit_reset_credits", "rateLimitResetCredits").numeric("available_count", "availableCount"))
+		for range min(int(n), maxResets) {
+			a.resets.list = append(a.resets.list, bankedReset{weekly: true})
 		}
 	}
 	if !a.hasData() {

@@ -10,7 +10,7 @@ type switchView struct {
 	At      time.Time `json:"at"`
 	To      string    `json:"to"`
 	Account string    `json:"account"`
-	Window  string    `json:"window"`
+	Window  string    `json:"window"`         // "weekly", "5-hour", or "banked reset" when one expires
 	Gate    float64   `json:"gate,omitempty"` // zero means the window resets
 }
 
@@ -23,14 +23,24 @@ const (
 	paceMinimum = time.Hour
 )
 
+// began is when the window's use started from zero. A used banked reset empties
+// the window without moving its dates, so then it's the refill.
+func (w *windowView) began() time.Time {
+	if w.RefilledAt.After(w.StartsAt) {
+		return w.RefilledAt
+	}
+	return w.StartsAt
+}
+
 // pace is the window's use in percent per hour. It's the average since the
 // window began when h is nil, when the window is younger than the span, or
 // when h covers less than half of the span. h is oldest first.
 func (w *windowView) pace(h []sample, now time.Time) float64 {
-	average := w.UsedPercent / now.Sub(w.StartsAt).Hours()
+	began := w.began()
+	average := w.UsedPercent / now.Sub(began).Hours()
 	span := min(paceSpan, max(paceMinimum, w.ResetsAt.Sub(now)))
 	from := now.Add(-span)
-	if !w.StartsAt.Before(from) {
+	if !began.Before(from) {
 		return average
 	}
 	base := sample{at: now, week: w.UsedPercent}
@@ -56,7 +66,7 @@ func (w *windowView) project(h []sample, now time.Time, gate float64, minimum ti
 	if w == nil || !w.Running || w.MissingUse || w.StartsAt.IsZero() || w.Blocked {
 		return
 	}
-	if now.Sub(w.StartsAt) < minimum {
+	if now.Sub(w.began()) < minimum {
 		return
 	}
 	pace := w.pace(h, now)
@@ -68,7 +78,8 @@ func (w *windowView) project(h []sample, now time.Time, gate float64, minimum ti
 	}
 }
 
-// Only a gate crossing or reset can change the order without a new reading.
+// Only a gate crossing, a window's reset or a banked reset's expiry can change
+// the order without a new reading.
 // Replay those events with the same tie and held-back rules as the advisor.
 func (pr *providerRanking) forecast(cands []candidate, accounts map[string]account, history map[string][]sample, now time.Time, r rules) {
 	for _, x := range pr.NotOffered {
@@ -91,6 +102,9 @@ func (pr *providerRanking) forecast(cands []candidate, accounts map[string]accou
 		}
 		add(p.Week, history[p.ID], "weekly", r.gate7d, time.Hour)
 		add(p.FiveHour, nil, "5-hour", r.gate5h, 5*time.Minute)
+		if !p.resetExpiry.IsZero() {
+			events = append(events, switchView{At: p.resetExpiry, Account: p.ID, Window: "banked reset"})
+		}
 	}
 	if pr.Next == "" || len(cands) < 2 {
 		return

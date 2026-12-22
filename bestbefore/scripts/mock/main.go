@@ -114,7 +114,7 @@ func main() {
 			reset := func(sec float64) time.Time { return setAt.Add(time.Duration(sec * float64(time.Second))) }
 			var body any
 			switch req.URL {
-			case "https://api.anthropic.com/api/oauth/usage":
+			case "https://api.anthropic.com/api/oauth/usage?cedar_ember=1&skip_spend=1":
 				body = map[string]any{"five_hour": map[string]any{"utilization": a.Used5h * 100, "resets_at": reset(a.Reset5h)}, "seven_day": map[string]any{"utilization": a.Used7d * 100, "resets_at": reset(a.Reset7d)}}
 			default:
 				w.WriteHeader(400)

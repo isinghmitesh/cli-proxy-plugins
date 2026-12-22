@@ -1,6 +1,6 @@
 # Best Before
 
-Best Before is a [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) plugin for a pool of Claude and Codex subscriptions. It decides which account a new session gets: the one whose weekly quota resets soonest. Quota left on an account is lost when its week resets, so that account should be used first. The 5-hour window breaks ties and holds back accounts close to their limit.
+Best Before is a [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) plugin for a pool of Claude and Codex subscriptions. It decides which account a new session gets: the one whose weekly quota resets soonest. Quota left on an account is lost when its week resets, so that account should be used first. The 5-hour window breaks ties and holds back accounts close to their limit. Banked limit resets count too: an account whose reset is about to expire is used up first, so the reset refills as much as it can.
 
 Running sessions keep their account. The core's session affinity stays in charge of existing sessions, and the core asks the plugin only when a session needs an account: its first request, or when the core replaces its binding because the account can no longer serve it.
 
@@ -13,8 +13,8 @@ Best Before was called Resets Next through version 0.5.0. Its ID was `resetfirst
 When a session needs an account, the plugin ranks the accounts the core offers for the requested model:
 
 1. Accounts at or over 90% of their 5-hour window, or 98% of their weekly window, are held back. So is an account whose provider refused requests in a window that hasn't reset yet.
-2. The remaining accounts are sorted by weekly reset, soonest first.
-3. Weekly resets within 12 hours of the first account in a group count as a tie. The tie goes to the account whose 5-hour window resets first. An account with no 5-hour window running goes last in its tie group, so a fresh window isn't opened while another account has one running.
+2. The remaining accounts are sorted by deadline, soonest first. The deadline is the weekly reset, or the time to have the week used up for a [banked reset](#banked-resets), if that is sooner.
+3. Deadlines within 12 hours of the first account in a group count as a tie. The tie goes to the account whose 5-hour window resets first. An account with no 5-hour window running goes last in its tie group, so a fresh window isn't opened while another account has one running.
 4. Accounts with no reading from either source come next, highest core priority first. Best Before doesn't read quota for providers such as Antigravity, MiniMax and xAI.
 5. Held-back accounts come last, the one that frees up first at the front.
 
@@ -24,13 +24,35 @@ For example, take two Claude accounts on Dec 19 at 20:15. One is at 4% of its we
 
 If no offered account has quota data, or the last quota read is too old, the plugin leaves the choice to the core's own routing strategy.
 
+## Banked resets
+
+Claude and Codex sometimes give an account a limit reset to use later. It refills the account once and is lost when it expires. The two providers refill differently:
+
+- Claude refills the week but [keeps the weekly reset day](https://support.claude.com/en/articles/17007452-what-is-a-limit-reset). What the reset gives back has to be used before that day.
+- Codex [starts a new week](https://help.openai.com/en/articles/20001498-how-resets-work-in-codex). The reset gains the time the old week had left.
+
+Both add the most when the week is already used up. The timing is built in and has no settings. It assumes a full week of quota takes at least 48 hours to use. Accounts measured in December 2026 needed 6 to 8 full 5-hour windows, and the 90% gate stretches that to about 48 hours.
+
+| | A reset used now adds, as a share of a week | Use the week up by |
+| --- | --- | --- |
+| Claude | what 48 hours of full use could still burn before the weekly reset, minus the unused quota that could be burned in that time | the reset's expiry, or 48 hours before the weekly reset if that is sooner |
+| Codex | the share of the week that is left, minus the unused quota that could be burned in that time | the reset's expiry |
+
+A reset belongs to the running week when it expires before that week's reset or less than 48 hours after it. The "use up by" time then becomes the account's deadline in the order, so new sessions go there sooner. A reset that couldn't add 10% of a week even at full speed doesn't move the account.
+
+Any other reset is saved. The account goes at its normal pace until the last week with room to use the reset, and then the same rule applies. With two resets, that means the first sets the pace now and the second waits for its week. A saved reset is worth using early only if the week is used up and the reset would add at least half a week. When two resets fall in one week, the first deadline leaves 48 hours for the second.
+
+Best Before never uses a reset itself, because that can't be undone. The status page says when to. On Claude, open Settings, Usage on claude.ai and press Reset for free. On Codex, enter `/usage` in the CLI and pick Redeem reset.
+
+Resets that refill only one model or only the 5-hour window, such as Claude's Fable reset, are listed on the status page but don't change the order.
+
 ## What it needs
 
 - A core with plugin schema 14 or newer, which added the session binding advisor. It has been tested with CLIProxyAPI 8.1.31.
 - `routing.session-affinity: true` in `config.yaml`. Without session affinity the core never asks the plugin.
 - The management key. The core tells the plugin only the account IDs, so the plugin reads each account's quota from the core's `/v0/management/auth-files` route and its routing settings from `/v0/management/config`, about every 30 seconds.
 
-The core keeps the rate-limit headers on each OAuth account's last proxied response. Best Before reads `anthropic-ratelimit-unified-5h-*` and `-7d-*` for Claude and `x-codex-primary-*` and `x-codex-secondary-*` for Codex. If a reading is missing or old, the plugin asks the core to check the provider's usage endpoint. This also covers accounts that haven't served a request since the core started. The plugin skips disabled accounts and API keys for these checks.
+The core keeps the rate-limit headers on each OAuth account's last proxied response. Best Before reads `anthropic-ratelimit-unified-5h-*` and `-7d-*` for Claude and `x-codex-primary-*` and `x-codex-secondary-*` for Codex. If a reading is missing or old, the plugin asks the core to check the provider's usage endpoint. This also covers accounts that haven't served a request since the core started. The plugin skips disabled accounts and API keys for these checks. Headers don't mention banked resets, so each account is also checked for those every 30 minutes, or right after its weekly use drops.
 
 The plugin runs on the same platforms as Fair Share: Linux (amd64, arm64), macOS on Apple silicon and Windows (amd64, arm64).
 
@@ -86,7 +108,7 @@ plugins:
 | `management_key` | | The key itself, if you'd rather not use a file. It wins over the file. |
 | `management_url` | `http://127.0.0.1:8317` | The core's own address. Plain `http` is allowed only for this machine, because every poll sends the key. |
 | `refresh_seconds` | 30 | How often the plugin reads the core's account list, headers and routing settings, in seconds. Set 5 to 3600. |
-| `usage_refresh_seconds` | 300 | Check the provider when a window has no reading or its reading reaches this age. Set 60 to 86400 seconds, or 0 to use headers only. |
+| `usage_refresh_seconds` | 300 | Check the provider when a window has no reading or its reading reaches this age. Set 60 to 86400 seconds, or 0 to use headers only. With 0 the plugin can't see banked resets. |
 | `gate_5h` | 90 | Percent of the 5-hour window at which an account takes no new sessions. |
 | `gate_7d` | 98 | The same for the weekly window. |
 | `tie_hours` | 12 | Weekly resets this close together count as a tie. 0 turns ties off. |
@@ -102,7 +124,8 @@ The page keeps its explanations behind eye buttons beside each heading, account 
 
 Each account's status is green, amber or red, with an icon and a label. Green is on track. Amber means a window is within 10 points of its gate, on pace to reach the gate before it resets, or on pace to leave more than 10% of the week unused. Red means the account is held back, so new sessions go elsewhere, or that more than 10% of its week expires within a day. A week less than a day old is too early to call slow, so its status is "New week". An account that is held back or cooling down while its quota expires shows both labels.
 
-- Weekly use, at the top, draws every subscription with a weekly window running as one line in its own color, over the last 7 days and the next 7. The solid part is measured. The dashed part is where use is heading at the current pace, and it ends at the weekly reset, so the gap above that point is quota that goes unused. A bar from there up to the gate marks an account that loses more than 10%, in amber, or in red when the reset is less than a day away. A strip under the chart shows each account's status over the same days. Hover or tap the chart for every account's use at that moment, and click or press Enter to pin it. The list beside the chart shows five accounts and scrolls for the rest. Accounts that lose quota within a day come first, in red, with the soonest reset at the top. The others keep the routing order. Each entry shows the share that will expire, the time left, the pace that would finish the week and the pace now, per hour in the week's last day and per day before that. Pick an account there to bring its line forward, or jump to its card. Colors follow the account, not its place in the order: the first four accounts with a weekly reading, by provider, then priority, then ID, get blue, pink, violet and aqua, and any more are gray.
+- Weekly use, at the top, draws every subscription with a weekly window running as one line in its own color, over the last 7 days and the next 7. The solid part is measured. The dashed part is where use is heading at the current pace, and it ends at the weekly reset, so the gap above that point is quota that goes unused. A bar from there up to the gate marks an account that loses more than 10%, in amber, or in red when the reset is less than a day away. A strip under the chart shows each account's status over the same days. Hover or tap the chart for every account's use at that moment, and click or press Enter to pin it. The cards under the chart run left to right in the order accounts get new sessions, numbered from 1 for each provider. A disabled account comes last, without a number. When the cards don't fit, they scroll sideways, and a button counts the ones past the edge. Accounts that lose quota within a day are red, and the button turns red when it hides one. Each card shows the share that will expire, the time left, the pace that would finish the week and the pace now, per hour in the week's last day and per day before that. Pick a card to bring its line forward, or use its arrow to jump to the account's details below. Colors follow the account, not its place in the order: the first four accounts with a weekly reading, by provider, then priority, then ID, get blue, pink, violet and aqua, and any more are gray.
+- Banked resets, shown when an account has any, has a row for each one on a shared time axis. The solid bar runs to the best time to use the reset, and the faint part to its expiry. The label says what to do: use it now, use up the week first, save it for a later week, or that there is little to gain. The small bar shows how much of a week the reset adds now and at best. Weekly use marks each expiry on the account's strip, and the account's own chart marks the best time.
 - The next-session cards name the next account for each provider, with the reason behind an eye button. When a reset or a gate would change the choice, the card estimates when and names the next account. This assumes the requested model can use all available accounts.
 - Routing shows whether session affinity is on and how often Best Before picked an account or left the choice to the core. When session affinity is off, the core never asks Best Before.
 - Each account has a card in routing order, with its status, core tier and the reason it's held back. One chart shows this week's use against an even pace, the gates and the projection to the reset. Another shows the 5-hour windows over the last 24 hours. Lines turn amber 10 points below a gate and red at it. The eye beside each account's name says where its readings came from and how old they are, and a failed provider check shows the error and retry time. Disabled accounts and accounts cooling down have cards too.
@@ -110,14 +133,15 @@ Each account's status is green, amber or red, with an icon and a label. Green is
 
 Drag across any chart to zoom into that stretch of time. Double-click the chart or press Reset zoom to see the whole range again. On a focused chart, + zooms in around the crosshair, - zooms out and 0 resets. Every chart has a Table button with the same numbers, and the arrow keys move along a focused chart. A pin, a zoom, a picked account and a table stay through each refresh, and the page waits to refresh while the pointer or keyboard is on a chart.
 
-The page estimates weekly use at reset from use over the last 24 hours. In a week's last day it looks back over as much time as is left, and at least an hour, so a late push shows up. It doesn't look at the last few minutes alone, because providers report whole percents. When the week is younger than that span or the history covers less than half of it, the estimate uses average use since the week began, as it always does for the 5-hour window. An estimate needs a reset time and at least an hour of a weekly window or five minutes of a 5-hour window, and until then the charts draw only what was measured. To predict a switch, the plugin ranks the accounts again at each known reset and estimated gate crossing. It doesn't predict when a new window will start after a reset.
+The page estimates weekly use at reset from use over the last 24 hours. In a week's last day it looks back over as much time as is left, and at least an hour, so a late push shows up. It doesn't look at the last few minutes alone, because providers report whole percents. When the week is younger than that span or the history covers less than half of it, the estimate uses average use since the week began, as it always does for the 5-hour window. After a used reset, the week counts as beginning at the refill. An estimate needs a reset time and at least an hour of a weekly window or five minutes of a 5-hour window, and until then the charts draw only what was measured. To predict a switch, the plugin ranks the accounts again at each known reset, each banked reset's expiry and each estimated gate crossing. It doesn't predict when a new window will start after a reset.
 
-`GET /v0/management/bestbefore/ranking` requires the management key. Each window can include `source`, `observed_at`, `pace_per_hour`, `gate_at` and `projected_unused_percent`. The provider's `projected_switch` gives the time, cause and destination when the plugin can predict a change. A failed check adds `usage_error` and `retry_at` to that account. Each account's `history` holds up to 7 days of `[unix seconds, weekly %, 5-hour %]` readings: one per 10 minutes for the last day and one per half hour before that. The plugin keeps them in `history_file`, so a restart keeps them. `history_error` says why the file couldn't be read or written.
+`GET /v0/management/bestbefore/ranking` requires the management key. Each window can include `source`, `observed_at`, `pace_per_hour`, `gate_at` and `projected_unused_percent`. The provider's `projected_switch` gives the time, cause and destination when the plugin can predict a change. A failed check adds `usage_error` and `retry_at` to that account. An account with banked resets has `resets`, each with `expires_at`, an `action` (`use`, `burn`, `save`, `low` or `scoped`), `use_by`, `worth_percent` and `best_worth_percent`. `use_up_by` is the deadline a reset gives the account in the order. Each account's `history` holds up to 7 days of `[unix seconds, weekly %, 5-hour %]` readings: one per 10 minutes for the last day and one per half hour before that. The plugin keeps them in `history_file`, so a restart keeps them. `history_error` says why the file couldn't be read or written.
 
 ## Limits
 
 - Activity outside the proxy, such as use on claude.ai or in the Codex app, can appear on the next provider check or proxied response. Until then the numbers can lag. If provider checks are off or the core lacks `api-call`, new readings come only from proxied responses.
 - Forecasts assume the same pace of use. A burst of requests, a change in available accounts or a model restriction can change the order.
+- The provider fields for banked resets aren't documented. If a provider renames them, the resets disappear from the page and the order goes back to weekly resets. Quota readings don't depend on them.
 - New sessions all go to the top account until it crosses a gate. That fills one account before the next, which is the point, but a burst of new sessions lands on one account.
 - If the last successful account list read is older than three `refresh_seconds` intervals and at least 2 minutes old, the plugin leaves new sessions to the core. This check applies to the account list, not each window's age.
 - The core asks the plugin only when more than one account could serve the session. Token counting requests don't ask.
@@ -128,13 +152,13 @@ The plugin registers a session binding advisor (plugin schema 14). The core call
 
 A background loop reads `/v0/management/auth-files` and `/v0/management/config` every `refresh_seconds`. Answering the core uses the last read and makes no network call. The loop stops when the core shuts the plugin down.
 
-A separate worker asks the core to fetch usage through [the upstream management route](https://github.com/router-for-me/CLIProxyAPI/blob/main/internal/api/server_management.go) `POST /v0/management/api-call`. The worker sends `auth_index` and a `$TOKEN$` placeholder. The core fills in the account's token and calls the Claude or Codex usage endpoint. The worker waits at least two seconds between requests and at least `usage_refresh_seconds` between checks of the same account. It keeps the newer reading for each window, so one account can show two sources.
+A separate worker asks the core to fetch usage through [the upstream management route](https://github.com/router-for-me/CLIProxyAPI/blob/main/internal/api/server_management.go) `POST /v0/management/api-call`. The worker sends `auth_index` and a `$TOKEN$` placeholder. The core fills in the account's token and calls the Claude or Codex usage endpoint. Claude's answer includes banked resets. Codex's has only their number, so an account with any gets a second request for the expiry dates. The worker waits at least two seconds between requests and at least `usage_refresh_seconds` between checks of the same account. It keeps the newer reading for each window, so one account can show two sources.
 
 A failed request, including HTTP 404 or an unreadable response, leaves existing readings intact. The worker doubles that account's retry delay after each failure up to an hour, or the configured interval if longer. Header reads continue while the worker waits.
 
 The poller records each account's use at every read. A read in the same 10 minutes as the last sample replaces it, and readings older than a day thin out to the last one in each half hour. When it adds a sample, it rewrites `history_file`: a temporary file in the same folder, renamed over the old one, outside the lock that answers the core. Shutdown writes it once more. At startup the plugin loads the file and drops what is older than 7 days.
 
-The plugin uses the Go standard library plus `gopkg.in/yaml.v3`. It connects only to `management_url`. The status page loads nothing from other sites. Its design lives in [design/mockups](../design/mockups), where `bestbefore-status.html` draws the same page from sample data. The C interface follows CLIProxyAPI's `examples/plugin`, ABI version 1.
+The plugin uses the Go standard library plus `gopkg.in/yaml.v3`. It connects only to `management_url`. The status page loads nothing from other sites. Its design began in [design/mockups](../design/mockups), where `bestbefore-status.html` draws an earlier version from sample data. The C interface follows CLIProxyAPI's `examples/plugin`, ABI version 1.
 
 ## Building and testing
 

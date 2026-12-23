@@ -63,6 +63,27 @@ func TestTiers(t *testing.T) {
 	}
 }
 
+func TestCorePick(t *testing.T) {
+	a, b, c := candidate{"a", "claude", 10}, candidate{"b", "claude", 20}, candidate{"c", "claude", 20}
+	for _, x := range []struct {
+		strategy string
+		cands    []candidate
+		want     string
+	}{
+		{"fill-first", []candidate{a, b, c}, "b"},
+		{"fill-first", []candidate{{"a", "claude", -5}, {"n", "xai", -9}}, "a"},
+		{"fill-first", []candidate{a, {"x", "codex", 0}}, ""},
+		{"fill-first", nil, ""},
+		{"round-robin", []candidate{a, b, c}, ""},
+		{"weighted-round-robin", []candidate{a, b, c}, ""},
+		{"", []candidate{a, b, c}, ""},
+	} {
+		if got := corePick(x.cands, x.strategy); got != x.want {
+			t.Errorf("%s of %v: got %q, want %q", x.strategy, x.cands, got, x.want)
+		}
+	}
+}
+
 // TestFetchRouting reads a fake core: the config read fills the routing
 // settings, and a failed config read keeps the quota.
 func TestFetchRouting(t *testing.T) {

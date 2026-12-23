@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -359,8 +360,18 @@ func pollLoop(s settings, stop <-chan struct{}, done chan<- struct{}) {
 	var workers sync.WaitGroup
 	defer workers.Wait()
 	first := true
+	var saving atomic.Bool
 	for {
 		ok := pollOnce(ctx, s, first)
+		// The disk work has its own goroutine. A slow disk in this loop would
+		// make the quota stale, and the core would choose instead. While one
+		// save still runs, new samples and decisions wait for a later one.
+		if saving.CompareAndSwap(false, true) {
+			workers.Go(func() {
+				defer saving.Store(false)
+				saveAll(time.Now())
+			})
+		}
 		if first && ok {
 			first = false
 			if s.usageRefresh > 0 {
@@ -409,12 +420,10 @@ func pollOnce(ctx context.Context, s settings, first bool) bool {
 	}
 	st.snap = snap
 	st.lastErr = ""
-	added := recordHistory(snap)
-	st.Unlock()
-	// Outside the lock, so a slow disk never delays an answer to the core.
-	if added {
-		saveHistory()
+	if recordHistory(snap) {
+		st.historyChanged = true
 	}
+	st.Unlock()
 	return true
 }
 

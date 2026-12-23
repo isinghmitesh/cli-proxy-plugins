@@ -36,10 +36,26 @@ type storedSample struct {
 	account string
 	sample
 	weekResetAt, shortResetAt time.Time
+	weekReadAt                time.Time // when the provider reported the weekly use
+}
+
+// maxWaitingDecisions is how many decisions wait in memory for the database.
+// More than that are dropped.
+const maxWaitingDecisions = 1000
+
+// storedDecision is a routing decision on its way to the database.
+type storedDecision struct {
+	at          time.Time
+	cands       []candidate // in the core's order
+	strategy    string      // the core's, as last read; empty when unknown
+	picked      string      // empty when the plugin left the choice to the core
+	week        float64     // the picked account's weekly use; negative when unknown
+	weekResetAt time.Time
 }
 
 // historySchema's samples hold each account's use in percent. A null use
-// means the provider didn't report the window.
+// means the provider didn't report the window. addReadAt gives older tables
+// the week_read_at column.
 const historySchema = `
 CREATE TABLE IF NOT EXISTS samples (
 	account TEXT NOT NULL, -- the core's ID for the account
@@ -48,9 +64,32 @@ CREATE TABLE IF NOT EXISTS samples (
 	week_resets_at INTEGER, -- unix seconds; null when no window is running
 	short REAL, -- the 5-hour window
 	short_resets_at INTEGER,
+	week_read_at INTEGER, -- when the provider reported week, which can be long before at
 	PRIMARY KEY (account, at)
 ) WITHOUT ROWID;
-CREATE INDEX IF NOT EXISTS samples_at ON samples (at);`
+CREATE INDEX IF NOT EXISTS samples_at ON samples (at);
+CREATE TABLE IF NOT EXISTS decisions (
+	at INTEGER NOT NULL, -- unix seconds
+	provider TEXT NOT NULL,
+	picked TEXT, -- the account Best Before picked; null when it left the choice to the core
+	core_pick TEXT, -- the account the core would have picked; null when that can't be known
+	week REAL, -- the picked account's weekly use in percent
+	week_resets_at INTEGER,
+	candidates TEXT NOT NULL, -- the account IDs the core offered, in its order, as a JSON array
+	priorities TEXT NOT NULL, -- their priorities, in the same order
+	strategy TEXT -- the core's routing strategy; null when it couldn't be read
+);`
+
+// addReadAt adds week_read_at to a samples table that 0.10.0 created. Its
+// rows stay as they are, with a null there.
+func addReadAt(db *sqliteDB) error {
+	has := false
+	err := db.query("PRAGMA table_info(samples)", func(r sqliteRow) { has = has || r.text(1) == "week_read_at" })
+	if err != nil || has {
+		return err
+	}
+	return db.exec("ALTER TABLE samples ADD COLUMN week_read_at INTEGER")
+}
 
 // recordHistory adds a quota read to each account's history. In memory a read
 // in the same step as the previous sample replaces it, so the newest sample is
@@ -71,7 +110,7 @@ func recordHistory(snap *snapshot) bool {
 		h := st.history[id]
 		n := len(h)
 		if n == 0 || !sameStep(h[n-1], s) || h[n-1].week != s.week || h[n-1].short != s.short {
-			st.historyNew = append(st.historyNew, storedSample{id, s, resetOf(a.week, now), resetOf(a.short, now)})
+			st.historyNew = append(st.historyNew, storedSample{id, s, resetOf(a.week, now), resetOf(a.short, now), a.week.observedAt})
 			changed = true
 		}
 		st.history[id] = thin(addSample(h, s), now)
@@ -174,20 +213,22 @@ func historyPaths(path string) (db, js string) {
 // openHistory opens the history when the config names a new file: at startup,
 // or when a reload changes history_file.
 func openHistory(path string, now time.Time) {
-	historyFiles.Lock()
-	defer historyFiles.Unlock()
 	st.Lock()
 	same := st.historyOpen && path == st.historyPath
 	st.Unlock()
-	if !same {
-		closeHistoryDB()
-		readHistory(path, now)
+	if same {
+		return // without waiting for a disk that may be slow
 	}
+	historyFiles.Lock()
+	defer historyFiles.Unlock()
+	closeHistoryDB()
+	readHistory(path, now)
 }
 
 // closeHistory writes what's left and closes the database.
 func closeHistory() {
 	saveHistory()
+	saveDecisions()
 	historyFiles.Lock()
 	defer historyFiles.Unlock()
 	closeHistoryDB()
@@ -198,6 +239,7 @@ func closeHistoryDB() {
 	defer st.Unlock()
 	st.historyDB.close()
 	st.historyDB, st.historyOpen = nil, false
+	st.expired, st.expiredDue = nil, time.Time{}
 }
 
 // readHistory opens the database, copies the JSON file into it and loads the
@@ -213,6 +255,9 @@ func readHistory(path string, now time.Time) {
 		var jsErr error
 		old, jsErr = loadHistory(js)
 		db, err = sqliteStore(dbPath, historySchema, func(db *sqliteDB) error {
+			if err := addReadAt(db); err != nil {
+				return err
+			}
 			if err := importHistory(db, old); err != nil {
 				return err
 			}
@@ -276,24 +321,32 @@ func insertSamples(db *sqliteDB, conflict string, rows []storedSample) error {
 		return nil
 	}
 	return db.transaction(func() error {
-		insert, err := db.prepare("INSERT OR " + conflict + " INTO samples (account, at, week, week_resets_at, short, short_resets_at) VALUES (?, ?, ?, ?, ?, ?)")
+		insert, err := db.prepare("INSERT OR " + conflict + " INTO samples (account, at, week, week_resets_at, short, short_resets_at, week_read_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
 		if err != nil {
 			return err
 		}
 		defer insert.close()
-		reset := func(t time.Time) any {
-			if t.IsZero() {
-				return nil
-			}
-			return t.Unix()
-		}
 		for _, r := range rows {
-			if err := insert.run(r.account, r.at.Unix(), percentOrNil(r.week), reset(r.weekResetAt), percentOrNil(r.short), reset(r.shortResetAt)); err != nil {
+			if err := insert.run(r.account, r.at.Unix(), percentOrNil(r.week), unixOrNil(r.weekResetAt), percentOrNil(r.short), unixOrNil(r.shortResetAt), unixOrNil(r.weekReadAt)); err != nil {
 				return err
 			}
 		}
 		return nil
 	})
+}
+
+func unixOrNil(t time.Time) any {
+	if t.IsZero() {
+		return nil
+	}
+	return t.Unix()
+}
+
+func textOrNil(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
 }
 
 // loadHistory reads a JSON history file. A missing file is an empty history.
@@ -332,7 +385,26 @@ func orUnknown(v *float64) float64 {
 	return *v
 }
 
-// saveHistory writes the samples that are new since the last write. The poller
+// saveAll does the disk work that follows a poll. It runs in a goroutine of
+// its own, where a panic would take down the proxy, so it catches its own.
+func saveAll(now time.Time) {
+	defer func() {
+		if r := recover(); r != nil {
+			fmt.Fprintf(os.Stderr, "bestbefore panic while saving history: %v\n", r)
+		}
+	}()
+	st.Lock()
+	changed := st.historyChanged
+	st.historyChanged = false
+	st.Unlock()
+	if changed {
+		saveHistory()
+	}
+	saveDecisions()
+	readExpired(now)
+}
+
+// saveHistory writes the samples that are new since the last write. saveAll
 // calls it when there are some, and shutdown calls it once more. Samples the
 // database can't take stay in memory for the next call, which also tries again
 // to open a database that wouldn't open.
@@ -383,7 +455,236 @@ func saveHistory() {
 		if db != nil {
 			st.historyNew = append(rows, st.historyNew...)
 		}
+		return
 	}
+	for _, r := range rows {
+		if !r.weekResetAt.IsZero() && r.weekResetAt.Before(st.expiredDue) {
+			st.expiredDue = r.weekResetAt
+		}
+	}
+}
+
+// historyFailed shows err on the status page until the next saveAll, which
+// tries again. The caller holds st.
+func historyFailed(err error) {
+	st.historyErr, st.historyChanged = err.Error(), true
+}
+
+// keepDecision queues a decision for the database. The core is waiting for
+// the answer, so this only appends to a list. Without a database, or with
+// too many decisions waiting for it, this one is dropped. The caller holds
+// st.
+func keepDecision(now time.Time, cands []candidate, picked string) {
+	if st.historyDB == nil || len(st.decisionsNew) >= maxWaitingDecisions {
+		return
+	}
+	d := storedDecision{at: now, cands: cands, picked: picked, week: -1}
+	if st.snap != nil {
+		if st.snap.routing.read {
+			d.strategy = st.snap.routing.strategy
+		}
+		if a, ok := st.snap.accounts[picked]; ok {
+			d.week, d.weekResetAt = usedAt(a.week, now), resetOf(a.week, now)
+		}
+	}
+	st.decisionsNew = append(st.decisionsNew, d)
+}
+
+// saveDecisions writes the waiting decisions. The ones the database can't
+// take wait for the next call, as long as there is room.
+func saveDecisions() {
+	historyFiles.Lock()
+	defer historyFiles.Unlock()
+	st.Lock()
+	db, rows := st.historyDB, st.decisionsNew
+	st.decisionsNew = nil
+	st.Unlock()
+	if db == nil || len(rows) == 0 {
+		return
+	}
+	if err := insertDecisions(db, rows); err != nil {
+		st.Lock()
+		defer st.Unlock()
+		rows = append(rows, st.decisionsNew...)
+		st.decisionsNew = rows[:min(len(rows), maxWaitingDecisions)]
+		historyFailed(err)
+	}
+}
+
+func insertDecisions(db *sqliteDB, rows []storedDecision) error {
+	return db.transaction(func() error {
+		insert, err := db.prepare("INSERT INTO decisions (at, provider, picked, core_pick, week, week_resets_at, candidates, priorities, strategy) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+		if err != nil {
+			return err
+		}
+		defer insert.close()
+		for _, d := range rows {
+			ids, priorities, offered, provider := []string{}, []int{}, map[string]bool{}, ""
+			for _, c := range d.cands {
+				ids, priorities, offered[c.Provider] = append(ids, c.ID), append(priorities, c.Priority), true
+				if c.ID == d.picked {
+					provider = c.Provider
+				}
+			}
+			if d.picked == "" {
+				provider = joinKeys(offered)
+			}
+			idList, err := json.Marshal(ids)
+			if err != nil {
+				return err
+			}
+			priorityList, err := json.Marshal(priorities)
+			if err != nil {
+				return err
+			}
+			if err := insert.run(d.at.Unix(), provider, textOrNil(d.picked), textOrNil(corePick(d.cands, d.strategy)), percentOrNil(d.week), unixOrNil(d.weekResetAt), string(idList), string(priorityList), textOrNil(d.strategy)); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// ---------- quota that expired unused ----------
+
+const (
+	expiredSpan  = 8 * 7 * 24 * time.Hour // how far back the report goes
+	expiredStale = 6 * time.Hour          // a last reading further than this from the reset is stale
+	// resetDrift is how far apart two reset times of one week can be, because
+	// providers move them by a few minutes between readings.
+	resetDrift = time.Hour
+)
+
+// expiredView lists the weeks that ended, newest first.
+type expiredView struct {
+	Since time.Time     `json:"since,omitzero"` // the first reading with a reset time
+	Weeks []expiredWeek `json:"weeks"`
+}
+
+type expiredWeek struct {
+	Account       string    `json:"account"`
+	Label         string    `json:"label"`
+	Provider      string    `json:"provider"` // empty for an account the core no longer lists
+	ResetAt       time.Time `json:"reset_at"`
+	UsedPercent   float64   `json:"used_percent"`
+	UnusedPercent float64   `json:"unused_percent"`
+	ReadAt        time.Time `json:"read_at"` // when the provider reported the use
+	Stale         bool      `json:"stale"`   // use between ReadAt and ResetAt is unknown
+}
+
+// readExpired rereads the ended weeks from the database when one has ended
+// since the last time. While samples still wait to be written the database
+// may lack a week's last reading, so it leaves the list as it is.
+func readExpired(now time.Time) {
+	historyFiles.Lock()
+	defer historyFiles.Unlock()
+	st.Lock()
+	db, due := st.historyDB, len(st.historyNew) == 0 && !now.Before(st.expiredDue)
+	st.Unlock()
+	if db == nil || !due {
+		return
+	}
+	v, next, err := loadExpired(db, now)
+	st.Lock()
+	defer st.Unlock()
+	if err != nil {
+		historyFailed(err)
+		return
+	}
+	st.expired, st.expiredDue = v, next
+}
+
+// weekRun is one weekly window of an account, as its samples show it.
+type weekRun struct {
+	account string
+	reset   time.Time // as the latest sample has it; zero before the first one with a reset time
+	used    float64   // the last known use; negative when there is none
+	readAt  time.Time
+	gone    bool // refilled before the reset, with no window running since
+}
+
+// loadExpired finds the weeks that ended and the use at the last reading of
+// each. It also returns when the next running week ends.
+func loadExpired(db *sqliteDB, now time.Time) (*expiredView, time.Time, error) {
+	v := &expiredView{Weeks: []expiredWeek{}}
+	next := now.Add(weekLength) // saveHistory brings this forward for a week that starts later
+	var w weekRun
+	end := func() {
+		switch {
+		case w.reset.IsZero() || w.gone || w.used < 0:
+		case w.reset.After(now):
+			if w.reset.Before(next) {
+				next = w.reset
+			}
+		default:
+			v.Weeks = append(v.Weeks, expiredWeek{
+				Account: w.account, ResetAt: w.reset, ReadAt: w.readAt, Stale: w.reset.Sub(w.readAt) > expiredStale,
+				UsedPercent: w.used, UnusedPercent: math.Round(max(0, 100-w.used)*10) / 10,
+			})
+		}
+	}
+	// A weekly window is at most 8 days, so older samples can't belong to a
+	// week the report covers.
+	from := now.Add(-expiredSpan - 8*24*time.Hour)
+	err := db.query("SELECT account, at, COALESCE(week, -1), COALESCE(week_resets_at, 0), MIN(at, COALESCE(week_read_at, at)) FROM samples WHERE at >= ? ORDER BY account, at", func(r sqliteRow) {
+		id, at, used := r.text(0), time.Unix(r.int(1), 0), r.float(2)
+		if id != w.account {
+			end()
+			w = weekRun{account: id, used: -1}
+		}
+		if sec := r.int(3); sec != 0 {
+			reset := time.Unix(sec, 0)
+			if w.reset.IsZero() || reset.Sub(w.reset).Abs() > resetDrift {
+				// A new week. If it began before the last one's reset, that one
+				// was cut short and didn't expire.
+				began := reset.Add(-weekLength)
+				if at.Before(began) {
+					began = at
+				}
+				if !began.Before(w.reset.Add(-resetDrift)) {
+					end()
+				}
+				w = weekRun{account: id, used: -1}
+			}
+			w.reset, w.gone = reset, false
+		} else if w.reset.IsZero() || w.gone || !at.Before(w.reset) {
+			return // without a reset time, and no known week is running
+		} else if used == 0 && w.used > 0 || used >= 0 && used <= w.used-refillDrop {
+			w.gone = true
+			return
+		}
+		if used >= 0 {
+			w.used, w.readAt = used, time.Unix(r.int(4), 0)
+		}
+	}, from.Unix())
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	end()
+	sort.SliceStable(v.Weeks, func(i, j int) bool { return v.Weeks[i].ResetAt.After(v.Weeks[j].ResetAt) })
+	err = db.query("SELECT at FROM samples WHERE week_resets_at IS NOT NULL ORDER BY at LIMIT 1", func(r sqliteRow) { v.Since = time.Unix(r.int(0), 0) })
+	return v, next, err
+}
+
+// viewExpired is the list for the report, with each account's current label
+// and provider, or nil before the first read. The caller holds st and has
+// checked that there is a snapshot.
+func viewExpired(now time.Time) *expiredView {
+	if st.expired == nil {
+		return nil
+	}
+	v := &expiredView{Since: st.expired.Since, Weeks: []expiredWeek{}}
+	for _, w := range st.expired.Weeks {
+		if now.Sub(w.ResetAt) > expiredSpan {
+			break
+		}
+		w.Label = w.Account
+		if a, ok := st.snap.accounts[w.Account]; ok {
+			w.Label, w.Provider = a.label, a.provider
+		}
+		v.Weeks = append(v.Weeks, w)
+	}
+	return v
 }
 
 // replaceFile writes a temporary file beside path and renames it over path,

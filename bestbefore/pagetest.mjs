@@ -105,7 +105,9 @@ class Node_ {
   insertCell() { const c = new Node_("td"); this.append(c); return c; }
 }
 
-function page({ session = {}, local = {}, responses }) {
+// fair is what Fair Share answers: a response, a promise of one, or a list with
+// one for each read. Without it the route is missing, as on a proxy without the plugin.
+function page({ session = {}, local = {}, responses, fair = { status: 404 } }) {
   const els = {};
   const body = new Node_("body");
   doc = { body, activeElement: body, hidden: false, documentElement: new Node_("html"), listeners: {} };
@@ -120,27 +122,28 @@ function page({ session = {}, local = {}, responses }) {
     querySelector: s => els[s] || body.querySelector(s), querySelectorAll: s => body.querySelectorAll(s),
     addEventListener: (t, f) => { doc.listeners[t] = f; },
   });
-  const calls = [], timers = [];
+  const calls = [], fairCalls = [], timers = [];
   const store = m => ({ getItem: k => (k in m ? m[k] : null), setItem: (k, v) => { m[k] = String(v); }, removeItem: k => { delete m[k]; } });
   const env = {
     document: doc, window: { self: 1, top: 1, addEventListener() {} },
     sessionStorage: store(session), localStorage: store(local), location: { host: "proxy.example:8317" }, navigator: { userAgent: "test-agent" },
     setInterval: f => { timers.push(f); return 0; },
     fetch: async (url, opts) => {
-      calls.push({ url, auth: opts.headers.Authorization });
-      const r = responses.shift();
+      const other = url.startsWith("/v0/management/fairshare/");
+      (other ? fairCalls : calls).push({ url, auth: opts.headers.Authorization });
+      const r = other ? await (Array.isArray(fair) ? fair.shift() : fair) : responses.shift();
       if (r.throws) throw new Error(r.throws);
       return { ok: r.status === 200, status: r.status, json: async () => JSON.parse(JSON.stringify(r.body)) };
     },
   };
   new Function(...Object.keys(env), js)(...Object.values(env));
-  return { els, calls, timers, doc, out: els["#out"], root: doc.documentElement };
+  return { els, calls, fairCalls, timers, doc, out: els["#out"], root: doc.documentElement };
 }
 const tick = (ms = 0) => new Promise(r => setTimeout(r, ms));
 let passed = 0;
 async function test(name, f) { await f(); passed++; console.log("PASS " + name); }
-async function loaded(body, more = []) {
-  const p = page({ session: { "bestbefore-key": "k1" }, responses: [{ status: 200, body }, ...more] });
+async function loaded(body, more = [], fair = undefined) {
+  const p = page({ session: { "bestbefore-key": "k1" }, responses: [{ status: 200, body }, ...more], fair });
   await tick();
   assert.equal(p.els["#msg"].textContent, "");
   return p;
@@ -160,6 +163,8 @@ const unix = minutes => Date.parse(now) / 1000 + minutes * 60;
 // pace_per_hour is the pace that leaves unused at the reset, or a 5-hour window's average so far.
 const win = (used, mins, unused, source = "headers") => ({ used_percent: used, running: true, pace_per_hour: unused == null ? used / (300 - mins) * 60 : Math.max(0, 100 - unused - used) / mins * 60, resets_at: at(mins), starts_at: at(mins - (unused == null ? 300 : 10080)), projected_unused_percent: unused, source, observed_at: at(source === "headers" ? -2 / 3 : -3) });
 // A day of 10-minute readings, rising to the weekly use, with a 5-hour window in the last few hours.
+const timeAt = m => new Date(at(m)).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+const dateAt = m => new Date(at(m)).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 const day = (week, short) => Array.from({ length: 145 }, (_, i) => [unix(-1440 + i * 10), Math.round(week * (0.6 + 0.4 * i / 144) * 10) / 10, i > 120 ? short : 0]);
 const ranking = {
   version: "dev", now, fetched_at: at(-1 / 6), stale: false,
@@ -321,6 +326,9 @@ await test("explanations sit behind eye buttons", async () => {
   assert(weekly.parent.has("open"));
   doc.listeners.pointerdown({ target: out });
   assert(!weekly.parent.has("open"), "a tap elsewhere closes it");
+  // On the 800px page, a popover past the right edge moves left, but never past the left one.
+  const pop = weekly.parent.find("pop"), placed = (left, right) => { pop.getBoundingClientRect = () => ({ left, right }); weekly.listeners.focus(); return pop.style.left; };
+  assert.deepEqual([placed(100, 420), placed(600, 920), placed(100, 900)], ["", "-134px", "-98px"]);
   assert.match(pops(out.find("summary"))[0], /Its week resets first among ready accounts|5-hour reset breaks the tie/);
 });
 
@@ -329,7 +337,8 @@ await test("account cards: status, charts, alerts and where readings came from",
   const [a, b, c, d, e] = out.findAll(n => n.has("card"));
   assert(a.has("next") && d.has("next") && !b.has("next"));
   assert.match(seen(a), /^alex@example.com Claude · week resets .*, in 22h 15m 32% will expire Next Tier 2 Ahead of tier 1 This week 59% used · 32% unused at reset Table/);
-  assert.match(seen(a), /5-hour windows, last 24 hours 76% used · resets in 1h 55m Table /);
+  assert(seen(a).includes("5-hour windows, last 24 hours 76% used · reaches 90% at " + timeAt(34) + " Table"), "a 5-hour window on pace to reach its gate says when");
+  assert.match(seen(b), /5-hour windows, last 24 hours 12% used · resets in 2h 18m Table/);
   // The eye beside the name explains the status and where the readings came from.
   assert.deepEqual(pops(a), ["At this pace 32% of the week is still unused when it resets in 22h 15m. Use 1.8%/h to finish it, now 0.4%/h. Readings: Last proxied response, 40s ago."]);
   assert(!a.find("held"), "red for expiring quota doesn't say the account is held back");
@@ -391,10 +400,10 @@ await test("the status of each window: on track, near a gate, fast pace, at the 
   ] }] };
   const { out } = await loaded(body);
   const pills = out.find("accounts").findAll(n => n.has("card")).map(c => c.findAll(n => /st-/.test(n.className)).map(n => n.className.split(" ")[1] + " " + n.textContent).join(", "));
-  assert.deepEqual(pills, ["st-g On track", "st-a Near limit", "st-a Fast pace", "st-r Held back", "st-g Unused", "st-a 80% will expire, st-r Refused"]);
+  assert.deepEqual(pills, ["st-g On track", "st-a Near limit", "st-a Fast pace", "st-r Held back", "st-g Unused", "st-x 80% will expire, st-r Refused"]);
 });
 
-await test("quota about to expire: amber, red in the last day, and never for a new week", async () => {
+await test("quota about to expire: its own color, a marked card in the last day, and never for a new week", async () => {
   const p = (id, week, five = win(20, 100)) => ({ id, label: id, group: "ready", week, five_hour: five });
   const places = [
     p("slow", win(8, 5640, 88)), p("fine", win(80, 3000, 10)), p("over", win(80, 3000, 11)),
@@ -407,11 +416,11 @@ await test("quota about to expire: amber, red in the last day, and never for a n
   const { out } = await loaded({ ...ranking, providers: [{ provider: "claude", quota_supported: true, next: "slow", places }] });
   const pills = Object.fromEntries(out.find("accounts").findAll(n => n.has("card")).map(c => [c.attrs["data-acct"], c.findAll(n => n.has("pill") && /st-/.test(n.className)).map(n => n.className.split(" ")[1] + " " + n.textContent).join(", ")]));
   assert.deepEqual(pills, {
-    slow: "st-a 88% will expire", fine: "st-g On track", over: "st-a 11% will expire",
-    last: "st-r 47% will expire", day: "st-r 78% will expire", almost: "st-g On track",
-    new: "st-n New week", burst: "st-r 47% will expire", shut: "st-r 47% will expire, st-r Refused", full: "st-r At the gate",
+    slow: "st-x 88% will expire", fine: "st-g On track", over: "st-x 11% will expire",
+    last: "st-x 47% will expire", day: "st-x 78% will expire", almost: "st-g On track",
+    new: "st-n New week", burst: "st-x 47% will expire", shut: "st-x 47% will expire, st-r Refused", full: "st-r At the gate",
   });
-  // The cards keep the routing order, and red ones stand out in place.
+  // The cards keep the routing order, and the ones that lose quota within a day stand out in place.
   const items = out.findAll(n => n.has("sum-item")), item = id => items.find(i => i.attrs["data-k"] === id);
   assert.deepEqual(items.map(i => i.attrs["data-k"]), places.map(x => x.id));
   assert.deepEqual(items.filter(i => i.has("lose-r")).map(i => i.attrs["data-k"]), ["last", "day", "burst", "shut"]);
@@ -421,10 +430,13 @@ await test("quota about to expire: amber, red in the last day, and never for a n
   assert(!item("full").find("need"), "nothing left to use up");
   // The hatched part of the bar runs from the projection to the gate, and the chart draws the same gap.
   const lose = item("last").find("lose");
-  assert(lose.style.left === "53%" && lose.style.width === "45%" && lose.style["--lose"] === "var(--r)");
+  assert(lose.style.left === "53%" && lose.style.width === "45%");
   assert(!item("fine").find("lose"));
   const loss = out.find("sum").findAll(n => n.has("loss")).map(n => n.attrs["data-k"] + " " + n.attrs.style);
-  assert(loss.includes("last stroke:var(--r)") && loss.includes("slow stroke:var(--a)") && !loss.some(l => /^(fine|new|full) /.test(l)));
+  assert(loss.includes("last stroke:var(--x)") && loss.includes("slow stroke:var(--x)") && !loss.some(l => /^(fine|new|full) /.test(l)));
+  // The status strip ahead of now has the same color, for an account that is otherwise on track.
+  const strip = id => out.find("sum").findAll(n => n.has("strip") && n.attrs["data-k"] === id)[0].findAll(n => n.tagName === "rect").map(n => n.attrs.style);
+  assert(strip("slow").includes("fill:var(--x)") && strip("last").includes("fill:var(--x)") && !strip("fine").includes("fill:var(--x)"));
 });
 
 await test("expiring quota: disabled accounts, a low gate and a fast pace", async () => {
@@ -482,7 +494,7 @@ await test("the card strip scrolls sideways, counts what is hidden and keeps its
   let { legend, more } = layout();
   assert(!more.hidden && legend.has("more"));
   assert.equal(more.textContent, "4 more, 1 expiring");
-  assert(more.has("lose"), "a hidden account that is losing quota turns the button red");
+  assert(more.has("lose"), "a hidden account that is losing quota colors the button");
   more.listeners.click();
   assert.equal(legend.scrollLeft, 640);
   assert.equal(more.textContent, "2 more, 1 expiring");
@@ -542,13 +554,177 @@ await test("no forecast, all held, one account, no reset and refusal", async () 
   assert.match(one.out.textContent, /only one available account/);
 });
 
-await test("routing totals and recent decisions", async () => {
+await test("where new sessions went, by account, and recent decisions", async () => {
   const { out } = await loaded(ranking);
   assert.match(out.textContent, /Session affinity on/);
-  assert.match(out.find("routing").textContent, /fill-first.*Best Before picked 2.*Core tiers picked 1/);
+  assert.match(pops(out.find("routing"))[0], /fill-first/);
+  assert.match(seen(out.find("routing")), /Where the last 3 new sessions went Claude alex 1 Codex team 1 Left to the core 1 Best Before picked 2, the core's tiers 1\.$/);
   assert.match(out.find("choices").textContent, /Antigravity Left to the core No offered account has quota data/);
   const full = await loaded({ ...ranking, decisions: Array(40).fill(ranking.decisions[0]) });
-  assert.match(full.out.textContent, /Last 40 routing requests.*Show 35 more/);
+  assert.match(full.out.textContent, /Where the last 40 new sessions went Claude alex 40 Best Before picked 40, the core's tiers 0\..*Show 35 more/);
+  // The largest part comes first, each in its line's color. An account that has left the proxy keeps its name.
+  const pick = (chosen, label, providers, n) => Array(n).fill({ at: at(-1), providers, chosen, label, reason: "" });
+  const mixed = await loaded({ ...ranking, decisions: [...pick("a", "alex@example.com", "claude", 2), ...pick("d", "team@example.com", "codex", 5), ...pick("old", "gone@example.com", "claude", 1), { at: at(-9), providers: "claude", reason: "No quota read yet" }] });
+  const bar = mixed.out.find("split");
+  assert.deepEqual(bar.children.map(n => n.style.flex + " " + n.style["--k"]), ["5 1 0 var(--c3)", "2 1 0 var(--c2)", "1 1 0 var(--muted)", "1 1 0 var(--axis)"]);
+  assert.equal(bar.attrs["aria-label"], "Codex team 5, Claude alex 2, Claude gone 1, Left to the core 1");
+  assert.equal(lines(mixed.out.find("sum")).find(p => p.attrs["data-k"] === "d").attrs.style, "stroke:var(--c3)", "the same color as the account's line");
+  const single = await loaded({ ...ranking, decisions: ranking.decisions.slice(0, 1) });
+  assert.match(seen(single.out.find("routing")), /Where the last new session went Claude alex 1 Best/);
+});
+
+await test("the 5-hour chart marks where it reaches the gate", async () => {
+  const { out } = await loaded(ranking);
+  const [a, b] = out.findAll(n => n.has("card"));
+  const chart = c => c.findAll(n => /^short:/.test(n.attrs["data-chart"] || ""))[0];
+  const gate = c => chart(c).findAll(n => n.tagName === "circle" && n.has("dot") && n.attrs.r === "3.5");
+  assert.equal(gate(a).length, 1);
+  const [mark] = gate(a), [nowDot] = chart(a).findAll(n => n.tagName === "circle" && n.has("dot") && n.attrs.r === "4.5");
+  // The plot is 86px high under a 10px pad, so 90% sits 8.6px below its top.
+  assert(Math.abs(+mark.attrs.cy - 18.6) < .01 && mark.attrs.style === "fill:var(--r)" && +mark.attrs.cx > +nowDot.attrs.cx);
+  assert(chart(a).find("tc-box").attrs["aria-label"].includes("reaches the 90% gate at " + timeAt(34)));
+  assert.equal(gate(b).length, 0, "no mark for a window that stays under its gate");
+});
+
+// ---------- dollars ----------
+// Fair Share's answer: 168 hourly totals that end with the hour now is in.
+const hourMs = 36e5, nowMs = Date.parse(now), hoursFrom = Math.floor(nowMs / hourMs) * hourMs - 167 * hourMs;
+const costs = f => Array.from({ length: 168 }, (_, i) => f((hoursFrom + i * hourMs - nowMs) / 6e4));
+const fairShare = (since, list) => ({ status: 200, body: { version: "x", users: [], accounts: { complete_since_ms: nowMs + since * 6e4, hours_from_ms: hoursFrom, list } } });
+// An account 100 hours into its week, used evenly up to 50%, with 30% left over at the reset.
+const steady = Array.from({ length: 201 }, (_, i) => [unix(-6000 + i * 30), i / 4, 0]);
+const money = (extra = {}, week = {}) => ({ ...ranking, providers: [{ provider: "claude", quota_supported: true, next: "m", places: [{ id: "m", label: "m@example.com", group: "ready", week: { ...win(50, 4080, 30), ...week }, five_hour: win(20, 100), history: steady, ...extra }] }] });
+const label = async (body, fair) => (await loaded(body, [], fair)).out.find("sum-item").find("pill").textContent;
+
+await test("dollars on quota that will expire: cost over percent, from the same moment", async () => {
+  const mine = f => [{ id: "other", provider: "claude", costs_1h: costs(() => 999) }, { id: "m", provider: "claude", costs_1h: costs(f) }];
+  // Complete records start 40h ago, at 22:45 UTC, so both counts start at 23:00: 40 hourly
+  // totals of $1 over 2385 of the week's 6000 minutes, 19.875 points. 30% is worth $60.38.
+  const late = fairShare(-2400, mine(m => m >= -2385 ? 1 : 1000));
+  assert.equal(await label(money(), late), "30% will expire, about $60");
+  // Records older than the week start with the week, at 10:45 UTC, so at 11:00: 100 totals of
+  // $2 over 5985 minutes, 49.875 points. The week before doesn't count.
+  assert.equal(await label(money(), fairShare(-20000, mine(m => m >= -5985 ? 2 : 1000))), "30% will expire, about $120");
+  // After a refill at 05:20 UTC both counts start at 06:00: 33 totals of $5 over 1965 of the
+  // 2005 minutes since, 49.0025 points. The use before the refill doesn't count.
+  const refilled = [...steady.filter(h => h[0] < unix(-2005)).map(([t, w, x]) => [t, w * 2, x]), ...Array.from({ length: 201 }, (_, i) => [unix(-2005 + i * 10), 50 * i * 10 / 2005, 0])];
+  const refill = { refilled_at: new Date(nowMs - 2005 * 6e4 + 400).toISOString() };
+  assert.equal(await label(money({ history: refilled }, refill), fairShare(-20000, mine(m => m >= -1965 ? 5 : 1000))), "30% will expire, about $101");
+  // Large and tiny sums.
+  assert.equal(await label(money(), fairShare(-2400, mine(() => 40))), "30% will expire, about $2,415");
+  assert.equal(await label(money(), fairShare(-2400, mine(() => .01))), "30% will expire, under $1");
+  // Both eyes say what the dollars are, and the tooltip and the card carry the same label.
+  const { out } = await loaded(money(), [], late);
+  assert.match(pops(out.find("card"))[0], /The unused part is worth about \$60 at API prices\./);
+  assert.match(pops(out.find("sum"))[0], /Dollars are at API prices\./);
+  assert(!/API prices/.test(seen(out)), "the explanation stays behind the eye");
+  for (const part of ["summary", "card"]) assert.match(seen(out.find(part)), /30% will expire, about \$60/);
+  byFk(out, "chart:sum").listeners.keydown(key("End"));
+  byFk(out, "chart:sum").listeners.keydown(key("Home"));
+  for (let i = 0; i < 2000 && !/will expire/.test(out.find("sum").find("tip").textContent); i++) byFk(out, "chart:sum").listeners.keydown(key("ArrowRight"));
+  assert.match(out.find("sum").find("tip").textContent, /30% will expire, about \$60/);
+});
+
+await test("no dollars without enough to go by", async () => {
+  const mine = [{ id: "m", provider: "claude", costs_1h: costs(() => 1) }], plain = "30% will expire";
+  // Records for the last 5 hours cover 2.4 points of use.
+  const early = await loaded(money(), [], fairShare(-300, mine));
+  assert.equal(early.out.find("sum-item").find("pill").textContent, plain);
+  assert(!/API prices/.test(early.out.textContent), "no word about dollars that aren't there");
+  // 45% until the last reading, then 50%, is exactly 5 points. 45.1% isn't enough.
+  const step = from => steady.map(([t, , x], i) => [t, i === steady.length - 1 ? 50 : from, x]);
+  assert.equal(await label(money({ history: step(45) }), fairShare(-600, mine)), "30% will expire, about $60");
+  assert.equal(await label(money({ history: step(45.1) }), fairShare(-600, mine)), plain);
+  assert.equal(await label(money(), fairShare(-2400, [{ id: "other", provider: "claude", costs_1h: costs(() => 1) }])), plain, "an account Fair Share doesn't list");
+  assert.equal(await label(money(), fairShare(-2400, [{ id: "m", provider: "claude", costs_1h: costs(() => 0) }])), plain, "no cost counted");
+  assert.equal(await label(money({ history: undefined }), fairShare(-2400, mine)), plain, "no history to measure the use");
+  // Without readings around 23:00, both counts move to the next hour that has them: 30 totals over 1785 minutes, 14.875 points.
+  const holed = steady.filter(h => h[0] < unix(-2500) || h[0] >= unix(-1800));
+  assert.equal(await label(money({ history: holed }), fairShare(-2400, [{ id: "m", provider: "claude", costs_1h: costs(m => m >= -1785 ? 2 : 1000) }])), "30% will expire, about $" + Math.round(30 * 60 / 14.875));
+});
+
+await test("Fair Share missing, broken, slow or gone never holds up the page or shows an error", async () => {
+  const plain = "30% will expire", good = fairShare(-2400, [{ id: "m", provider: "claude", costs_1h: costs(() => 1) }]);
+  const answers = [undefined, { status: 401 }, { status: 500 }, { throws: "Failed to fetch" }, { status: 200, body: null }, { status: 200, body: {} }, { status: 200, body: { accounts: null } },
+    { status: 200, body: { accounts: { list: "x" } } }, { status: 200, body: { accounts: { list: [null, { id: "m" }, { id: "m", costs_1h: "x" }] } } },
+    { status: 200, body: { accounts: { ...good.body.accounts, complete_since_ms: null } } }, { status: 200, body: { accounts: { ...good.body.accounts, complete_since_ms: 0 } } }, new Promise(() => {})];
+  for (const fair of answers) {
+    const { out, els, fairCalls } = await loaded(money(), [], fair);
+    assert.equal(out.find("sum-item").find("pill").textContent, plain);
+    assert(els["#msg"].textContent === "" && els["#signin"].hidden && !/API prices/.test(out.textContent));
+    assert.deepEqual(fairCalls, [{ url: "/v0/management/fairshare/usage", auth: "Bearer k1" }]);
+  }
+  // Dollars go away when Fair Share does, and come back with it.
+  const { out, els } = await loaded(money(), [{ status: 200, body: money() }, { status: 200, body: money() }], [good, { status: 404 }, good]);
+  const shown = () => out.find("sum-item").find("pill").textContent;
+  assert.equal(shown(), plain + ", about $60");
+  await again(els); await tick();
+  assert(shown() === plain && els["#msg"].textContent === "");
+  await again(els); await tick();
+  assert.equal(shown(), plain + ", about $60");
+  // A refused key is sent once, and never to Fair Share.
+  const refused = page({ session: { "bestbefore-key": "bad" }, responses: [{ status: 401 }], fair: good });
+  await tick();
+  assert(refused.calls.length === 1 && !refused.fairCalls.length);
+});
+
+await test("expired unused: a bar per account and ended week, with dollars when they're known", async () => {
+  const week = (account, label, ended, used, extra = {}) => ({ account, label, provider: "claude", reset_at: at(ended), used_percent: used, unused_percent: Math.round((100 - used) * 10) / 10, read_at: at(ended - 5), stale: false, ...extra });
+  const weeks = [week("m", "m@example.com", -6000, 68), week("m", "m@example.com", -16080, 90, { stale: true, read_at: at(-16080 - 540) }), week("old", "<img src=x onerror=alert(1)>", -17000, 100, { provider: "" })];
+  const body = { ...money(), expired: { since: at(-30000), weeks } };
+  const { out } = await loaded(body, [], fairShare(-2400, [{ id: "m", provider: "claude", costs_1h: costs(() => 1) }]));
+  const panel = out.find("expired"), rows = panel.findAll(n => n.has("rs-row"));
+  assert.equal(out.children.indexOf(panel), 1, "it follows the weekly use");
+  assert(out.children[2].has("after-top"));
+  // $40 over 19.875 points is $2.01 for each percent.
+  assert.deepEqual(rows.map(r => r.find("ex-say").textContent), ["32% expired, about $64 68% used", "At most 10% expired, up to about $20 90% used", "Nothing expired 100% used"]);
+  assert.equal(rows[0].find("rs-who").textContent, "m@example.com Claude · ended " + dateAt(-6000));
+  assert.equal(rows[2].find("nm").textContent, "<img src=x onerror=alert(1)>", "names from the server stay text");
+  assert.equal(rows[2].find("sub").textContent, "Ended " + dateAt(-17000), "an account that has left the core has no provider");
+  assert(!out.findAll(n => n.html && /onerror/.test(n.html)).length);
+  const parts = r => [r.find("lose"), r.find("lmeter").children[1]].map(n => [n.style.left, n.style.width, n.style.background]);
+  assert.deepEqual(parts(rows[0]), [["68%", "32%", undefined], [undefined, "68%", "var(--c1)"]]);
+  assert.deepEqual(parts(rows[2]), [["100%", "0%", undefined], [undefined, "100%", "var(--muted)"]]);
+  assert.match(rows[1].find("lmeter").attrs["aria-label"], /^m@example\.com, week ended .*: 90% used\. At most 10% expired, up to about \$20\.$/);
+  assert.match(rows[1].title, /9h 0m before the reset\.$/);
+  assert.match(pops(panel)[0], /hatched part expired.*Counting since .*"At most" means.*Dollars are at API prices\./);
+
+  // Percents alone without Fair Share, and no word about dollars or "at most" that isn't needed.
+  const bare = (await loaded({ ...body, expired: { since: at(-30000), weeks: weeks.slice(0, 1) } })).out.find("expired");
+  assert.equal(bare.find("ex-say").textContent, "32% expired 68% used");
+  assert(!/API prices|At most/.test(bare.textContent));
+  // A zero left out of the JSON is still a zero.
+  const zeros = (await loaded({ ...body, expired: { since: at(-30000), weeks: [week("m", "m", -6000, 100, { unused_percent: undefined }), week("m", "m", -16080, 0, { used_percent: undefined })] } })).out.find("expired");
+  assert.deepEqual(zeros.findAll(n => n.has("ex-say")).map(n => n.textContent), ["Nothing expired 100% used", "100% expired 0% used"]);
+  // The newest 8 show, and a button opens the rest.
+  const many = (await loaded({ ...body, expired: { since: at(-90000), weeks: Array.from({ length: 11 }, (_, i) => week("m", "m@example.com", -6000 - i * 10080, 50)) } })).out.find("expired");
+  assert.equal(many.children.filter(n => n.has("rs-row")).length, 8);
+  assert.match(many.find("expired-more").textContent, /^Show 3 more/);
+});
+
+await test("expired unused: hidden without the data, one line before the first week ends", async () => {
+  assert(!(await loaded(ranking)).out.find("expired"));
+  for (const expired of [null, {}, { weeks: null }, { weeks: [] }]) assert(!(await loaded({ ...ranking, expired })).out.find("expired"));
+  for (const weeks of [null, [], undefined]) {
+    const { out } = await loaded({ ...ranking, expired: { since: at(-60), weeks } });
+    // The soonest weekly reset of any account is a's, in 22 hours.
+    assert.equal(out.find("expired").textContent, "Expired unused Counting since " + dateAt(-60) + ". The first result comes when a weekly limit resets on " + dateAt(1335) + ".");
+  }
+  const idle = await loaded({ ...ranking, providers: [], expired: { since: at(-60), weeks: [] } });
+  assert.match(idle.out.find("expired").textContent, /The first result comes when a weekly limit resets\.$/);
+});
+
+await test("expiring quota has one color, readable in both themes and apart from the limits", async () => {
+  const css = src.slice(src.indexOf("<style>"), src.indexOf("</style>"));
+  const themes = [css.match(/^:root\{.*$/m)[0], css.match(/^:root\[data-theme=dark\]\{.*$/m)[0]];
+  const lum = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255).map(c => c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4).reduce((s, c, i) => s + c * [.2126, .7152, .0722][i], 0);
+  const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + .05) / (y + .05); };
+  for (const t of themes) {
+    const v = k => { const h = t.match(new RegExp("--" + k + ":(#[0-9a-f]+)"))[1]; return h.length === 4 ? "#" + [...h.slice(1)].map(c => c + c).join("") : h; };
+    assert(ratio(v("x"), v("panel")) >= 4.5 && ratio(v("x"), v("x-bg")) >= 4.5);
+  }
+  for (const rule of css.match(/^.*(lose|expiring|ex-say).*$/gm)) assert(!/var\(--[ar](-ink|-bg)?\)/.test(rule.replace(/\.lmeter b\{[^}]*\}/, "")), rule);
+  assert.match(pops(await loaded(ranking).then(p => p.out.find("after-top")))[0], /Near a gate, or on pace to reach one before it resets Held back at a gate On pace to let more than 10% of the week expire/);
 });
 
 await test("tables, focus and a redraw that waits for the keyboard", async () => {

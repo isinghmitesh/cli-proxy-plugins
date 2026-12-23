@@ -44,6 +44,7 @@ func register(t *testing.T, yaml string) env {
 		st.Lock()
 		st.configured, st.snap, st.lastErr, st.decisions = false, nil, "", nil
 		st.history, st.historyNew, st.historyOpen, st.historyPath, st.historyErr = nil, nil, false, "", ""
+		st.historyChanged, st.decisionsNew = false, nil
 		st.Unlock()
 	})
 	yaml += fmt.Sprintf("\nhistory_file: %q\n", path)

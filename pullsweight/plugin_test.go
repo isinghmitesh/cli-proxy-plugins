@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -685,6 +687,174 @@ func TestWorkerPanicIsContained(t *testing.T) {
 	defer st.Unlock()
 	if st.failed != 1 || !strings.Contains(st.lastErr, "boom") {
 		t.Errorf("a panic should count as a failed read: %d %q", st.failed, st.lastErr)
+	}
+}
+
+// quiesceable registers the plugin, skips without SQLite, and returns the
+// database's path and a function that sends the plugin a turn of two calls.
+func quiesceable(t *testing.T) (path string, turn func(id string)) {
+	t.Helper()
+	path = register(t, "")
+	st.Lock()
+	defer st.Unlock()
+	if st.db.store == nil {
+		t.Skip("this system has no SQLite library")
+	}
+	return path, func(id string) {
+		t.Helper()
+		intercept(t, strings.ReplaceAll(claudeBody, "toolu_", id), "alice", "/v1/messages", http.Header{"X-Claude-Code-Session-Id": {"s1"}})
+	}
+}
+
+// When the core loads another version, this one leaves every count in the
+// database and never writes there again.
+func TestQuiesce(t *testing.T) {
+	path, turn := quiesceable(t)
+	st.Lock()
+	store := st.db.store
+	st.Unlock()
+	for i := range 20 {
+		turn(fmt.Sprintf("old%d_", i))
+	}
+	if e := invoke(t, "plugin.quiesce", nil); !e.OK {
+		t.Fatalf("quiesce: %+v", e.Error)
+	}
+	if running() || store.p != nil {
+		t.Errorf("worker running: %v, database open: %v", running(), store.p != nil)
+	}
+
+	// The next version reads the counts and adds its own.
+	now := time.Now()
+	next := reopen(t, path, now)
+	next.record(now, "alice", "Claude Code", mustScan(t, strings.ReplaceAll(claudeBody, "toolu_", "next_"), http.Header{"X-Claude-Code-Session-Id": {"s1"}}))
+	persist(t, next, now)
+
+	// Late calls go through as if the plugin weren't there.
+	turn("late_")
+	for _, header := range []string{"probe", reportPayload(t, map[string]any{"v": 1})} {
+		if got := modelList(t, "alice", header); got != "" {
+			t.Errorf("a late local report got %q, and the reporter would not send it again", got)
+		}
+	}
+	var resp struct{ StatusCode int }
+	e := invoke(t, "management.handle", map[string]any{"Method": "GET", "Path": "/v0/management/pullsweight/report"})
+	if err := json.Unmarshal(e.Result, &resp); err != nil || resp.StatusCode != 503 {
+		t.Errorf("a late report request got %d, %v", resp.StatusCode, err)
+	}
+	// The core calls shutdown on a replaced version when it exits.
+	for _, method := range []string{"plugin.quiesce", "plugin.shutdown"} {
+		if e := invoke(t, method, nil); !e.OK {
+			t.Errorf("a late %s: %+v", method, e.Error)
+		}
+	}
+	if calls, requests := count(t, next, "SELECT sum(calls) FROM tool_calls"), count(t, next, "SELECT requests FROM chats"); calls != 42 || requests != 21 {
+		t.Errorf("the database has %d calls in %d requests, want 42 in 21", calls, requests)
+	}
+}
+
+// If the new version doesn't load, the core registers this one again.
+func TestRegisterAfterQuiesce(t *testing.T) {
+	for _, inMemory := range []bool{false, true} {
+		path, turn := quiesceable(t)
+		if inMemory { // as on a system without SQLite
+			st.Lock()
+			st.db.store.close()
+			st.db.store = nil
+			st.Unlock()
+		}
+		turn("a_")
+		invoke(t, "plugin.quiesce", nil)
+		turn("late_")
+		if e := invoke(t, "plugin.reconfigure", map[string]any{"schema_version": 16, "config_yaml": []byte("data_file: " + path)}); !e.OK {
+			t.Fatal(e.Error)
+		}
+		turn("b_")
+		if got := modelList(t, "alice", "probe"); !strings.HasPrefix(got, "ok ") {
+			t.Errorf("probe: %q", got)
+		}
+		stopWorker()
+		if r := buildReport(nil, time.Now()); r.Totals.Calls != 4 || r.Totals.Chats != 1 {
+			t.Errorf("in memory %v: %+v", inMemory, r.Totals)
+		}
+	}
+}
+
+// A version that can't save says so and goes on counting. The core then
+// keeps it, and the counts reach the database later.
+func TestQuiesceThatCantSave(t *testing.T) {
+	path, turn := quiesceable(t)
+	other := reopen(t, path, time.Now())
+	storeMu.Lock()
+	err := st.db.store.exec("PRAGMA busy_timeout = 1")
+	storeMu.Unlock()
+	if err == nil {
+		err = other.store.exec("BEGIN IMMEDIATE") // another program is writing
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	turn("a_")
+	if _, err := safeHandle("plugin.quiesce", nil); err == nil || !strings.Contains(err.Error(), "locked") {
+		t.Errorf("quiesce with a locked database: %v", err)
+	}
+	turn("b_")
+	if err := other.store.exec("ROLLBACK"); err != nil {
+		t.Fatal(err)
+	}
+	if e := invoke(t, "plugin.quiesce", nil); !e.OK {
+		t.Fatal(e.Error)
+	}
+	if n := count(t, other, "SELECT sum(calls) FROM tool_calls"); n != 4 {
+		t.Errorf("%d calls in the database, want 4", n)
+	}
+}
+
+// An error that waiting doesn't fix must not keep every new version out. A lost
+// table is one, and the next version makes it again.
+func TestQuiesceWithABrokenDatabase(t *testing.T) {
+	path, _ := quiesceable(t)
+	other := reopen(t, path, time.Now())
+	if err := other.store.exec("DROP TABLE meta"); err != nil { // every save writes to it
+		t.Fatal(err)
+	}
+	flush(time.Now())
+	if st.saveErr == "" {
+		t.Fatal("the save worked without the table")
+	}
+	if e := invoke(t, "plugin.quiesce", nil); !e.OK || running() {
+		t.Errorf("quiesce: %+v, worker running: %v", e.Error, running())
+	}
+	next := reopen(t, path, time.Now())
+	persist(t, next, time.Now())
+}
+
+// Every request that makes it into the queue is read, also while the plugin
+// stops.
+func TestStopWhileRequestsArrive(t *testing.T) {
+	quiesceable(t)
+	st.Lock() // without a database a stop takes microseconds
+	st.db.store.close()
+	st.db.store = nil
+	st.Unlock()
+	body := mustJSON(t, map[string]any{"Body": []byte("{}")})
+	var senders sync.WaitGroup
+	var end atomic.Bool
+	for range 8 {
+		senders.Go(func() {
+			for !end.Load() {
+				_, _ = interceptBefore(body, time.Now())
+			}
+		})
+	}
+	for range 5000 {
+		stopWorker()
+		startWorker()
+	}
+	end.Store(true)
+	senders.Wait()
+	stopWorker()
+	if n := queued.Load(); n != 0 {
+		t.Errorf("%d bytes were left in a queue nobody reads", n)
 	}
 }
 

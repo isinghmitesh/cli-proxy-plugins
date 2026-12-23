@@ -2,18 +2,21 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 )
 
-// History covers 7 days: one sample per historyStep for the last day, which
-// the 5-hour charts draw, and the last sample in each historyCoarse span
-// before that. history_file keeps it across core restarts.
+// The history in memory, which the status page draws, covers 7 days: one
+// sample per historyStep for the last day, for the 5-hour charts, and the last
+// sample in each historyCoarse span before that. The SQLite database that
+// history_file names keeps every sample for good.
 const (
 	historySpan   = 7 * 24 * time.Hour
 	historyFine   = 24 * time.Hour
@@ -28,11 +31,32 @@ type sample struct {
 	week, short float64
 }
 
-// recordHistory adds a quota read to each account's history. A read in the
-// same step as the previous sample replaces it, so the newest sample is
-// always the latest read. It reports whether a sample was added or an
-// account's history dropped, which is when the history file needs writing.
-// The caller holds st.
+// storedSample is a sample on its way to the database.
+type storedSample struct {
+	account string
+	sample
+	weekResetAt, shortResetAt time.Time
+}
+
+// historySchema's samples hold each account's use in percent. A null use
+// means the provider didn't report the window.
+const historySchema = `
+CREATE TABLE IF NOT EXISTS samples (
+	account TEXT NOT NULL, -- the core's ID for the account
+	at INTEGER NOT NULL, -- unix seconds
+	week REAL,
+	week_resets_at INTEGER, -- unix seconds; null when no window is running
+	short REAL, -- the 5-hour window
+	short_resets_at INTEGER,
+	PRIMARY KEY (account, at)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS samples_at ON samples (at);`
+
+// recordHistory adds a quota read to each account's history. In memory a read
+// in the same step as the previous sample replaces it, so the newest sample is
+// always the latest read. The database gets the first read in each step and
+// every read whose use changed. It reports whether there is something to
+// write. The caller holds st.
 func recordHistory(snap *snapshot) bool {
 	if st.history == nil {
 		st.history = map[string][]sample{}
@@ -45,13 +69,12 @@ func recordHistory(snap *snapshot) bool {
 		}
 		s := sample{at: now, week: usedAt(a.week, now), short: usedAt(a.short, now)}
 		h := st.history[id]
-		if n := len(h); n > 0 && h[n-1].at.Truncate(historyStep).Equal(now.Truncate(historyStep)) {
-			h[n-1] = s
-		} else {
-			h = append(h, s)
+		n := len(h)
+		if n == 0 || !sameStep(h[n-1], s) || h[n-1].week != s.week || h[n-1].short != s.short {
+			st.historyNew = append(st.historyNew, storedSample{id, s, resetOf(a.week, now), resetOf(a.short, now)})
 			changed = true
 		}
-		st.history[id] = thin(h, now)
+		st.history[id] = thin(addSample(h, s), now)
 	}
 	for id := range st.history {
 		if _, ok := snap.accounts[id]; !ok {
@@ -60,6 +83,26 @@ func recordHistory(snap *snapshot) bool {
 		}
 	}
 	return changed
+}
+
+func sameStep(a, b sample) bool {
+	return a.at.Truncate(historyStep).Equal(b.at.Truncate(historyStep))
+}
+
+func addSample(h []sample, s sample) []sample {
+	if n := len(h); n > 0 && sameStep(h[n-1], s) {
+		h[n-1] = s
+		return h
+	}
+	return append(h, s)
+}
+
+// resetOf is when a running window resets, and zero for any other.
+func resetOf(w window, now time.Time) time.Time {
+	if w, running := effective(w, now); running {
+		return w.resetAt
+	}
+	return time.Time{}
 }
 
 // thin drops samples older than historySpan and keeps only the last sample
@@ -112,25 +155,86 @@ func percentOrNil(v float64) any {
 	return v
 }
 
-// openHistory loads the history file when the config names a new one: at
-// startup, or when a reload changes history_file. Samples already in memory
-// are newer, so the file only adds what came before them. Writes go to the
-// same file from then on.
+// One use of the history files at a time. Take it before st.
+var historyFiles sync.Mutex
+
+// historyPaths are the database and the JSON file for a history_file, which
+// names either one. The JSON file is where versions before 0.10.0 kept 7 days
+// of history, and still where it goes without a SQLite library.
+func historyPaths(path string) (db, js string) {
+	ext := filepath.Ext(path)
+	base := strings.TrimSuffix(path, ext)
+	switch strings.ToLower(ext) {
+	case ".db", ".sqlite", ".sqlite3":
+		return path, base + ".json"
+	}
+	return base + ".db", path
+}
+
+// openHistory opens the history when the config names a new file: at startup,
+// or when a reload changes history_file.
 func openHistory(path string, now time.Time) {
+	historyFiles.Lock()
+	defer historyFiles.Unlock()
 	st.Lock()
 	same := st.historyOpen && path == st.historyPath
 	st.Unlock()
-	if same {
-		return
+	if !same {
+		closeHistoryDB()
+		readHistory(path, now)
 	}
+}
+
+// closeHistory writes what's left and closes the database.
+func closeHistory() {
+	saveHistory()
+	historyFiles.Lock()
+	defer historyFiles.Unlock()
+	closeHistoryDB()
+}
+
+func closeHistoryDB() {
+	st.Lock()
+	defer st.Unlock()
+	st.historyDB.close()
+	st.historyDB, st.historyOpen = nil, false
+}
+
+// readHistory opens the database, copies the JSON file into it and loads the
+// last 7 days. Samples already in memory are newer, so the files only add what
+// came before them. The caller holds historyFiles.
+func readHistory(path string, now time.Time) {
 	var saved map[string][]sample
+	var db *sqliteDB
 	var err error
 	if path != "" {
-		saved, err = loadHistory(path, now)
+		dbPath, js := historyPaths(path)
+		var old map[string][]sample
+		var jsErr error
+		old, jsErr = loadHistory(js)
+		db, err = sqliteStore(dbPath, historySchema, func(db *sqliteDB) error {
+			if err := importHistory(db, old); err != nil {
+				return err
+			}
+			saved = map[string][]sample{}
+			return db.query("SELECT account, at, COALESCE(week, -1), COALESCE(short, -1) FROM samples WHERE at >= ? ORDER BY account, at", func(r sqliteRow) {
+				id := r.text(0)
+				saved[id] = addSample(saved[id], sample{at: time.Unix(r.int(1), 0), week: r.float(2), short: r.float(3)})
+			}, now.Add(-historySpan).Unix())
+		})
+		if db == nil {
+			saved = old
+		}
+		if errors.Is(err, errNoSQLite) {
+			err = noDatabase(js)
+		}
+		if err == nil {
+			err = jsErr
+		}
 	}
 	st.Lock()
 	defer st.Unlock()
-	st.historyOpen, st.historyPath, st.historyErr = true, path, ""
+	st.historyOpen, st.historyPath, st.historyDB, st.historyErr = true, path, db, ""
 	if err != nil {
 		st.historyErr = err.Error()
 	}
@@ -143,13 +247,57 @@ func openHistory(path string, now time.Time) {
 			first := h[0].at.Truncate(historyStep)
 			old = old[:sort.Search(len(old), func(i int) bool { return !old[i].at.Before(first) })]
 		}
-		st.history[id] = thin(append(old, h...), now)
+		if h = thin(append(old, h...), now); len(h) > 0 {
+			st.history[id] = h
+		}
 	}
 }
 
-// loadHistory reads a history file, keeping what thin keeps. A missing file
-// is an empty history.
-func loadHistory(path string, now time.Time) (map[string][]sample, error) {
+func noDatabase(js string) error {
+	return fmt.Errorf("%w, so only the last 7 days are kept, in %s. Install SQLite (libsqlite3) and restart the core", errNoSQLite, js)
+}
+
+// importHistory adds the samples the database doesn't have.
+func importHistory(db *sqliteDB, old map[string][]sample) error {
+	var rows []storedSample
+	for id, h := range old {
+		for _, s := range h {
+			rows = append(rows, storedSample{account: id, sample: s})
+		}
+	}
+	return insertSamples(db, "IGNORE", rows)
+}
+
+// insertSamples writes rows in one transaction. When the database already has
+// an account's sample for that second, conflict says which one stays: IGNORE
+// or REPLACE.
+func insertSamples(db *sqliteDB, conflict string, rows []storedSample) error {
+	if len(rows) == 0 {
+		return nil
+	}
+	return db.transaction(func() error {
+		insert, err := db.prepare("INSERT OR " + conflict + " INTO samples (account, at, week, week_resets_at, short, short_resets_at) VALUES (?, ?, ?, ?, ?, ?)")
+		if err != nil {
+			return err
+		}
+		defer insert.close()
+		reset := func(t time.Time) any {
+			if t.IsZero() {
+				return nil
+			}
+			return t.Unix()
+		}
+		for _, r := range rows {
+			if err := insert.run(r.account, r.at.Unix(), percentOrNil(r.week), reset(r.weekResetAt), percentOrNil(r.short), reset(r.shortResetAt)); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// loadHistory reads a JSON history file. A missing file is an empty history.
+func loadHistory(path string) (map[string][]sample, error) {
 	raw, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
 		return nil, nil
@@ -172,9 +320,7 @@ func loadHistory(path string, now time.Time) (map[string][]sample, error) {
 			}
 		}
 		sort.SliceStable(h, func(i, j int) bool { return h[i].at.Before(h[j].at) })
-		if h = thin(h, now); len(h) > 0 {
-			out[id] = h
-		}
+		out[id] = h
 	}
 	return out, nil
 }
@@ -186,15 +332,27 @@ func orUnknown(v *float64) float64 {
 	return *v
 }
 
-// One history file write at a time.
-var historyWrite sync.Mutex
-
-// saveHistory writes the history file. The poller calls it when a sample is
-// added, and shutdown calls it so the newest read, which replaces itself
-// until the next step, survives a restart.
+// saveHistory writes the samples that are new since the last write. The poller
+// calls it when there are some, and shutdown calls it once more. Samples the
+// database can't take stay in memory for the next call, which also tries again
+// to open a database that wouldn't open.
 func saveHistory() {
+	historyFiles.Lock()
+	defer historyFiles.Unlock()
 	st.Lock()
-	path, accounts := st.historyPath, make(map[string][][]any, len(st.history))
+	path, retry := st.historyPath, st.historyOpen && st.historyDB == nil
+	st.Unlock()
+	if path != "" && retry && hasSQLite() {
+		readHistory(path, time.Now())
+	}
+	st.Lock()
+	db, rows := st.historyDB, st.historyNew
+	if path != "" && db == nil && hasSQLite() {
+		st.Unlock()
+		return // readHistory reported why, and the samples wait in memory
+	}
+	st.historyNew = nil
+	accounts := make(map[string][][]any, len(st.history))
 	for id := range st.history {
 		if h := historyOf(id); h != nil {
 			accounts[id] = h
@@ -204,18 +362,28 @@ func saveHistory() {
 	if path == "" {
 		return
 	}
-	raw, err := json.Marshal(map[string]any{"accounts": accounts})
-	if err == nil {
-		historyWrite.Lock()
-		err = replaceFile(path, raw)
-		historyWrite.Unlock()
+	var err error
+	if db != nil {
+		err = insertSamples(db, "REPLACE", rows)
+	} else {
+		_, js := historyPaths(path)
+		var raw []byte
+		if raw, err = json.Marshal(map[string]any{"accounts": accounts}); err == nil {
+			err = replaceFile(js, raw)
+		}
+		if err == nil {
+			err = noDatabase(js)
+		}
 	}
 	st.Lock()
+	defer st.Unlock()
 	st.historyErr = ""
 	if err != nil {
 		st.historyErr = err.Error()
+		if db != nil {
+			st.historyNew = append(rows, st.historyNew...)
+		}
 	}
-	st.Unlock()
 }
 
 // replaceFile writes a temporary file beside path and renames it over path,

@@ -93,7 +93,8 @@ jobs:
           go-version-file: bestbefore/go.mod
 
       # cgo on windows/arm64 needs a MinGW C compiler for ARM64, which the
-      # runner image doesn't include. llvm-mingw provides one.
+      # runner image doesn't include. llvm-mingw provides one. Its CC applies
+      # to the build and to the SQLite test below.
       - name: ARM64 MinGW C compiler
         if: matrix.goos == 'windows' && matrix.goarch == 'arm64'
         env:
@@ -119,6 +120,11 @@ jobs:
           mkdir -p dist
           CGO_ENABLED=1 go build -trimpath -buildmode=c-shared -ldflags "-s -w -X main.pluginVersion=$VERSION" -o "$LIB" .
           rm -f "dist/$PLUGIN_ID.h"
+
+      # The plugin loads the system's SQLite library at run time for its history
+      # database. Check that it works on every target.
+      - name: History database with the system SQLite
+        run: CGO_ENABLED=1 go test -count=1 -run 'TestHistory' .
 
       - name: Download CLIProxyAPI ${{ env.CORE_VERSION }}
         run: |

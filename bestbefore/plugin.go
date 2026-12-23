@@ -50,10 +50,13 @@ var st = struct {
 	lastErrAt  time.Time
 	decisions  []decision          // newest first
 	history    map[string][]sample // by account ID, oldest first
-	// The history file the history in memory was loaded from and is written
-	// to, and the last error reading or writing it.
+	// history_file, its database, the samples the database doesn't have yet,
+	// and the last error reading or writing it. historyDB is nil when it
+	// couldn't be opened. Only the holder of historyFiles uses or changes it.
 	historyOpen bool
 	historyPath string
+	historyDB   *sqliteDB
+	historyNew  []storedSample
 	historyErr  string
 }{}
 
@@ -65,7 +68,7 @@ func handleMethod(method string, body []byte) ([]byte, error) {
 		return okEnvelope(struct{}{})
 	case "plugin.shutdown":
 		stopPoller()
-		saveHistory()
+		closeHistory()
 		return okEnvelope(struct{}{})
 	case "scheduler.pick":
 		return advise(body, time.Now())
@@ -132,7 +135,7 @@ func registration() map[string]any {
 				field("gate_5h", "number", defaultGate5h, "Percent of the 5-hour window at which an account takes no new sessions."),
 				field("gate_7d", "number", defaultGate7d, "Percent of the weekly window at which an account takes no new sessions."),
 				field("tie_hours", "number", defaultTieHours, "Weekly resets this close together count as a tie, and the soonest 5-hour reset wins it."),
-				field("history_file", "string", defaultHistoryFile, "Where the last 7 days of quota use are kept for the status page's charts, so they survive a restart."),
+				field("history_file", "string", defaultHistoryFile, "The SQLite database that keeps each account's quota use. Nothing is deleted from it. The status page charts the last 7 days."),
 			},
 		},
 		"capabilities": map[string]any{

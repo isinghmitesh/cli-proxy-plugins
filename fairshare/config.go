@@ -205,7 +205,7 @@ func parseConfig(raw []byte) (*parsedConfig, error) {
 
 	df := strings.TrimSpace(cfg.DataFile)
 	if df == "" {
-		df = "~/.config/fairshare/usage.jsonl"
+		df = "~/.config/fairshare/usage.db"
 	}
 	df, err := absPath("data_file", df)
 	if err != nil {

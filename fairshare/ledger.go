@@ -3,11 +3,13 @@ package main
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -15,64 +17,181 @@ const (
 	window5h  = 5 * time.Hour
 	window24h = 24 * time.Hour
 	window7d  = 7 * 24 * time.Hour
-	keepFor   = window7d
 )
 
 // event is one finished model call by a team member. Cost is US dollars.
 type event struct {
-	T     int64   `json:"t"` // unix milliseconds
-	User  string  `json:"u"`
-	Model string  `json:"m"`
-	Cost  float64 `json:"c"`
-	In    int64   `json:"in,omitempty"`
-	Out   int64   `json:"out,omitempty"`
-	CR    int64   `json:"cr,omitempty"`
-	CW    int64   `json:"cw,omitempty"`
+	T        int64   `json:"t"` // unix milliseconds
+	User     string  `json:"u"`
+	Model    string  `json:"m"`
+	Cost     float64 `json:"c"`
+	In       int64   `json:"in,omitempty"`
+	Out      int64   `json:"out,omitempty"`
+	CR       int64   `json:"cr,omitempty"`
+	CW       int64   `json:"cw,omitempty"`
+	Provider string  `json:"p,omitempty"`
+	Account  string  `json:"a,omitempty"` // the core's ID for the account that answered
 }
 
-// ledger keeps the last 7 days of events in memory and in a JSON lines file.
-// Each event is appended as it arrives; the file is rewritten without old
-// events when it is loaded and after every 1000 appends.
+// ledger keeps every event in a SQLite database and the last 7 days, which
+// the limits and the page need, in memory. Nothing is ever deleted from the
+// database.
+//
+// The lines file is where versions before 0.17.0 kept their events. Loading
+// copies it into the database. An event goes there only when the database
+// can't take it, so the next load picks it up.
 type ledger struct {
-	path    string
-	events  map[string][]event // by user name, oldest first
-	appends int
+	path   string // data_file
+	lines  string
+	db     *sqliteDB // nil without a SQLite library, and once closed
+	insert *sqliteStmt
+	closed bool
+	events map[string][]event // by user name, oldest first
+}
+
+const ledgerSchema = `
+CREATE TABLE IF NOT EXISTS requests (
+	id INTEGER PRIMARY KEY,
+	at INTEGER NOT NULL, -- unix milliseconds
+	person TEXT NOT NULL,
+	model TEXT NOT NULL,
+	cost REAL NOT NULL, -- US dollars
+	input INTEGER NOT NULL, -- tokens, without cache reads and writes
+	output INTEGER NOT NULL,
+	cache_read INTEGER NOT NULL,
+	cache_write INTEGER NOT NULL,
+	provider TEXT NOT NULL, -- empty for requests before 0.17.0
+	account TEXT NOT NULL -- the same
+);
+CREATE INDEX IF NOT EXISTS requests_at ON requests (at);`
+
+const requestColumns = "at, person, model, cost, input, output, cache_read, cache_write, provider, account"
+
+// ledgerFiles are the database and the lines file for a data_file, which
+// names either one.
+func ledgerFiles(dataFile string) (db, lines string) {
+	ext := filepath.Ext(dataFile)
+	base := strings.TrimSuffix(dataFile, ext)
+	switch strings.ToLower(ext) {
+	case ".db", ".sqlite", ".sqlite3":
+		return dataFile, base + ".jsonl"
+	}
+	return base + ".db", dataFile
 }
 
 func loadLedger(path string, now time.Time) (*ledger, error) {
-	l := &ledger{path: path, events: map[string][]event{}}
+	dbPath, lines := ledgerFiles(path)
+	l := &ledger{path: path, lines: lines}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, fmt.Errorf("fairshare: create data folder: %w", err)
 	}
-	f, err := os.Open(path)
-	if os.IsNotExist(err) {
+	old, err := readLines(lines)
+	if err != nil {
+		return nil, fmt.Errorf("fairshare: read usage file: %w", err)
+	}
+	cutoff := now.Add(-window7d).UnixMilli()
+	l.db, err = sqliteStore(dbPath, ledgerSchema, func(db *sqliteDB) error {
+		if err := importEvents(db, old); err != nil {
+			return err
+		}
+		l.events = map[string][]event{}
+		return db.query("SELECT "+requestColumns+" FROM requests WHERE at >= ? ORDER BY at, id", func(r sqliteRow) {
+			e := eventOf(r)
+			l.events[e.User] = append(l.events[e.User], e)
+		}, cutoff)
+	})
+	if errors.Is(err, errNoSQLite) {
+		fmt.Fprintf(os.Stderr, "fairshare: %v, so usage goes to %s\n", err, lines)
+		l.events = map[string][]event{}
+		for _, e := range old {
+			if e.T >= cutoff {
+				l.events[e.User] = append(l.events[e.User], e)
+			}
+		}
+		for _, evs := range l.events {
+			sort.SliceStable(evs, func(i, j int) bool { return evs[i].T < evs[j].T })
+		}
 		return l, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("fairshare: open usage file: %w", err)
+		return nil, fmt.Errorf("fairshare: open usage database: %w", err)
+	}
+	if l.insert, err = l.db.prepare(insertRequest); err != nil {
+		l.db.close()
+		return nil, fmt.Errorf("fairshare: open usage database: %w", err)
+	}
+	return l, nil
+}
+
+const insertRequest = "INSERT INTO requests (" + requestColumns + ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+
+func (e event) row() []any {
+	return []any{e.T, e.User, e.Model, e.Cost, e.In, e.Out, e.CR, e.CW, e.Provider, e.Account}
+}
+
+func eventOf(r sqliteRow) event {
+	return event{T: r.int(0), User: r.text(1), Model: r.text(2), Cost: r.float(3), In: r.int(4), Out: r.int(5),
+		CR: r.int(6), CW: r.int(7), Provider: r.text(8), Account: r.text(9)}
+}
+
+// readLines reads a lines file, skipping lines cut short by a crash. A
+// missing file has no events.
+func readLines(path string) ([]event, error) {
+	f, err := os.Open(path)
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
 	}
 	defer f.Close()
-	cutoff := now.Add(-keepFor).UnixMilli()
+	var out []event
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 64*1024), 1024*1024)
 	for sc.Scan() {
 		var e event
-		if json.Unmarshal(sc.Bytes(), &e) != nil || e.User == "" || e.T < cutoff {
-			continue
+		if json.Unmarshal(sc.Bytes(), &e) == nil && e.User != "" {
+			out = append(out, e)
 		}
-		l.events[e.User] = append(l.events[e.User], e)
 	}
-	if err := sc.Err(); err != nil {
-		return nil, fmt.Errorf("fairshare: read usage file: %w", err)
+	return out, sc.Err()
+}
+
+// importEvents adds the events the database doesn't have. It counts equal
+// events, so two identical requests both stay, and importing the same file on
+// every load adds nothing.
+func importEvents(db *sqliteDB, evs []event) error {
+	if len(evs) == 0 {
+		return nil
 	}
-	for name := range l.events {
-		evs := l.events[name]
-		sort.SliceStable(evs, func(i, j int) bool { return evs[i].T < evs[j].T })
+	from, to := evs[0].T, evs[0].T
+	for _, e := range evs {
+		from, to = min(from, e.T), max(to, e.T)
 	}
-	if err := l.rewrite(); err != nil {
-		return nil, err
-	}
-	return l, nil
+	return db.transaction(func() error {
+		have := map[event]int{}
+		err := db.query("SELECT "+requestColumns+" FROM requests WHERE at BETWEEN ? AND ?", func(r sqliteRow) {
+			have[eventOf(r)]++
+		}, from, to)
+		if err != nil {
+			return err
+		}
+		insert, err := db.prepare(insertRequest)
+		if err != nil {
+			return err
+		}
+		defer insert.close()
+		for _, e := range evs {
+			if have[e] > 0 {
+				have[e]--
+				continue
+			}
+			if err := insert.run(e.row()...); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 func (l *ledger) add(e event, now time.Time) error {
@@ -81,17 +200,23 @@ func (l *ledger) add(e event, now time.Time) error {
 		sort.SliceStable(evs, func(i, j int) bool { return evs[i].T < evs[j].T })
 	}
 	l.events[e.User] = evs
-	l.prune(now)
-	l.appends++
-	if l.appends >= 1000 {
-		l.appends = 0
-		return l.rewrite()
+	l.forget(now)
+	if l.db != nil {
+		err := l.insert.run(e.row()...)
+		if err == nil {
+			return nil
+		}
+		fmt.Fprintf(os.Stderr, "fairshare: write usage database: %v. The request goes to %s until the next start\n", err, l.lines)
 	}
+	return l.appendLine(e)
+}
+
+func (l *ledger) appendLine(e event) error {
 	line, err := json.Marshal(e)
 	if err != nil {
 		return err
 	}
-	f, err := os.OpenFile(l.path, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
+	f, err := os.OpenFile(l.lines, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
 	if err != nil {
 		return fmt.Errorf("fairshare: append usage: %w", err)
 	}
@@ -103,8 +228,23 @@ func (l *ledger) add(e event, now time.Time) error {
 	return cerr
 }
 
-func (l *ledger) prune(now time.Time) {
-	cutoff := now.Add(-keepFor).UnixMilli()
+// close closes the database. A late event still reaches the lines file.
+func (l *ledger) close() {
+	if l == nil || l.closed {
+		return
+	}
+	l.closed = true
+	if l.db != nil {
+		l.insert.close()
+		l.db.close()
+		l.db = nil
+	}
+}
+
+// forget drops events older than 7 days from memory. They stay in the
+// database.
+func (l *ledger) forget(now time.Time) {
+	cutoff := now.Add(-window7d).UnixMilli()
 	for name, evs := range l.events {
 		i := sort.Search(len(evs), func(i int) bool { return evs[i].T >= cutoff })
 		if i == len(evs) {
@@ -113,38 +253,6 @@ func (l *ledger) prune(now time.Time) {
 			l.events[name] = append([]event(nil), evs[i:]...)
 		}
 	}
-}
-
-// rewrite replaces the file with the events kept in memory.
-func (l *ledger) rewrite() error {
-	tmp := l.path + ".tmp"
-	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
-	if err != nil {
-		return fmt.Errorf("fairshare: rewrite usage file: %w", err)
-	}
-	w := bufio.NewWriter(f)
-	names := make([]string, 0, len(l.events))
-	for name := range l.events {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	for _, name := range names {
-		for _, e := range l.events[name] {
-			line, _ := json.Marshal(e)
-			w.Write(line)
-			w.WriteByte('\n')
-		}
-	}
-	if err := w.Flush(); err != nil {
-		f.Close()
-		os.Remove(tmp)
-		return fmt.Errorf("fairshare: rewrite usage file: %w", err)
-	}
-	if err := f.Close(); err != nil {
-		os.Remove(tmp)
-		return fmt.Errorf("fairshare: rewrite usage file: %w", err)
-	}
-	return os.Rename(tmp, l.path)
 }
 
 // window returns the events in (now-duration, now]. An event can arrive

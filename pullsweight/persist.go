@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,8 +11,10 @@ import (
 )
 
 // schemaVersion is the database layout this plugin writes. A newer layout,
-// from a later version, is moved aside rather than read.
-const schemaVersion = 1
+// from a later version, is moved aside rather than read. Version 2 has the
+// tables of version 1. The number is new because versions of the plugin that
+// write 1 delete old rows, so they must not open a database that keeps them.
+const schemaVersion = 2
 
 // schema is the plugin's database. Hours are Unix times of the hour's start,
 // so datetime(hour, 'unixepoch') reads them. A person is the core's caller
@@ -62,6 +65,7 @@ CREATE TABLE IF NOT EXISTS ctx_savings (
 CREATE TABLE IF NOT EXISTS chats (
   id TEXT PRIMARY KEY, person TEXT NOT NULL, agent TEXT NOT NULL, first INTEGER NOT NULL, last INTEGER NOT NULL,
   requests INTEGER NOT NULL, toolset TEXT NOT NULL, tools INTEGER NOT NULL, rtk_rewritten INTEGER NOT NULL, rtk_last INTEGER NOT NULL) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS chats_last ON chats (last);
 CREATE TABLE IF NOT EXISTS chat_tools (
   chat TEXT NOT NULL, tool TEXT NOT NULL, detail TEXT NOT NULL, calls INTEGER NOT NULL, last INTEGER NOT NULL,
   PRIMARY KEY (chat, tool, detail)) WITHOUT ROWID;
@@ -69,7 +73,8 @@ CREATE TABLE IF NOT EXISTS toolsets (
   id TEXT NOT NULL, pos INTEGER NOT NULL, tool TEXT NOT NULL, bytes INTEGER NOT NULL,
   PRIMARY KEY (id, pos)) WITHOUT ROWID;
 
--- Hashes of call IDs already counted, and when.
+-- Hashes of call IDs already counted, and when. seen is the one table whose
+-- rows go, after a day: it only keeps a resent request from counting twice.
 CREATE TABLE IF NOT EXISTS seen (id TEXT PRIMARY KEY, at INTEGER NOT NULL) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS rtk_seen (id TEXT PRIMARY KEY, at INTEGER NOT NULL) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS reporters (person TEXT PRIMARY KEY, at INTEGER NOT NULL) WITHOUT ROWID;
@@ -141,15 +146,20 @@ func (s dirtySet) merge(o dirtySet) dirtySet {
 	return s
 }
 
-// batch is one write: the rows that changed, copied out of the maps, and
-// the cutoffs for old rows.
+// batch is one write: the rows that changed, copied out of the maps. Every
+// row replaces the one in the database, so it carries full totals.
 type batch struct {
 	keys    dirtySet
-	cut     int64 // drop hours and chats before this Unix time
 	seenCut int64
 	since   int64
 	rows    map[string][][]any // by insert statement
-	chats   map[string][][]any // a chat's chat_tools rows, which replace its old ones
+	chats   map[string]*chat
+	late    []lateRow
+
+	// What writeBatch found in the database, for finish to add to memory.
+	earlier  map[string]*chat // the stored part of chats that weren't in memory
+	toolsets map[string][]offered
+	lateRTK  map[string]use // by chat, from late rows that count
 }
 
 const (
@@ -167,14 +177,15 @@ const (
 	insReporters = "INSERT OR REPLACE INTO reporters VALUES (?,?)"
 )
 
-// takeBatch prunes old data and copies out what changed, for writeBatch.
-// The caller holds st. It returns nil when there is nothing to write.
-func (d *db) takeBatch(now time.Time, keep time.Duration) *batch {
-	d.prune(now, keep)
-	cut := now.Add(-keep).Unix()
-	b := &batch{keys: d.dirty, cut: cut, seenCut: now.Add(-seenTTL).Unix(), since: d.since, rows: map[string][][]any{}, chats: map[string][][]any{}}
-	d.dirty = newDirtySet()
+// takeBatch copies out what changed, for writeBatch. Pass the outcome to
+// finish. The caller holds st. Without a database it only prunes, and returns
+// nil.
+func (d *db) takeBatch(now time.Time) *batch {
+	b := &batch{keys: d.dirty, seenCut: now.Add(-seenTTL).Unix(), since: d.since, rows: map[string][][]any{}, chats: map[string]*chat{},
+		late: d.late, earlier: map[string]*chat{}, toolsets: map[string][]offered{}, lateRTK: map[string]use{}}
+	d.dirty, d.late = newDirtySet(), nil
 	if d.store == nil {
+		d.prune(now)
 		return nil
 	}
 	add := func(stmt string, row ...any) { b.rows[stmt] = append(b.rows[stmt], row) }
@@ -209,17 +220,11 @@ func (d *db) takeBatch(now time.Time, keep time.Duration) *batch {
 		}
 	}
 	for id := range b.keys.chats {
-		c := d.chats[id]
-		if c == nil {
-			continue
+		if c := d.chats[id]; c != nil {
+			cp := *c
+			cp.Used = maps.Clone(c.Used)
+			b.chats[id] = &cp
 		}
-		add(insChats, id, c.Person, c.Client, c.First, c.Last, c.Requests, c.Toolset, c.Tools, c.RTK[0], c.RTK[1])
-		tools := [][]any{}
-		for k, u := range c.Used {
-			tool, detail, _ := strings.Cut(k, "\x00")
-			tools = append(tools, []any{id, tool, detail, u[0], u[1]})
-		}
-		b.chats[id] = tools
 	}
 	for h := range b.keys.toolsets {
 		for i, t := range d.toolsets[h] {
@@ -244,6 +249,37 @@ func (d *db) takeBatch(now time.Time, keep time.Duration) *batch {
 	return b
 }
 
+// finish brings memory in line with a write: what failed goes in the next
+// batch, and after a success memory lets go of what is old. The caller holds
+// st.
+func (d *db) finish(b *batch, err error, now time.Time) {
+	if err != nil {
+		d.dirty = d.dirty.merge(b.keys)
+		d.late = append(b.late, d.late...)
+		return
+	}
+	for id := range b.chats {
+		c := d.chats[id]
+		if c == nil || c.Stored {
+			continue
+		}
+		if o := b.earlier[id]; o != nil {
+			c.absorb(o)
+		}
+		c.Stored = true
+	}
+	for h, tools := range b.toolsets {
+		d.toolsets[h] = tools
+	}
+	for id, u := range b.lateRTK {
+		// A chat that isn't Stored gets these with its earlier part.
+		if c := d.chats[id]; c != nil && c.Stored {
+			c.RTK = c.RTK.plus(u)
+		}
+	}
+	d.prune(now)
+}
+
 // writeBatch writes a batch in one transaction. It runs without st, under
 // storeMu, so the request path and the page never wait for the disk.
 func writeBatch(s *sqliteDB, b *batch) (err error) {
@@ -255,41 +291,29 @@ func writeBatch(s *sqliteDB, b *batch) (err error) {
 			_ = s.exec("ROLLBACK")
 		}
 	}()
-	prune := []string{
-		fmt.Sprintf("DELETE FROM tool_calls WHERE hour + 3599 < %d", b.cut),
-		fmt.Sprintf("DELETE FROM plugin_usage WHERE hour + 3599 < %d", b.cut),
-		fmt.Sprintf("DELETE FROM denials WHERE hour + 3599 < %d", b.cut),
-		fmt.Sprintf("DELETE FROM rtk_commands WHERE hour + 3599 < %d", b.cut),
-		fmt.Sprintf("DELETE FROM rtk_savings WHERE hour + 3599 < %d", b.cut),
-		fmt.Sprintf("DELETE FROM ctx_savings WHERE hour + 3599 < %d", b.cut),
-		fmt.Sprintf("DELETE FROM chats WHERE last < %d", b.cut),
-		"DELETE FROM chat_tools WHERE chat NOT IN (SELECT id FROM chats)",
-		"DELETE FROM toolsets WHERE id NOT IN (SELECT toolset FROM chats)",
-		fmt.Sprintf("DELETE FROM seen WHERE at < %d", b.seenCut),
-		fmt.Sprintf("DELETE FROM rtk_seen WHERE at < %d", b.cut),
-		fmt.Sprintf("DELETE FROM reporters WHERE at < %d", b.cut),
-	}
-	for _, q := range prune {
-		if err := s.exec(q); err != nil {
-			return err
-		}
-	}
 	if err := s.exec(fmt.Sprintf("INSERT OR REPLACE INTO meta VALUES ('since', '%d')", b.since)); err != nil {
 		return err
 	}
-	if len(b.chats) > 0 {
-		del, err := s.prepare("DELETE FROM chat_tools WHERE chat = ?")
-		if err != nil {
-			return err
-		}
-		for id, tools := range b.chats {
-			if err := del.run(id); err != nil {
-				del.close()
+	add := func(stmt string, row ...any) { b.rows[stmt] = append(b.rows[stmt], row) }
+	for id, c := range b.chats {
+		if !c.Stored {
+			o, err := storedChat(s, id)
+			if err != nil {
 				return err
 			}
-			b.rows[insChatTools] = append(b.rows[insChatTools], tools...)
+			if o != nil {
+				c.absorb(o)
+				b.earlier[id] = o
+				if b.toolsets[o.Toolset], err = storedToolset(s, o.Toolset); err != nil {
+					return err
+				}
+			}
 		}
-		del.close()
+		add(insChats, id, c.Person, c.Client, c.First, c.Last, c.Requests, c.Toolset, c.Tools, c.RTK[0], c.RTK[1])
+		for k, u := range c.Used {
+			tool, detail, _ := strings.Cut(k, "\x00")
+			add(insChatTools, id, tool, detail, u[0], u[1])
+		}
 	}
 	for q, rows := range b.rows {
 		st, err := s.prepare(q)
@@ -304,10 +328,90 @@ func writeBatch(s *sqliteDB, b *batch) (err error) {
 		}
 		st.close()
 	}
+	if err := writeLate(s, b); err != nil {
+		return err
+	}
+	if err := s.exec(fmt.Sprintf("DELETE FROM seen WHERE at < %d", b.seenCut)); err != nil {
+		return err
+	}
 	return s.exec("COMMIT")
 }
 
-// openDB opens the database at path and reads it into memory. A file the
+// writeLate adds the commands from local reports that are older than memory
+// holds and weren't counted before to the totals in the database.
+func writeLate(s *sqliteDB, b *batch) error {
+	for _, r := range b.late {
+		dup := false
+		if err := s.query("SELECT 1 FROM rtk_seen WHERE id = ?", func(sqliteRow) { dup = true }, r.seen); err != nil {
+			return err
+		}
+		if dup {
+			continue
+		}
+		rewritten, passed := 0, 1
+		if r.rewritten {
+			rewritten, passed = 1, 0
+			b.lateRTK[r.chat] = b.lateRTK[r.chat].plus(use{1, r.at})
+		}
+		for _, x := range []struct {
+			q    string
+			args []any
+		}{
+			{insRTKSeen, []any{r.seen, r.at}},
+			{"INSERT OR IGNORE INTO rtk_commands VALUES (?,?,?,0,0)", []any{r.key.Hour * 3600, r.key.Person, r.key.Program}},
+			{"UPDATE rtk_commands SET rewritten = rewritten + ?, passed = passed + ? WHERE hour = ? AND person = ? AND program = ?",
+				[]any{rewritten, passed, r.key.Hour * 3600, r.key.Person, r.key.Program}},
+			{"UPDATE chats SET rtk_rewritten = rtk_rewritten + ?, rtk_last = max(rtk_last, ?) WHERE id = ? AND ? = 1", []any{rewritten, r.at, r.chat, rewritten}},
+		} {
+			st, err := s.prepare(x.q)
+			if err != nil {
+				return err
+			}
+			err = st.run(x.args...)
+			st.close()
+			if err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+const chatColumns = "id, person, agent, first, last, requests, toolset, tools, rtk_rewritten, rtk_last"
+
+func chatOf(r sqliteRow) *chat {
+	return &chat{Person: r.text(1), Client: r.text(2), First: r.int(3), Last: r.int(4), Requests: r.int(5),
+		Toolset: r.text(6), Tools: int(r.int(7)), RTK: use{r.int(8), r.int(9)}, Stored: true}
+}
+
+func (c *chat) addTool(tool, detail string, u use) {
+	if c.Used == nil {
+		c.Used = map[string]use{}
+	}
+	c.Used[tool+"\x00"+detail] = u
+}
+
+// storedChat reads one chat from the database, or nil.
+func storedChat(s *sqliteDB, id string) (*chat, error) {
+	var c *chat
+	err := s.query("SELECT "+chatColumns+" FROM chats WHERE id = ?", func(r sqliteRow) { c = chatOf(r) }, id)
+	if err != nil || c == nil {
+		return nil, err
+	}
+	return c, s.query("SELECT tool, detail, calls, last FROM chat_tools WHERE chat = ?", func(r sqliteRow) {
+		c.addTool(r.text(0), r.text(1), use{r.int(2), r.int(3)})
+	}, id)
+}
+
+func storedToolset(s *sqliteDB, id string) ([]offered, error) {
+	var out []offered
+	err := s.query("SELECT tool, bytes FROM toolsets WHERE id = ? ORDER BY pos", func(r sqliteRow) {
+		out = append(out, offered{Name: r.text(0), Bytes: int(r.int(1))})
+	}, id)
+	return out, err
+}
+
+// openDB opens the database at path and reads its last memorySpan into memory. A file the
 // plugin can't read, for example one cut short by a crash or written by a
 // newer version, is renamed aside and the plugin starts empty, so it never
 // keeps the plugin from loading. The returned note says what happened.
@@ -324,7 +428,7 @@ func openDB(path string, now time.Time) (*db, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	if err := load(s, d); err != nil {
+	if err := load(s, d, now); err != nil {
 		s.close()
 		aside := fmt.Sprintf("%s.unreadable-%d", path, now.Unix())
 		for _, ext := range []string{"", "-wal", "-shm"} {
@@ -338,7 +442,7 @@ func openDB(path string, now time.Time) (*db, string, error) {
 		if s, err = sqliteOpen(path); err != nil {
 			return nil, "", err
 		}
-		if err := load(s, d); err != nil {
+		if err := load(s, d, now); err != nil {
 			s.close()
 			return nil, "", err
 		}
@@ -350,8 +454,8 @@ func openDB(path string, now time.Time) (*db, string, error) {
 	return d, "", nil
 }
 
-// load creates the tables if needed and reads them into d.
-func load(s *sqliteDB, d *db) error {
+// load creates the tables if needed and reads the last memorySpan into d.
+func load(s *sqliteDB, d *db, now time.Time) error {
 	if err := s.exec(schema); err != nil {
 		return err
 	}
@@ -364,54 +468,56 @@ func load(s *sqliteDB, d *db) error {
 		if err := s.exec(fmt.Sprintf("INSERT INTO meta VALUES ('schema', '%d')", schemaVersion)); err != nil {
 			return err
 		}
+	case "1":
+		if err := s.exec(fmt.Sprintf("UPDATE meta SET value = '%d' WHERE key = 'schema'", schemaVersion)); err != nil {
+			return err
+		}
 	case fmt.Sprint(schemaVersion):
 	default:
 		return fmt.Errorf("it has database version %s, and this plugin reads version %d", version, schemaVersion)
 	}
+	if err := s.query("SELECT value FROM meta WHERE key = 'since'", func(r sqliteRow) { fmt.Sscan(r.text(0), &d.since) }); err != nil {
+		return err
+	}
+	d.from = now.Add(-memorySpan).Unix() / 3600
+	start := d.from * 3600
 	steps := []struct {
 		q   string
 		row func(r sqliteRow)
 	}{
-		{"SELECT value FROM meta WHERE key = 'since'", func(r sqliteRow) { fmt.Sscan(r.text(0), &d.since) }},
-		{"SELECT hour, person, agent, tool, detail, calls, errors, bytes, denied FROM tool_calls", func(r sqliteRow) {
+		{"SELECT hour, person, agent, tool, detail, calls, errors, bytes, denied FROM tool_calls WHERE hour >= ?1", func(r sqliteRow) {
 			d.hours[aggKey{r.int(0) / 3600, r.text(1), r.text(2), r.text(3), r.text(4)}] = &agg{r.int(5), r.int(6), r.int(7), r.int(8)}
 		}},
-		{"SELECT hour, person, agent, kind, name, calls, errors, bytes, denied FROM plugin_usage", func(r sqliteRow) {
+		{"SELECT hour, person, agent, kind, name, calls, errors, bytes, denied FROM plugin_usage WHERE hour >= ?1", func(r sqliteRow) {
 			d.plugins[pluginKey{r.int(0) / 3600, r.text(1), r.text(2), r.text(3), r.text(4)}] = &agg{r.int(5), r.int(6), r.int(7), r.int(8)}
 		}},
-		{"SELECT hour, person, agent, tool, detail, reason, calls FROM denials", func(r sqliteRow) {
+		{"SELECT hour, person, agent, tool, detail, reason, calls FROM denials WHERE hour >= ?1", func(r sqliteRow) {
 			d.denials[denyKey{r.int(0) / 3600, r.text(1), r.text(2), r.text(3), r.text(4), r.text(5)}] = r.int(6)
 		}},
-		{"SELECT hour, person, program, rewritten, passed FROM rtk_commands", func(r sqliteRow) {
+		{"SELECT hour, person, program, rewritten, passed FROM rtk_commands WHERE hour >= ?1", func(r sqliteRow) {
 			d.rtk[rtkKey{r.int(0) / 3600, r.text(1), r.text(2)}] = &rtkCount{r.int(3), r.int(4)}
 		}},
-		{"SELECT hour, person, tokens, commands FROM rtk_savings", func(r sqliteRow) {
+		{"SELECT hour, person, tokens, commands FROM rtk_savings WHERE hour >= ?1", func(r sqliteRow) {
 			d.saved[savedKey{r.int(0) / 3600, r.text(1)}] = rtkCount{r.int(2), r.int(3)}
 		}},
-		{"SELECT hour, person, session, kind, events, bytes_kept_out, bytes_returned FROM ctx_savings", func(r sqliteRow) {
+		{"SELECT hour, person, session, kind, events, bytes_kept_out, bytes_returned FROM ctx_savings WHERE hour >= ?1", func(r sqliteRow) {
 			d.ctx[ctxKey{r.int(0) / 3600, r.text(1), r.text(2), r.text(3)}] = ctxCount{r.int(4), r.int(5), r.int(6)}
 		}},
-		{"SELECT id, person, agent, first, last, requests, toolset, tools, rtk_rewritten, rtk_last FROM chats", func(r sqliteRow) {
-			d.chats[r.text(0)] = &chat{Person: r.text(1), Client: r.text(2), First: r.int(3), Last: r.int(4), Requests: r.int(5),
-				Toolset: r.text(6), Tools: int(r.int(7)), RTK: use{r.int(8), r.int(9)}}
-		}},
-		{"SELECT chat, tool, detail, calls, last FROM chat_tools", func(r sqliteRow) {
+		{"SELECT " + chatColumns + " FROM chats WHERE last >= ?1", func(r sqliteRow) { d.chats[r.text(0)] = chatOf(r) }},
+		{"SELECT chat, tool, detail, calls, last FROM chat_tools WHERE chat IN (SELECT id FROM chats WHERE last >= ?1)", func(r sqliteRow) {
 			if c := d.chats[r.text(0)]; c != nil {
-				if c.Used == nil {
-					c.Used = map[string]use{}
-				}
-				c.Used[r.text(1)+"\x00"+r.text(2)] = use{r.int(3), r.int(4)}
+				c.addTool(r.text(1), r.text(2), use{r.int(3), r.int(4)})
 			}
 		}},
-		{"SELECT id, tool, bytes FROM toolsets ORDER BY id, pos", func(r sqliteRow) {
+		{"SELECT id, tool, bytes FROM toolsets WHERE id IN (SELECT toolset FROM chats WHERE last >= ?1) ORDER BY id, pos", func(r sqliteRow) {
 			d.toolsets[r.text(0)] = append(d.toolsets[r.text(0)], offered{Name: r.text(1), Bytes: int(r.int(2))})
 		}},
-		{"SELECT id, at FROM seen", func(r sqliteRow) { d.seen[r.text(0)] = r.int(1) }},
-		{"SELECT id, at FROM rtk_seen", func(r sqliteRow) { d.rtkSeen[r.text(0)] = r.int(1) }},
-		{"SELECT person, at FROM reporters", func(r sqliteRow) { d.reported[r.text(0)] = r.int(1) }},
+		{"SELECT id, at FROM seen WHERE at >= ?1", func(r sqliteRow) { d.seen[r.text(0)] = r.int(1) }},
+		{"SELECT id, at FROM rtk_seen WHERE at >= ?1", func(r sqliteRow) { d.rtkSeen[r.text(0)] = r.int(1) }},
+		{"SELECT person, at FROM reporters WHERE at >= ?1", func(r sqliteRow) { d.reported[r.text(0)] = r.int(1) }},
 	}
 	for _, x := range steps {
-		if err := s.query(x.q, x.row); err != nil {
+		if err := s.query(x.q, x.row, start); err != nil {
 			return err
 		}
 	}

@@ -507,7 +507,7 @@ function foot(d) {
   if (h.dropped) bits.push(num(h.dropped) + " went uncounted while the plugin was busy.");
   if (h.failed) bits.push(num(h.failed) + " couldn't be read" + (h.last_error ? ", most recently: " + h.last_error : "") + ".");
   if (h.save_error) bits.push("Saving the usage file failed: " + h.save_error + ".");
-  bits.push("Keeps " + h.retention_days + " days in " + h.data_file + (d.data_since ? ", starting " + day(Date.parse(d.data_since)) : "") + ".");
+  bits.push("Keeps everything in " + h.data_file + (d.data_since ? ", starting " + day(Date.parse(d.data_since)) : "") + ". This page shows up to 30 days.");
   return el("p", "foot", bits.join(" "));
 }
 

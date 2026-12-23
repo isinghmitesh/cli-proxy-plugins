@@ -158,7 +158,6 @@ type health struct {
 	LastErrorAt time.Time `json:"last_error_at,omitzero"`
 	SaveError   string    `json:"save_error,omitempty"`
 	DataFile    string    `json:"data_file"`
-	Retention   int       `json:"retention_days"`
 }
 
 // callerScopeFor matches session.CallerScope in the core
@@ -195,7 +194,7 @@ func buildReport(q url.Values, now time.Time) report {
 
 	st.Lock()
 	defer st.Unlock()
-	out.Health = health{Scanned: st.scanned, Dropped: dropped.Load(), Failed: st.failed, LastError: st.lastErr, LastErrorAt: st.lastErrAt, SaveError: st.saveErr, DataFile: st.cfg.dataFile, Retention: int(st.cfg.keep.Hours() / 24)}
+	out.Health = health{Scanned: st.scanned, Dropped: dropped.Load(), Failed: st.failed, LastError: st.lastErr, LastErrorAt: st.lastErrAt, SaveError: st.saveErr, DataFile: st.cfg.dataFile}
 	d := st.db
 	if d == nil {
 		return out

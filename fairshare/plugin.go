@@ -175,6 +175,7 @@ func registration(schema uint32) map[string]any {
 				field("limit_7d", "number", 0, "Dollars each person may use in any 7 days. 0 means no limit."),
 				field("max_concurrent", "integer", 0, "Requests one person may have running at once. 0 means no limit."),
 				field("rpm", "integer", 0, "Requests one person may start per minute. 0 means no limit."),
+				field("subscriptions_per_month", "number", 0, "Dollars a month for all your subscriptions together. It limits nothing and only admins can read it. 0 means not set."),
 				field("users", "array", []any{}, "People: name and key, plus optional limit_5h, limit_7d, max_concurrent, rpm, models (glob list) and disabled."),
 				field("prices", "array", []any{}, "Your own prices per million tokens: match, input, output, cache_read, cache_write. They win over every other price source."),
 				field("price_sync", "boolean", true, "Download model prices from models.dev when the plugin starts, which happens after every EasyCLIProxyAPI update, and once a day. The download sends no usage data."),
@@ -526,9 +527,14 @@ func handleUsage(body []byte) ([]byte, error) {
 	now := time.Now()
 	st.Lock()
 	defer st.Unlock()
-	u := st.byPrincipl[r.APIKey]
-	if u == nil || st.led == nil || st.cfg == nil {
+	if st.led == nil || st.cfg == nil {
 		return okEnvelope(struct{}{})
+	}
+	// A key that isn't on the people list is recorded without a person. The
+	// event must never hold the key or anything made from it.
+	person := ""
+	if u := st.byPrincipl[r.APIKey]; u != nil {
+		person = u.Name
 	}
 	if r.RequestID != "" {
 		for id, t := range st.seenUsage {
@@ -549,7 +555,7 @@ func handleUsage(body []byte) ([]byte, error) {
 	}
 	p, _ := priceFor(st.cfg, model)
 	cost := (float64(in)*p.Input + float64(out)*p.Output + float64(cr)*p.CacheRead + float64(cw)*p.CacheWrite) / 1e6
-	e := event{T: now.UnixMilli(), User: u.Name, Model: model, Cost: cost, In: in, Out: out, CR: cr, CW: cw,
+	e := event{T: now.UnixMilli(), User: person, Model: model, Cost: cost, In: in, Out: out, CR: cr, CW: cw,
 		Provider: r.Provider, Account: r.AuthID}
 	if err := st.led.add(e, now); err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -628,14 +634,39 @@ type report struct {
 
 	DollarsPerHour float64 `json:"dollars_per_hour"`
 	Projected5hMS  int64   `json:"projected_5h_ms,omitempty"`
+
+	CachingSaved7d float64     `json:"caching_saved_7d"`
+	ByModel        []modelCost `json:"by_model"`
+}
+
+// modelCost is one model's cost and requests over the last 7 days.
+type modelCost struct {
+	Model      string  `json:"model"`
+	Cost7d     float64 `json:"cost_7d"`
+	Requests7d int     `json:"requests_7d"`
+}
+
+// costsByModel lists the highest cost first.
+func costsByModel(used map[string]modelUse) []modelCost {
+	out := make([]modelCost, 0, len(used))
+	for m, u := range used {
+		out = append(out, modelCost{m, u.cost, u.requests})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		a, b := out[i], out[j]
+		return a.Cost7d > b.Cost7d || a.Cost7d == b.Cost7d && a.Model < b.Model
+	})
+	return out
 }
 
 // reportFor needs st locked.
 func reportFor(u *user, now time.Time) report {
 	r := report{Name: u.Name, Disabled: u.Disabled, Limit5h: u.Limit5h, Limit7d: u.Limit7d,
 		MaxConcurrent: u.MaxConcurrent, RPM: u.RPM, Models: u.Models,
-		Fable: u.Fable, FableLimit5h: u.FableLimit5h, FableLimit7d: u.FableLimit7d}
+		Fable: u.Fable, FableLimit5h: u.FableLimit5h, FableLimit7d: u.FableLimit7d, ByModel: []modelCost{}}
 	if st.led != nil {
+		used := st.led.perModel(window7d, now, func(person string) bool { return person == u.Name })
+		r.ByModel, r.CachingSaved7d = costsByModel(used), cachingSaved(st.cfg, used)
 		r.AsOfMS = now.UnixMilli()
 		r.Costs15m, r.Requests15m = st.led.quarters(u.Name, now)
 		r.Costs1h, _ = st.led.split(u.Name, window7d, time.Hour, now)
@@ -669,6 +700,65 @@ func reportFor(u *user, now time.Time) report {
 			r.Running++
 		}
 	}
+	return r
+}
+
+// teamReport adds up every key's requests, with or without a person. Only the
+// management response may have it, never a teammate's.
+type teamReport struct {
+	Rates    *tokenRates `json:"rates,omitempty"`
+	ByModel  []modelCost `json:"by_model"`
+	Unlisted struct {
+		Cost5h         float64 `json:"cost_5h"`
+		Cost7d         float64 `json:"cost_7d"`
+		Requests7d     int     `json:"requests_7d"`
+		CachingSaved7d float64 `json:"caching_saved_7d"`
+	} `json:"unlisted"`
+	CachingSaved7d        float64  `json:"caching_saved_7d"`
+	Cost30d               *float64 `json:"cost_30d,omitempty"`
+	Cost30dFromMS         int64    `json:"cost_30d_from_ms,omitempty"`
+	SubscriptionsPerMonth float64  `json:"subscriptions_per_month"`
+	Accounts              struct {
+		// CompleteSinceMS is when requests by every key started to be recorded.
+		CompleteSinceMS int64          `json:"complete_since_ms"`
+		HoursFromMS     int64          `json:"hours_from_ms"`
+		List            []accountCosts `json:"list"`
+	} `json:"accounts"`
+}
+
+// teamReportFor needs st locked.
+func teamReportFor(now time.Time) teamReport {
+	r := teamReport{ByModel: []modelCost{}}
+	r.Accounts.List = []accountCosts{}
+	if st.cfg == nil || st.led == nil {
+		return r
+	}
+	used := st.led.perModel(window7d, now, nil)
+	r.Rates, r.ByModel, r.CachingSaved7d = ratesOf(st.cfg, used), costsByModel(used), cachingSaved(st.cfg, used)
+
+	// Someone removed from the list keeps their name in the ledger. Their
+	// requests count here, so users and unlisted add up to the team's total.
+	listed := map[string]bool{}
+	for _, u := range st.cfg.users {
+		listed[u.Name] = true
+	}
+	unlisted := func(person string) bool { return !listed[person] }
+	for _, u := range st.led.perModel(window5h, now, unlisted) {
+		r.Unlisted.Cost5h += u.cost
+	}
+	used = st.led.perModel(window7d, now, unlisted)
+	for _, u := range used {
+		r.Unlisted.Cost7d += u.cost
+		r.Unlisted.Requests7d += u.requests
+	}
+	r.Unlisted.CachingSaved7d = cachingSaved(st.cfg, used)
+
+	if m := st.led.last30d(now); m.from > 0 {
+		r.Cost30d, r.Cost30dFromMS = &m.cost, m.from
+	}
+	r.SubscriptionsPerMonth = st.cfg.cfg.SubscriptionsPerMonth
+	r.Accounts.CompleteSinceMS = st.led.since
+	r.Accounts.HoursFromMS, r.Accounts.List = st.led.perAccount(now)
 	return r
 }
 
@@ -722,7 +812,8 @@ func handleManagement(body []byte) ([]byte, error) {
 		out := struct {
 			Users  []report    `json:"users"`
 			Prices priceStatus `json:"prices"`
-		}{Users: []report{}}
+			teamReport
+		}{Users: []report{}, teamReport: teamReportFor(now)}
 		if st.cfg != nil {
 			for _, u := range st.cfg.users {
 				out.Users = append(out.Users, reportFor(u, now))

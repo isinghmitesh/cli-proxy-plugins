@@ -130,6 +130,7 @@ const usagePage = `<!doctype html>
   .overview .trace.volume { flex-grow: 1; height: 54px; margin-bottom: 0; }
   .overview .day .axis { margin-top: 6px; }
   .overview .day b { color: var(--text); font-weight: 550; font-size: 13px; }
+  .overview .day strong { text-align: right; }
   .person .day { --gap: 12px; --amount: 64px; display: flex; gap: var(--gap); align-items: center; }
   .person .trace { flex: 1; }
   .person .day strong { font-size: 13px; font-weight: 550; display: block; text-align: right; }
@@ -167,6 +168,38 @@ const usagePage = `<!doctype html>
   .bar i { display: block; height: 100%; background: var(--ok); }
   .bar i.warn { background: #db911b; } .bar i.full { background: var(--bad); }
   .bar.none { visibility: hidden; }
+  /* An eye button keeps an explanation off the page until the viewer hovers, focuses or taps it. */
+  .titled { display: flex; align-items: center; gap: 4px; }
+  .about { position: relative; display: inline-flex; vertical-align: middle; margin-block: -6px; font-size: 13px; font-weight: 400; letter-spacing: 0; line-height: 1.5; }
+  .eye { display: inline-flex; align-items: center; justify-content: center; width: 26px; min-height: 26px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted); }
+  .eye:hover, .about.open .eye { color: var(--ink); background: var(--soft); }
+  .about .pop { display: none; position: absolute; z-index: 30; top: 100%; left: -6px; margin-top: 6px; width: max-content; max-width: min(360px, 82vw); padding: 11px 13px;
+    border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--text); box-shadow: 0 18px 44px -10px #08101c59; text-align: left; white-space: normal; }
+  .about .pop::before { content: ""; position: absolute; left: 0; right: 0; top: -8px; height: 8px; }
+  .eye:focus-visible + .pop, .about.open .pop { display: block; }
+  @media (hover: hover) { .about:hover .pop { display: block; } }
+  /* The heading of the people list has the eye for every row. Phones have no heading. */
+  .person .pace .about { display: none; }
+
+  .split { display: flex; gap: 2px; height: 12px; border-radius: 3px; overflow: hidden; }
+  .split i { flex: 1 1 0; min-width: 2px; background: var(--k); }
+  .parts { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 8px; font-size: 12px; color: var(--muted); }
+  .parts span { display: inline-flex; align-items: center; gap: 6px; }
+  .parts i { flex: none; width: 9px; height: 9px; border-radius: 2px; background: var(--k); }
+  .parts b, .saved b { color: var(--text); font-weight: 550; }
+  .saved { margin-top: 10px; font-size: 13px; color: var(--muted); }
+  .saved .split { height: 8px; margin-top: 5px; }
+  .saved .parts { margin-top: 5px; }
+  .shares { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 18px 36px; padding: 18px 24px; border-top: 1px solid var(--line); }
+  .shares h3 { margin-bottom: 8px; font-size: 13px; font-weight: 550; }
+  .paid { display: grid; grid-template-columns: minmax(218px, 24%) 1fr; align-items: center; margin-top: 14px; padding: 16px 0; border: 1px solid var(--line); border-radius: 10px; font-size: 13px; color: var(--muted); }
+  .paid > * { padding: 0 24px; }
+  .paid strong { display: block; font-size: 32px; font-weight: 650; letter-spacing: -.04em; line-height: 1.2; color: var(--text); }
+  .paid .pair { display: grid; gap: 10px; }
+  .paid .pair i { display: block; height: 12px; min-width: 2px; margin-top: 4px; border-radius: 3px; background: var(--k); }
+  .paid.unset { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; padding: 12px 24px; }
+  .paid.unset > * { padding: 0; }
+  .paid.unset button { padding: 0 11px; }
   .fable { margin-top: 8px; font-size: 12px; color: var(--muted); }
   .fable b { color: var(--text); font-weight: 550; }
   .fable .amount { white-space: nowrap; }
@@ -200,7 +233,7 @@ const usagePage = `<!doctype html>
   .error { color: var(--bad); }
   .error:empty, .alert:empty { display: none; }
   input[aria-invalid=true] { border-color: var(--bad); }
-  .fablebox { display: grid; gap: 14px; padding-top: 16px; border-top: 1px solid var(--line); }
+  .fablebox, .paidbox { display: grid; gap: 14px; padding-top: 16px; border-top: 1px solid var(--line); }
   .fablebox .check { align-items: flex-start; color: var(--text); font-weight: 500; }
   .fablebox .check input { margin-top: 1px; flex: none; }
   .fablebox .check .help { display: block; margin-top: 2px; }
@@ -257,7 +290,7 @@ const usagePage = `<!doctype html>
   .tip span { opacity: .75; }
   .swatch { display: inline-block; flex: none; width: 16px; border-top: 3px solid var(--k); border-radius: 2px; }
   .swatch.dash { border-top-style: dashed; }
-  .picks { display: flex; gap: 8px; margin: -4px; padding: 4px; overflow-x: auto; scrollbar-width: thin; }
+  .picks { display: grid; grid-template-columns: repeat(auto-fit, minmax(236px, 1fr)); gap: 8px; }
   .picks button { display: grid; flex: 1 0 236px; align-content: start; gap: 4px; white-space: normal; padding: 9px 12px; text-align: left; font-weight: 400; border-color: var(--line); border-radius: 8px; }
   .picks button:hover, .picks button[aria-pressed=true] { border-color: var(--k); }
   .picks button[aria-pressed=true] { box-shadow: 0 0 0 1px var(--k) inset; }
@@ -285,6 +318,8 @@ const usagePage = `<!doctype html>
     .burn .panel { padding: 14px; }
     .totals { padding: 18px; }
     .charts { padding-inline: 14px; }
+    .shares { padding-inline: 18px; }
+    .paid > * { padding: 0 18px; }
     .wrap { padding-inline: 16px; }
     .axis span:nth-child(even):not(:last-child) { display: none; }
   }
@@ -310,6 +345,14 @@ const usagePage = `<!doctype html>
     .totals { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; padding: 14px; border: 0; border-bottom: 1px solid var(--line); }
     .total strong { font-size: 21px; }
     .running { grid-column: 1/-1; border: 0; padding: 0; }
+    .totals > .titled { grid-column: 1/-1; }
+    .shares { padding: 14px; }
+    .paid { grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 14px 0; }
+    .paid > * { padding: 0 14px; }
+    .paid.unset { padding: 12px 14px; }
+    /* On a phone the cards stay one row that scrolls sideways. */
+    .picks { display: flex; margin: -4px; padding: 4px; overflow-x: auto; scrollbar-width: thin; }
+    .person .pace .about { display: inline-flex; }
     .charts { padding-block: 12px; }
     .plot { margin-left: 46px; height: 65px; }
     .plot.volume { height: 43px; }
@@ -397,6 +440,9 @@ const usagePage = `<!doctype html>
 const CFG = "/v8/management/config/plugins/configs/fairshare";
 let selected = "", hours = 24;
 let key = "", admin = false, cfg = null, etag = "", busy = false;
+// The last answer for the whole team. It stays empty for a teammate, and an
+// older plugin leaves some of its fields out.
+let team = {};
 // Whether the model price list is open, kept across refreshes and visits.
 const PRICES_OPEN = "fairshare-prices-open";
 let pricesOpen = false;
@@ -454,7 +500,7 @@ $("#refresh").addEventListener("click", () => { if (!busy) return refresh(); });
 function signOut() {
   opener = "";
   if (editor.open) editor.close();
-  key = ""; admin = false; cfg = null; selected = ""; hours = 24; burn = freshBurn(); burnHover = false;
+  key = ""; admin = false; cfg = null; team = {}; selected = ""; hours = 24; burn = freshBurn(); burnHover = false;
   $("#out").replaceChildren(); $("#bar").hidden = true; $("#who").hidden = true; $("#signin").hidden = false;
   msg("");
 }
@@ -497,13 +543,14 @@ if (fromApp) {
 }
 
 // Usage refreshes every minute while the page is visible, nobody is typing and
-// the dialog is closed. Someone reading a burn-up chart gets one more minute.
+// the dialog is closed. Someone reading a burn-up chart or an explanation gets
+// one more minute.
 let waited = false;
 setInterval(() => {
   if (!key || busy || document.hidden || editor.open) return;
   const a = document.activeElement;
   if (a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA" || a.tagName === "SELECT")) return;
-  waited = burnHover && !waited;
+  waited = (burnHover || aboutShown) && !waited;
   if (waited) return;
   refresh();
 }, 60000);
@@ -569,6 +616,7 @@ async function load(first) {
     etag = (c.headers.get("ETag") || "").replace(/^W\//, "");
     cfg = config;
     if (!Array.isArray(cfg.users)) cfg.users = [];
+    team = data;
     render(data.users, data.prices);
     signedIn("Admin");
     msg("");
@@ -597,6 +645,36 @@ function userStatus(u) {
   return el("span", { className: "status " + s.cls }, s.text);
 }
 
+// An eye button that keeps an explanation off the page until the viewer hovers,
+// focuses or taps it, as on Best Before's page.
+let aboutId = 0, aboutShown = false;
+function about(topic, text) {
+  const pop = el("span", { className: "pop", id: "about" + ++aboutId }, text);
+  pop.setAttribute("role", "tooltip");
+  const eye = svg("svg", { width: 16, height: 16, viewBox: "0 0 16 16", fill: "none", stroke: "currentColor", "stroke-width": 1.7,
+    "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" });
+  eye.append(svg("path", { d: "M1.3 8s2.5-4.6 6.7-4.6S14.7 8 14.7 8s-2.5 4.6-6.7 4.6S1.3 8 1.3 8z" }), svg("circle", { cx: 8, cy: 8, r: 2.1 }));
+  const b = el("button", { type: "button", className: "eye", ariaLabel: "About " + topic }, eye);
+  b.setAttribute("aria-describedby", pop.id);
+  const box = el("span", { className: "about" }, b, pop);
+  // The explanation moves left when it would run past the right edge. It has a
+  // size only while it is displayed, so it is displayed to be measured.
+  const place = () => {
+    pop.style.cssText = "display:block";
+    const r = pop.getBoundingClientRect(), edge = document.documentElement.clientWidth - 8;
+    pop.style.cssText = r.right > edge ? "left:" + (-6 - Math.min(r.right - edge, r.left - 8)) + "px" : "";
+  };
+  const open = on => { box.className = on ? "about open" : "about"; aboutShown = on; };
+  box.onpointerenter = () => { place(); aboutShown = true; };
+  box.onpointerleave = () => { aboutShown = box.className === "about open"; };
+  b.onfocus = () => { place(); aboutShown = true; };
+  b.onblur = () => open(false);
+  b.onclick = () => { open(box.className === "about"); place(); };
+  return box;
+}
+const API_PRICES = "What this use would cost at the providers' pay-per-token prices. The team pays for subscriptions instead.";
+const aboutPace = () => about("the current pace", "The rate uses the last 60 minutes of use at API prices. It drops to zero after 15 minutes without a request that costs anything.");
+
 function pace(u) {
   const rate = u.dollars_per_hour || 0;
   let forecast;
@@ -605,8 +683,87 @@ function pace(u) {
   else if (!rate) forecast = "Idle";
   else if (u.projected_5h_ms) forecast = "5h limit around " + hhmm(new Date(u.projected_5h_ms));
   else forecast = "Stays under 5h limit";
-  return el("div", { className: "pace", title: "The rate uses the last 60 minutes of spend and drops to zero after 15 minutes without a paid request." },
-    el("strong", {}, dollars(rate) + "/hr"), el("span", {}, forecast));
+  return el("div", { className: "pace" }, el("strong", {}, dollars(rate) + "/hr", aboutPace()), el("span", {}, forecast));
+}
+
+const sumOf = parts => parts.reduce((a, p) => a + p.value, 0);
+const swatch = p => { const i = el("i"); i.setAttribute("style", p.style); return i; };
+// One bar cut into parts, [{ name, value, style }]. The words under it name the
+// parts, so screen readers skip the bar.
+function splitBar(parts) {
+  const all = sumOf(parts), bar = el("div", { className: "split" });
+  bar.setAttribute("aria-hidden", "true");
+  for (const p of parts) {
+    if (!(p.value > 0)) continue;
+    const i = swatch({ style: p.style + ";flex-grow:" + p.value / all * 100 });
+    i.title = p.name + " " + dollars(p.value);
+    bar.append(i);
+  }
+  return bar;
+}
+
+// What the last 7 days cost next to what caching took off. Empty without a number.
+function cachingSaved(used, saved) {
+  if (!Number.isFinite(saved) || saved < 0 || used + saved <= 0) return [];
+  const parts = [{ name: "Used", value: used, style: "--k:var(--ink)" }, { name: "Saved", value: saved, style: "--k:var(--ok)" }];
+  return [el("div", { className: "saved" }, "Caching saved ", el("b", {}, dollars(saved)), splitBar(parts),
+    el("div", { className: "parts" }, ...parts.map(p => el("span", {}, swatch(p), p.name))))];
+}
+
+// One bar for the last 7 days with a label for each part, largest first. The
+// smallest parts become Others. Parts that share a color get lighter in turn.
+const PARTS = 6;
+function shareBar(title, items, unlisted) {
+  const parts = items.filter(p => p.value > 0).sort((a, b) => b.value - a.value);
+  const rest = parts.length > PARTS ? parts.splice(PARTS - 1) : [], seen = {};
+  for (const p of parts) {
+    seen[p.color] = (seen[p.color] || 0) + 1;
+    p.style = "--k:" + p.color + ";opacity:" + (1.15 - seen[p.color] * .15).toFixed(2);
+  }
+  if (rest.length) parts.push({ name: "Others", value: sumOf(rest), style: "--k:var(--muted);opacity:.3" });
+  if (unlisted > 0) parts.push({ name: "Keys not on the list", value: unlisted, style: "--k:repeating-linear-gradient(135deg,var(--muted) 0 2px,transparent 2px 5px)" });
+  const all = sumOf(parts);
+  if (!all) return null;
+  const share = v => v / all < .01 ? "<1%" : Math.round(v / all * 100) + "%";
+  return el("div", {}, el("h3", {}, title), splitBar(parts),
+    el("div", { className: "parts" }, ...parts.map(p => el("span", {}, swatch(p), p.name + " ", el("b", {}, dollars(p.value)), " " + share(p.value)))));
+}
+
+// Who and what used the last 7 days. One person's view has only the models.
+function shares(users, personal) {
+  const models = personal ? users[0]?.by_model : team.by_model, bars = [];
+  if (!personal) bars.push(shareBar("Last 7 days by person", users.map(u => ({ name: u.name, value: u.spend_7d, color: personColor(u, users) })), team.unlisted?.cost_7d));
+  if (Array.isArray(models)) bars.push(shareBar("Last 7 days by model", models.map(m => ({ name: m.model, value: m.cost_7d, color: "var(--ink)" }))));
+  const shown = bars.filter(b => b);
+  return shown.length ? [el("div", { className: "shares" }, ...shown)] : [];
+}
+
+// What the subscriptions cost next to what the team used at API prices. The
+// multiple waits for 30 days of history.
+function subscriptions(users) {
+  const paid = team.subscriptions_per_month, used = team.cost_30d, from = team.cost_30d_from_ms;
+  if (![paid, used, from].every(v => Number.isFinite(v)) || from <= 0) return [];
+  // cost_30d_from_ms is the first request inside the 30 days, so it can't show
+  // that they are complete. They are 30 days after every key was first recorded.
+  const since = team.accounts?.complete_since_ms, ready = (since > 0 ? since : from) + 30 * DAY;
+  const full = (users[0]?.as_of_ms || Date.now()) >= ready;
+  const date = t => new Date(t).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+  const usedText = (full ? "Used in the last 30 days, " : "Used since " + date(from) + ", ") + dollars(used) + " at API prices";
+  if (!(paid > 0)) {
+    const add = el("button", { type: "button", textContent: "Add what the subscriptions cost", ariaHasPopup: "dialog", onclick: () => editDefaults("subscriptions") });
+    openers.set("subscriptions", add);
+    return [el("div", { className: "paid unset" }, el("span", {}, usedText), add)];
+  }
+  const row = (label, value, color) => {
+    const i = el("i");
+    i.setAttribute("style", "--k:" + color + ";width:" + value / Math.max(paid, used) * 100 + "%");
+    return el("div", {}, label, i);
+  };
+  const n = used / paid, times = n > 0 && n < .1 ? "<0.1" : n < 10 ? String(+n.toFixed(1)) : count(Math.round(n));
+  return [el("div", { className: "paid" },
+    full ? el("div", {}, el("strong", {}, times + "x"), "what the subscriptions cost")
+      : el("div", {}, "From " + date(ready) + " this shows how many times the subscription cost was used."),
+    el("div", { className: "pair" }, row("Subscriptions, " + usdLimit(paid) + " a month", paid, "var(--volume)"), row(usedText, used, "var(--ink)")))];
 }
 
 function totals(users, personal) {
@@ -618,7 +775,10 @@ function totals(users, personal) {
     if (person) box.append(el("span", { className: "small" }, cap(limit)), progress(spend, limit));
     const n = sum("requests_" + field);
     box.append(el("div", { className: "muted" }, count(n) + (n === 1 ? " request" : " requests")));
+    const other = person ? 0 : team.unlisted?.["cost_" + field] || 0;
+    if (other > 0) box.append(el("div", { className: "small" }, "Plus " + dollars(other) + " by keys not on the list"));
     if (person && showFable(person, field)) box.append(fableMeter(person, field));
+    if (field === "7d") box.append(...cachingSaved(spend + other, person ? person.caching_saved_7d : team.caching_saved_7d));
     return box;
   }
   const live = el("div", { className: "running" }, el("b", {}, person ? running(person) : count(sum("running"))), "running now");
@@ -629,7 +789,8 @@ function totals(users, personal) {
     if (person.rpm) live.append(el("div", { className: "models" }, "Max " + person.rpm + " per minute"));
     if (person.models?.length) live.append(el("div", { className: "models" }, "Models: " + person.models.join(", ")));
   }
-  const box = el("div", { className: "totals" }, total("Last 5 hours", "5h"), total("Last 7 days", "7d"));
+  const box = el("div", { className: "totals" }, el("div", { className: "titled" }, "Use at API prices", about("API prices", API_PRICES)),
+    total("Last 5 hours", "5h"), total("Last 7 days", "7d"));
   if (person) box.append(pace(person));
   box.append(live);
   return box;
@@ -678,7 +839,7 @@ function plot(values, cost) {
   }
   const width = values.length * 10;
   const chart = svg("svg", { viewBox: "0 0 " + width + " 100", preserveAspectRatio: "none", role: "img",
-    "aria-label": (cost ? "Spend" : "Requests") + " per 10 minutes. Peak " + (cost ? dollars(peak) : count(peak)) + "." });
+    "aria-label": (cost ? "Use at API prices" : "Requests") + " per 10 minutes. Peak " + (cost ? dollars(peak) : count(peak)) + "." });
   const heights = values.map(v => v / max * 100);
   if (cost) {
     const points = heights.map((h, i) => (i * 10 + 5) + "," + (100 - h)).join(" ");
@@ -744,7 +905,7 @@ function charts(users, hours) {
   reset();
   if (!bins.some(b => b.requests)) spend.box.append(el("span", { className: "quiet" }, "No requests in the last " + hours + " hours"));
   return el("div", { className: "charts" },
-    el("div", { className: "line" }, el("b", {}, "Spend"), costLabel), spend.box,
+    el("div", { className: "line" }, el("b", {}, "Use at API prices"), costLabel), spend.box,
     el("div", { className: "line volume" }, el("b", {}, "Requests"), requestLabel), requests.box, axis, inspect);
 }
 
@@ -772,18 +933,19 @@ function hourly(users) {
   return bins;
 }
 
-// Requests per local hour as bars, on the running total's time scale.
-function hourBars(bins, x) {
-  const max = chartMax(Math.max(...bins.map(b => b.requests)), false);
-  const trace = el("div", { className: "trace volume" });
-  for (const f of [0, 1]) {
-    const tick = el("div", { className: "tick" }, el("span", {}, tickValue(max * f)));
+// Dollars or requests per local hour as bars. The hours come from costs_15m:
+// costs_1h is cut on UTC hours, which start at half past in India.
+function hourBars(bins, x, field) {
+  const cost = field === "cost", max = chartMax(Math.max(...bins.map(b => b[field])), cost);
+  const trace = el("div", { className: "trace" + (cost ? "" : " volume") });
+  for (const f of cost ? [0, .5, 1] : [0, 1]) {
+    const tick = el("div", { className: "tick" }, el("span", {}, (cost ? "$" : "") + tickValue(max * f)));
     tick.style.bottom = f * 100 + "%";
     trace.append(tick);
   }
   const chart = svg("svg", { viewBox: "0 0 100 100", preserveAspectRatio: "none", "aria-hidden": "true" });
   for (const b of bins) {
-    const left = x(b.from), width = x(b.to) - left, h = b.requests / max * 100;
+    const left = x(b.from), width = x(b.to) - left, h = b[field] / max * 100;
     chart.append(svg("rect", { x: left + width * .15, y: 100 - h, width: width * .7, height: h, rx: width * .07, fill: "currentColor" }));
   }
   const band = el("div", { className: "hour", hidden: true });
@@ -791,19 +953,23 @@ function hourBars(bins, x) {
   return { trace, band };
 }
 
-function dayChart(bins, name, sharedMax) {
-  const total = bins.at(-1).total, max = sharedMax || chartMax(total, true);
-  const x = t => (t - bins[0].from) / 86400000 * 100;
-  const trace = el("div", { className: "trace" });
-  const times = el("div", { className: "axis" });
+// A person's running total for a row in the people list. The rows share one
+// scale, so where the lines end compares people.
+function totalLine(bins, x, max) {
   const chart = svg("svg", { viewBox: "0 0 100 100", preserveAspectRatio: "none", "aria-hidden": "true" });
-  if (!sharedMax) {
-    for (const f of [0, .5, 1]) {
-      const tick = el("div", { className: "tick" }, el("span", {}, "$" + tickValue(max * f)));
-      tick.style.bottom = f * 100 + "%";
-      trace.append(tick);
-    }
-  }
+  const points = "0,100 " + bins.map(b => x(b.to) + "," + (100 - b.total / max * 100)).join(" ");
+  chart.append(svg("polygon", { points: points + " 100,100", fill: "currentColor", opacity: .07 }),
+    svg("polyline", { points, fill: "none", stroke: "currentColor", "stroke-width": 2,
+      "stroke-linejoin": "round", "vector-effect": "non-scaling-stroke" }));
+  const band = el("div", { className: "hour", hidden: true });
+  return { trace: el("div", { className: "trace" }, chart, band), band };
+}
+
+function dayChart(bins, name, sharedMax) {
+  const total = bins.at(-1).total;
+  const x = t => (t - bins[0].from) / 86400000 * 100;
+  const { trace, band } = sharedMax ? totalLine(bins, x, sharedMax) : hourBars(bins, x, "cost");
+  const times = el("div", { className: "axis" });
   for (const b of bins) {
     const t = new Date(b.from);
     if (t.getHours() % 4 || t.getMinutes() || x(b.from) < 5 || x(b.from) > 85) continue;
@@ -812,18 +978,13 @@ function dayChart(bins, name, sharedMax) {
     times.append(label);
   }
   times.append(el("span", {}, "Now"));
-  const points = "0,100 " + bins.map(b => x(b.to) + "," + (100 - b.total / max * 100)).join(" ");
-  chart.append(svg("polygon", { points: points + " 100,100", fill: "currentColor", opacity: .07 }),
-    svg("polyline", { points, fill: "none", stroke: "currentColor", "stroke-width": 2,
-      "stroke-linejoin": "round", "vector-effect": "non-scaling-stroke" }));
-  const band = el("div", { className: "hour", hidden: true });
   const tip = el("output", { hidden: true });
   const last = bins.length - 1;
   // The rows in the people list are too short for a second chart.
-  const volume = sharedMax ? null : hourBars(bins, x);
+  const volume = sharedMax ? null : hourBars(bins, x, "requests");
   const requestLabel = el("output");
   const inspect = el("input", { type: "range", className: "inspect", min: 0, max: last, value: last,
-    ariaLabel: name + ", hourly spend " + (volume ? "and requests " : "") + "over the last 24 hours, total " + dollars(total) });
+    ariaLabel: name + ", hourly use at API prices " + (volume ? "and requests " : "") + "over the last 24 hours, total " + dollars(total) });
   function read(i) {
     const b = bins[i], left = x(b.from), right = x(b.to);
     const from = new Date(b.from), to = new Date(b.to);
@@ -860,7 +1021,6 @@ function dayChart(bins, name, sharedMax) {
   // Handle pointers on the plot so taps match even a partial hour. Both
   // plots and the label between them share one area, so moving from one
   // plot to the other keeps the hour selected.
-  trace.append(chart, band);
   const area = volume
     ? el("div", { className: "plots" }, trace, el("div", { className: "line volume" }, el("b", {}, "Requests"), requestLabel), volume.trace)
     : trace;
@@ -873,7 +1033,8 @@ function dayChart(bins, name, sharedMax) {
   reset();
   area.append(inspect);
   return el("div", { className: "day" },
-    el("div", { className: "line" }, tip, el("b", {}, sharedMax ? "Last 24 hours" : "Running total · last 24 hours"), el("strong", {}, dollars(total))),
+    el("div", { className: "line" }, tip, el("b", {}, sharedMax ? "Last 24 hours" : "Use at API prices per hour"),
+      el("strong", {}, ...(sharedMax ? [] : [el("span", { className: "small" }, "Last 24 hours ")]), dollars(total))),
     area, times);
 }
 
@@ -887,6 +1048,8 @@ const MIN = 60000, HOUR = 60 * MIN, DAY = 24 * HOUR;
 const freshBurn = () => ({ span: "7d", unit: "pct", pick: "", pin: null, zoom: null, table: false, scroll: 0 });
 let burn = freshBurn(), burnHover = false, burnBox = null, burnRow = null;
 const LINE_COLORS = ["var(--c1)", "var(--c2)", "var(--c3)", "var(--c4)"];
+// A person keeps their color while others come and go: it follows the config's order.
+const personColor = (u, users) => LINE_COLORS[(cfg ? cfg.users : users).findIndex(x => x.name === u.name)] || "var(--muted)";
 const dayHour = t => new Date(t).toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit" });
 
 // Bucket costs as a running total from the start of the span, [[time, dollars]].
@@ -977,7 +1140,7 @@ function burnChart(lines, span, pct) {
   const unzoom = el("button", { type: "button", className: "slim unzoom", textContent: "Reset zoom", hidden: true, onclick: () => { zoomTo(null); box.focus({ preventScroll: true }); } });
   const fig = el("div", { className: "tc" }, box, tip, unzoom);
   box.setAttribute("role", "img");
-  box.setAttribute("aria-label", (span === "7d" ? "Spend over the last 7 days and the next 7" : "Rolling 5-hour spend over the last 24 hours and the next 5") + ". " +
+  box.setAttribute("aria-label", (span === "7d" ? "Use at API prices over the last 7 days and the next 7" : "Rolling 5-hour use at API prices over the last 24 hours and the next 5") + ". " +
     lines.map(l => l.name + ": " + format(l, l.used) + " now, " + burnText(l, span)).join(". ") + ". Arrow keys read the values.");
   let marks = [], show = () => {}, hide = () => {}, keys = () => {}, hovered = "";
 
@@ -1146,9 +1309,6 @@ function burnTable(lines, span, pct) {
 const keepScroll = () => { if (burnRow) burnRow.scrollLeft = burn.scroll; };
 function burnUp(users) {
   const section = el("section", { className: "burn" });
-  // A person keeps their color while others come and go: it follows the config's order.
-  const order = cfg ? cfg.users.map(u => u.name) : users.map(u => u.name);
-  const color = u => LINE_COLORS[order.indexOf(u.name)] || "var(--muted)";
   function draw() {
     burnHover = false;
     const { span } = burn, active = users.filter(u => !u.disabled && u.costs_1h && u.rolling_5h);
@@ -1166,12 +1326,14 @@ function burnUp(users) {
     controls.append(el("div", { className: "period" }, toggle("span", "5h", "5h", "5-hour limit"), toggle("span", "7d", "7d", "7-day limit")));
     const head = el("div", { className: "heading" }, el("h2", {}, "Burn-up"), controls);
     if (!shown.length) return section.replaceChildren(head, el("div", { className: "empty" }, "Nobody has an active key."));
-    const lines = shown.map(u => burnLine(u, span, color(u)));
+    // Whoever is at a limit or reaches one first comes first. The rest keep their order.
+    const due = u => u.blocked_until ? 0 : firstLimit(u)?.at || Infinity;
+    const lines = shown.map(u => [due(u), u]).sort(([a], [b]) => a === b ? 0 : a - b).map(([, u]) => burnLine(u, span, personColor(u, users)));
     if (!lines.some(l => l.name === burn.pick)) burn.pick = "";
     const one = lines.length === 1, chart = burn.table ? null : burnChart(lines, span, pct);
     const key = (cls, style, words) => { const i = el("i", { className: cls }); i.setAttribute("style", style); return el("span", {}, i, words); };
     const keys = el("div", { className: "keys" },
-      key("swatch", "--k:var(--text)", span === "7d" ? "Spent since 7 days ago" : "Spent in the 5 hours before"),
+      key("swatch", "--k:var(--text)", (span === "7d" ? "Used since 7 days ago" : "Used in the 5 hours before") + ", at API prices"),
       key("swatch dash", "--k:var(--text)", span === "7d" ? "At the pace of the last 24 hours" : "At the pace of the last hour"));
     if (span === "7d" && (pct || limited.length)) keys.append(key("swatch dash", "--k:var(--muted);border-top-style:dotted", "Even pace"));
     const left = el("div", {}, chart ? chart.fig : burnTable(lines, span, pct));
@@ -1222,16 +1384,18 @@ function overview(users) {
   const buttons = periods.map(h => el("button", { type: "button", ariaLabel: "Last " + h + " hours",
     onclick: () => { hours = h; draw(); } }, h + "h"));
   filters.append(el("div", { className: "period" }, ...buttons));
+  const paid = el("div");
   function draw() {
     buttons.forEach((b, i) => b.setAttribute("aria-pressed", String(hours === periods[i])));
-    const view = selected ? users.filter(u => u.name === selected) : users;
+    const view = selected ? users.filter(u => u.name === selected) : users, personal = !admin || !!selected;
     const graph = hours === 24 && view.length
       ? dayChart(hourly(view), selected || (admin ? "Whole team" : view[0].name))
       : charts(view, hours);
-    panel.replaceChildren(totals(view, !admin || !!selected), graph);
+    panel.replaceChildren(totals(view, personal), graph, ...shares(view, personal));
+    paid.replaceChildren(...(personal ? [] : subscriptions(view)));
   }
   draw();
-  return el("section", {}, el("div", { className: "heading" }, el("h1", {}, admin ? "Team usage" : "Your usage"), filters), panel);
+  return el("section", {}, el("div", { className: "heading" }, el("h1", {}, admin ? "Team usage" : "Your usage"), filters), panel, paid);
 }
 
 const untilText = iso => {
@@ -1258,10 +1422,22 @@ function fableMeter(u, field, button) {
     button ? el("span", {}, limit ? " " : " · ") : "", button || cap(limit)), progress(spend, limit));
 }
 
-// ok, warn (80% or more of a limit), bad (at a limit) or off (disabled).
+// The first limit a person reaches at their current pace, or null. The plugin
+// works out the 5h time. The 7d time is where their burn-up line meets the limit.
+function firstLimit(u) {
+  if (u.disabled || u.blocked_until) return null;
+  const five = u.projected_5h_ms, week = u.limit_7d > 0 && u.costs_1h && u.rolling_5h ? burnLine(u, "7d").hit : 0;
+  if (five && !(week && week < five)) return { at: five, text: "5h limit at " + hhmm(new Date(five)) };
+  return week ? { at: week, text: "7d limit " + dayHour(week) } : null;
+}
+
+// off (disabled), bad (at a limit), warn (reaches a limit at this pace, or is
+// at 80% or more of one) or ok.
 function stateOf(u) {
   if (u.disabled) return { cls: "off", text: "Disabled" };
   if (u.blocked_until) return { cls: "bad", text: "At limit until " + untilText(u.blocked_until) };
+  const next = firstLimit(u);
+  if (next) return { cls: "warn", text: next.text };
   if (Math.max(pct(u.spend_5h, u.limit_5h), pct(u.spend_7d, u.limit_7d)) >= 80) return { cls: "warn", text: "Near limit" };
   return { cls: "ok", text: "OK" };
 }
@@ -1282,6 +1458,8 @@ const LIMITS = [
   { field: "fable_limit_5h", label: "Fable 5-hour limit ($)", dollars: true, fable: true },
   { field: "fable_limit_7d", label: "Fable 7-day limit ($)", dollars: true, fable: true },
 ];
+// Not a limit, but the team defaults save it with them.
+const SUBSCRIPTIONS = { field: "subscriptions_per_month", label: "Subscriptions ($ a month)", dollars: true };
 const limitText = (v, dollars) => v > 0 ? (dollars ? usdLimit(v) : String(v)) : "no limit";
 const valueOf = input => String(input.value ?? "").trim();
 
@@ -1421,19 +1599,29 @@ function confirmRemove(name, form, remove) {
   back.focus();
 }
 
-// The team defaults apply to everyone without their own limit.
-function editDefaults() {
-  const fields = limitFields(f => cfg[f], "No limit", () => "");
+// The team defaults apply to everyone without their own limit. from is the
+// button that opened them.
+function editDefaults(from = "defaults") {
+  const limits = limitFields(f => cfg[f], "No limit", () => "");
+  // An older plugin doesn't know this setting, so it doesn't get the box.
+  const paid = Number.isFinite(team.subscriptions_per_month)
+    ? { ...SUBSCRIPTIONS, ...boxField(SUBSCRIPTIONS.label, numInput(cfg.subscriptions_per_month, "Not set"), "What the team pays for all its subscriptions together. The page compares it with use at API prices.") } : null;
+  const fields = paid ? [...limits, paid] : limits;
   const fable = checkbox("Fable allowed", cfg.fable !== false, "For people without their own Fable setting.");
   const start = values(fields) + fable.input.checked;
   openDialog({
-    from: "defaults", title: "Team defaults", submit: "Save defaults",
+    from, title: "Team defaults", submit: "Save defaults",
     intro: "People without their own limit get these. Empty or 0 means no limit.",
-    body: dialogBody(fields, fable),
+    body: [...dialogBody(limits, fable), ...(paid ? [el("div", { className: "paidbox" }, paid.node)] : [])],
     check: () => checkFields(fields),
     dirty: () => values(fields) + fable.input.checked !== start,
-    save: () => saveDefaults(Object.fromEntries(fields.map(f => [f.field, valueOf(f.input)])), fable.input.checked),
-    focus: fields[0].input,
+    save: async () => {
+      const saved = await saveDefaults(Object.fromEntries(fields.map(f => [f.field, valueOf(f.input)])), fable.input.checked);
+      // Once there is a cost, the button that asked for it is gone.
+      if (saved && !openers.has(opener)) opener = "defaults";
+      return saved;
+    },
+    focus: (from === "subscriptions" && paid ? paid : fields[0]).input,
   });
 }
 
@@ -1522,6 +1710,7 @@ function limitButton(u, field, short) {
 function render(users, prices) {
   const out = $("#out");
   openers = new Map();
+  aboutShown = false;
   // A redraw replaces the chart, so keyboard focus goes to the new one.
   const reading = burnBox && document.activeElement === burnBox;
   out.replaceChildren(overview(users));
@@ -1536,12 +1725,14 @@ function peopleList(users) {
   const out = $("#out");
   const flags = el("div", { className: "flags" });
   const at = users.filter(u => !u.disabled && u.blocked_until).length;
-  const near = users.filter(u => stateOf(u).cls === "warn").length;
+  const due = users.filter(u => firstLimit(u)).length;
+  const near = users.filter(u => stateOf(u).cls === "warn").length - due;
   if (at) flags.append(el("span", { className: "status bad" }, at + " at limit"));
+  if (due) flags.append(el("span", { className: "status warn" }, due + " will reach a limit"));
   if (near) flags.append(el("span", { className: "status warn" }, near + " near limit"));
   const fableAt = users.filter(u => fableState(u)?.cls === "bad").length;
   if (fableAt) flags.append(el("span", { className: "status bad" }, fableAt + " at Fable limit"));
-  const defaults = el("button", { type: "button", textContent: "Defaults", ariaHasPopup: "dialog", onclick: editDefaults });
+  const defaults = el("button", { type: "button", textContent: "Defaults", ariaHasPopup: "dialog", onclick: () => editDefaults() });
   const add = el("button", { type: "button", className: "primary", textContent: "+ Add person", ariaHasPopup: "dialog", onclick: addPerson });
   openers.set("defaults", defaults);
   openers.set("add", add);
@@ -1551,8 +1742,8 @@ function peopleList(users) {
   const days = users.map(u => hourly([u]));
   const max = Math.max(...days.map(bins => bins.at(-1).total)) || 1;
   const scale = el("div", { className: "line" }, "Last 24 hours", el("span", {}, "$0 to " + dollars(max)));
-  const labels = el("div", { className: "columns labels" }, "Person", scale, ...["Current pace", "Last 5 hours", "Last 7 days"].map(
-    label => el("span", { className: "metric" }, label)),
+  const labels = el("div", { className: "columns labels" }, "Person", scale, el("span", { className: "metric" }, "Current pace", aboutPace()),
+    ...["Last 5 hours", "Last 7 days"].map(label => el("span", { className: "metric" }, label)),
     el("span", { className: "metric calls" }, "Requests 5h / 7d"), el("span", { className: "metric" }, "Running"));
   out.append(el("div", { className: "people" }, labels, ...users.map((u, i) => personRow(u, days[i], max))));
 }
@@ -1614,7 +1805,7 @@ function setNum(obj, field, value) {
 // The plugin rejects the whole config if a limit is negative or a count is not
 // a whole number, so check before saving. Empty means "use the default".
 function invalid(vals) {
-  for (const l of LIMITS) {
+  for (const l of [...LIMITS, SUBSCRIPTIONS]) {
     const v = vals[l.field], whole = !l.dollars;
     if (v === "" || v === null || v === undefined) continue;
     const n = Number(v);
@@ -1663,7 +1854,7 @@ async function saveDefaults(vals, fableOn) {
   const err = invalid(vals);
   if (err) { msg(err, "err"); return false; }
   const next = structuredClone(cfg);
-  for (const l of LIMITS) if (l.field in vals) setNum(next, l.field, vals[l.field]);
+  for (const l of [...LIMITS, SUBSCRIPTIONS]) if (l.field in vals) setNum(next, l.field, vals[l.field]);
   if (fableOn === true) delete next.fable; else if (fableOn === false) next.fable = false;
   const saved = await put(next);
   if (saved) msg("Defaults saved.", "ok");

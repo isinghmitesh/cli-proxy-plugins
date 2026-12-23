@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -202,6 +203,124 @@ func TestUsageStored(t *testing.T) {
 	for _, e := range got {
 		if e.Provider != "claude" || e.Account != "claude-a@example.com.json" || e.User != "alice" || e.In != 100 || e.Out != 5 {
 			t.Errorf("stored %+v", e)
+		}
+	}
+}
+
+// The database keeps the time it started to get every key's requests, so a
+// restart doesn't move it.
+func TestLedgerSince(t *testing.T) {
+	now := time.Now()
+	later := now.Add(48 * time.Hour)
+	path := filepath.Join(t.TempDir(), "usage.db")
+	l := openLedger(t, path, now)
+	stored(t, l)
+	if l.since != now.UnixMilli() {
+		t.Errorf("first start: %d, want %d", l.since, now.UnixMilli())
+	}
+	l.close()
+	l = openLedger(t, path, later)
+	if l.since != now.UnixMilli() {
+		t.Errorf("second start: %d, want %d", l.since, now.UnixMilli())
+	}
+	// A database that can't take the time still opens, and the start stands in.
+	if err := l.db.exec("DROP TABLE marks; CREATE VIEW marks AS SELECT 'other' AS name, 1 AS at"); err != nil {
+		t.Fatal(err)
+	}
+	l.close()
+	if l = openLedger(t, path, later); l.since != later.UnixMilli() {
+		t.Errorf("without a place to save it: %d, want %d", l.since, later.UnixMilli())
+	}
+}
+
+// Requests without a person survive the lines file too.
+func TestLinesFileKeepsUnlisted(t *testing.T) {
+	if !hasSQLite() {
+		t.Skip("this system has no SQLite library")
+	}
+	sqliteAvailable = false
+	defer func() { sqliteAvailable = true }()
+	now := time.Now()
+	path := filepath.Join(t.TempDir(), "usage.db")
+	e := event{T: now.UnixMilli(), Model: "m", Cost: 2, Provider: "claude", Account: "a.json"}
+	if err := openLedger(t, path, now).add(e, now); err != nil {
+		t.Fatal(err)
+	}
+	if l := openLedger(t, path, now); len(l.events[""]) != 1 || l.events[""][0] != e || l.last30d(now).from != 0 {
+		t.Errorf("without SQLite: %+v", l.events)
+	}
+	sqliteAvailable = true
+	for start := 1; start <= 2; start++ {
+		l := openLedger(t, path, now)
+		if got := stored(t, l); len(got) != 1 || got[0] != e || len(l.events[""]) != 1 {
+			t.Errorf("start %d: the database holds %+v and memory %+v", start, got, l.events)
+		}
+		l.close()
+	}
+}
+
+func TestLast30Days(t *testing.T) {
+	now := time.Now()
+	l := openLedger(t, filepath.Join(t.TempDir(), "usage.db"), now)
+	stored(t, l)
+	if m := l.last30d(now); m.from != 0 {
+		t.Errorf("without requests: %+v", m)
+	}
+	add := func(ago time.Duration, person string, cost float64) int64 {
+		t.Helper()
+		e := event{T: now.Add(-ago).UnixMilli(), User: person, Model: "m", Cost: cost}
+		if err := l.add(e, now); err != nil {
+			t.Fatal(err)
+		}
+		return e.T
+	}
+	add(31*window24h, "alice", 100)
+	first := add(29*window24h, "", 2)
+	add(time.Hour, "alice", 3)
+	if m := l.last30d(now.Add(59 * time.Second)); m.from != 0 {
+		t.Errorf("the database was asked twice within a minute: %+v", m)
+	}
+	if m := l.last30d(now.Add(time.Minute)); m.cost != 5 || m.from != first {
+		t.Errorf("got %+v, want 5 dollars from %d", m, first)
+	}
+	plan := ""
+	if err := l.db.query("EXPLAIN QUERY PLAN "+sumRequests, func(r sqliteRow) { plan += r.text(3) }, int64(0), int64(1)); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(plan, "requests_at") {
+		t.Errorf("no index serves the 30-day sum: %s", plan)
+	}
+}
+
+func TestPerAccount(t *testing.T) {
+	const h = int64(3600000)
+	for _, now := range []int64{1700000250000, 1700002800000} { // within an hour, and on the hour
+		end := (now + h - 1) / h * h
+		start := end - 168*h
+		l := ledger{events: map[string][]event{
+			"alice": {
+				{T: start, Account: "a", Provider: "old", Cost: 99}, {T: start + 1, Account: "a", Provider: "old", Cost: 1},
+				{T: now, Account: "a", Provider: "claude", Cost: 2}, {T: now + 1, Account: "a", Cost: 99},
+			},
+			"": {{T: start + h, Account: "b", Provider: "codex", Cost: 4}, {T: end - h, Cost: 99}, {T: now, Account: "a", Provider: "claude", Cost: 8}},
+		}}
+		from, list := l.perAccount(time.UnixMilli(now))
+		if from != start || len(list) != 2 {
+			t.Fatalf("now %d: from %d, want %d, with %+v", now, from, start, list)
+		}
+		for i, want := range []struct {
+			id, provider string
+			costs        map[int]float64
+		}{{"a", "claude", map[int]float64{0: 1, 167: 10}}, {"b", "codex", map[int]float64{0: 4}}} {
+			a := list[i]
+			if a.ID != want.id || a.Provider != want.provider || len(a.Costs1h) != 168 {
+				t.Fatalf("now %d: got %s from %s with %d hours", now, a.ID, a.Provider, len(a.Costs1h))
+			}
+			for hour, cost := range a.Costs1h {
+				if cost != want.costs[hour] {
+					t.Errorf("now %d, %s, hour %d: got %v, want %v", now, a.ID, hour, cost, want.costs[hour])
+				}
+			}
 		}
 	}
 }

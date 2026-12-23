@@ -225,7 +225,8 @@ func openHistory(path string, now time.Time) {
 	readHistory(path, now)
 }
 
-// closeHistory writes what's left and closes the database.
+// closeHistory writes what's left and closes the database. Samples that
+// couldn't be written stay in memory in case openHistory follows.
 func closeHistory() {
 	saveHistory()
 	saveDecisions()
@@ -239,7 +240,6 @@ func closeHistoryDB() {
 	defer st.Unlock()
 	st.historyDB.close()
 	st.historyDB, st.historyOpen = nil, false
-	st.expired, st.expiredDue = nil, time.Time{}
 }
 
 // readHistory opens the database, copies the JSON file into it and loads the
@@ -280,6 +280,7 @@ func readHistory(path string, now time.Time) {
 	st.Lock()
 	defer st.Unlock()
 	st.historyOpen, st.historyPath, st.historyDB, st.historyErr = true, path, db, ""
+	st.expired, st.expiredDue = nil, time.Time{}
 	if err != nil {
 		st.historyErr = err.Error()
 	}
@@ -405,15 +406,20 @@ func saveAll(now time.Time) {
 }
 
 // saveHistory writes the samples that are new since the last write. saveAll
-// calls it when there are some, and shutdown calls it once more. Samples the
-// database can't take stay in memory for the next call, which also tries again
-// to open a database that wouldn't open.
+// calls it when there are some, and closeHistory calls it once more. Samples
+// the database can't take stay in memory for the next call, which also tries
+// again to open a database that wouldn't open. Once the history is closed it
+// writes nothing: without SQLite it would replace the JSON file that a newer
+// version of the plugin keeps by then.
 func saveHistory() {
 	historyFiles.Lock()
 	defer historyFiles.Unlock()
 	st.Lock()
-	path, retry := st.historyPath, st.historyOpen && st.historyDB == nil
+	open, path, retry := st.historyOpen, st.historyPath, st.historyDB == nil
 	st.Unlock()
+	if !open {
+		return
+	}
 	if path != "" && retry && hasSQLite() {
 		readHistory(path, time.Now())
 	}

@@ -19,6 +19,8 @@ header,.row,.brand,.legend{display:flex;align-items:center;gap:10px;flex-wrap:wr
 header{justify-content:space-between;border-bottom:1px solid var(--line);padding-bottom:16px;margin-bottom:20px}
 .brand{font-weight:680;font-size:17px;gap:7px}.brand svg{color:var(--accent);width:23px;height:23px}
 .version,#updated,.sub,.note,.legend{font-size:13px;font-weight:400;color:var(--muted)}
+#next{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--muted);white-space:nowrap}#next[hidden]{display:none}
+#next svg{width:14px;height:14px;transform:rotate(-90deg)}#next circle{fill:none;stroke:var(--line);stroke-width:2.5}#next #ring{stroke:var(--accent)}
 h1,h2,h3,p{margin:0}h1{font-size:26px;letter-spacing:-.7px}h2{font-size:17px;letter-spacing:-.25px}h3{font-size:14px}
 button,input,select{font:inherit;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);padding:6px 12px}
 button,summary{cursor:pointer;font-weight:600}button:hover,summary:hover{color:var(--accent)}
@@ -79,7 +81,7 @@ details.table{margin-top:10px;overflow-x:auto}details.table td,details.table th{
 .eye:focus-visible+.pop,.about.open .pop{display:block}@media(hover:hover){.about:hover .pop{display:block}}
 .pop p+p,.pop p+ol{margin-top:7px}.pop ol{margin:0;padding-left:18px}
 @media(max-width:900px){.trio{grid-template-columns:1fr}}
-@media(max-width:640px){.wrap{padding:18px 16px 36px}.panel,.signin{padding:16px}.version{display:none}h1{font-size:22px}
+@media(max-width:640px){.wrap{padding:18px 16px 36px}.panel,.signin{padding:16px}.version,#updated,#words{display:none}h1{font-size:22px}
 .list,.short,.deny-list{--cols:minmax(0,2fr) repeat(2,minmax(0,1fr))}.wide{display:none}.tile b{font-size:20px}
 .amt{flex-direction:column-reverse;align-items:flex-end;gap:3px}.bar{flex:none;width:100%}}
 @media(forced-colors:active){.plot rect{fill:CanvasText}.bar i{background:CanvasText}}
@@ -89,7 +91,7 @@ details.table{margin-top:10px;overflow-x:auto}details.table td,details.table th{
 <div class="wrap">
 <header>
 <div class="brand"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.2 11.5C5.6 7.5 7 3.8 12 3.8s6.4 3.7 4.8 7.7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M6.4 21a7 7 0 1 1 11.2 0z" fill="currentColor"/></svg>Pulls Weight <span class="version">v{{version}}</span></div>
-<div class="row"><span id="updated"></span><button id="refresh" type="button" hidden>Refresh</button></div>
+<div class="row"><span id="updated"></span><span id="next" role="timer" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6"/><circle id="ring" cx="8" cy="8" r="6" pathLength="100" stroke-dasharray="100 100"/></svg><span><span id="words">Next refresh in </span><span id="left"></span></span></span><button id="refresh" type="button" hidden>Refresh</button></div>
 </header>
 <form id="signin" class="signin" hidden>
 <h1>See which tools pull their weight</h1>
@@ -106,12 +108,14 @@ const $ = s => document.querySelector(s);
 const SVG = "http://www.w3.org/2000/svg";
 let key = "";
 try { key = sessionStorage.getItem("pullsweight-key") || ""; } catch (e) {}
+// A key typed into this page, and not the Management Center's.
+let typed = !!key;
+const RANGES = ["24h", "7d", "30d"];
 let range = "24h";
 try { range = localStorage.getItem("pullsweight-range") || "24h"; } catch (e) {}
-if (!["24h","7d","30d"].includes(range)) range = "24h";
+if (!RANGES.includes(range)) range = "24h";
 let person = "";
 let names = null;
-let busy = false, again = false;
 const opened = {};
 const HOUR = 36e5, DAY = 864e5;
 // The main chart shows bytes ("sent") or calls. zoom is the time it's zoomed to, [start, end] in ms.
@@ -231,71 +235,142 @@ const rangeLabel = { "24h": "24 hours", "7d": "7 days", "30d": "30 days" };
 
 // ---------- loading ----------
 
+// A report is for one range and person, and good for 10 minutes. After that the
+// page reads the one on screen again. Until then picking it draws the copy.
+const EVERY = 6e5, RETRY = 6e4, COPY = "pullsweight-last", VERSION = "{{version}}";
+// The reports read so far, by range and person, as { at: when it was read, data }.
+let copies = {};
+// busy is the report being read, again what a click during that read asked for,
+// and due when the page reads by itself.
+let busy = "", again = null, due = 0;
+const picked = () => range + person;
+
+// The three ranges for everyone also stay in the browser, for when the viewer
+// comes back to the page. They go in the storage that holds the key, without it.
+const shelf = () => typed ? sessionStorage : localStorage;
+function keep() {
+  const views = {};
+  for (const r of RANGES) if (copies[r]) views[r] = copies[r];
+  try { shelf().setItem(COPY, JSON.stringify({ version: VERSION, names, rates, views })); } catch (e) {}
+}
+function recall() {
+  try {
+    const c = JSON.parse(shelf().getItem(COPY));
+    if (c.version !== VERSION) return;
+    for (const r of RANGES) if (c.views[r] && c.views[r].at <= Date.now()) copies[r] = c.views[r];
+    names = c.names;
+    rates = c.rates;
+  } catch (e) {}
+}
+function forget() {
+  copies = {};
+  try { sessionStorage.removeItem(COPY); } catch (e) {}
+  try { localStorage.removeItem(COPY); } catch (e) {}
+}
+
 function signedIn(on) {
   $("#signin").hidden = on;
   $("#refresh").hidden = !on;
-  if (!on) { $("#out").replaceChildren(); $("#updated").textContent = ""; }
+  if (!on) { last = null; $("#out").replaceChildren(); $("#updated").textContent = ""; }
 }
 function signOut(why) {
-  key = ""; names = null;
+  key = ""; names = rates = again = null;
+  forget();
   try { sessionStorage.removeItem("pullsweight-key"); } catch (e) {}
   signedIn(false);
   $("#msg").textContent = why || "";
+}
+function findKey() {
+  if (!key) { key = appKey(); typed = false; }
+  if (!key) { forget(); signedIn(false); }
+  return key;
 }
 async function get(path) {
   const opts = { headers: { Authorization: "Bearer " + key } };
   try { opts.signal = AbortSignal.timeout(30000); } catch (e) {}
   return fetch(path, opts);
 }
-async function load() {
-  if (!key) key = appKey();
-  if (!key) { signedIn(false); return; }
-  // A click during a refresh loads again once it ends, with the new choice.
-  if (busy) { again = true; return; }
-  busy = true;
+
+// show draws the picked report if the page has a copy, and reads it unless
+// that copy is from the last 10 minutes.
+function show(all) {
+  const c = copies[picked()];
+  if (c) draw(c);
+  if (c && Date.now() - c.at < EVERY) tick(); else load(all);
+}
+function draw(c) {
+  last = c.data;
+  due = c.at + EVERY;
+  $("#msg").textContent = "";
+  signedIn(true);
+  redraw();
+  const today = new Date(c.at).toDateString() === new Date().toDateString();
+  $("#updated").textContent = "Updated " + (today ? "" : shortDate(c.at) + ", ") + clock(c.at);
+}
+// Fair Share knows people's names and the prices. The core gives this plugin
+// only a hash of each name, so the page sends the names to have them matched.
+async function askFairShare() {
   try {
-    // Fair Share knows people's names. The core gives this plugin only a
-    // hash of each name, so the page sends the names to have them matched.
-    if (names === null) {
-      names = [];
-      rates = null;
-      try {
-        const r = await get("/v0/management/fairshare/usage");
-        if (r.ok) {
-          const f = await r.json();
-          rates = priced(f.rates);
-          names = (f.users || []).map(u => u.name).filter(Boolean);
-        }
-      } catch (e) {}
+    const r = await get("/v0/management/fairshare/usage"), f = r.ok ? await r.json() : {};
+    // 404 is a proxy without Fair Share. After any other error the last answer stands.
+    if (r.ok || r.status === 404) {
+      rates = priced(f.rates);
+      names = (f.users || []).map(u => u.name).filter(Boolean);
     }
-    const q = ["range=" + range, "tz=" + (-new Date().getTimezoneOffset())];
-    if (person) q.push("person=" + encodeURIComponent(person));
+  } catch (e) {}
+  names = names || [];
+}
+// load reads the picked report. all asks Fair Share again too, which a pick doesn't need.
+async function load(all) {
+  // A click during a read loads again once it ends, with the new choice.
+  if (busy) { again = all ? () => load(true) : again || show; tick(); return; }
+  busy = picked();
+  tick();
+  const q = ["range=" + range, "tz=" + (-new Date().getTimezoneOffset())];
+  if (person) q.push("person=" + encodeURIComponent(person));
+  try {
+    if (all || !names) await askFairShare();
     for (const n of names) q.push("name=" + encodeURIComponent(n));
     const r = await get("/v0/management/pullsweight/report?" + q.join("&"));
     if (r.status === 401 || r.status === 403) { signOut("The proxy refused that management key."); return; }
     if (!r.ok) throw new Error("the proxy answered HTTP " + r.status);
-    const d = await r.json();
-    $("#msg").textContent = "";
-    signedIn(true);
-    last = d;
-    redraw();
-    $("#updated").textContent = "Updated " + clock(Date.parse(d.now));
+    const c = { at: Date.now(), data: await r.json() };
+    // The viewer may have picked another report meanwhile.
+    if (busy === picked()) draw(c);
+    copies[busy] = c;
+    keep();
   } catch (e) {
-    $("#msg").textContent = "Couldn't load the usage report: " + e.message;
+    if (busy === picked()) {
+      due = Date.now() + RETRY;
+      $("#msg").textContent = "Couldn't load the usage report: " + e.message;
+    }
   } finally {
-    busy = false;
-    if (again) { again = false; load(); }
+    const next = again;
+    busy = ""; again = null;
+    if (next) next();
+    tick();
   }
+}
+// tick counts down in the header and reads when it's time, once the tab is visible.
+function tick() {
+  if (due - Date.now() > EVERY) due = 0; // the computer's clock was set back
+  const left = Math.max(0, due - Date.now()), s = Math.ceil(left / 1000), reading = busy === picked() || !!again;
+  if (!left && !busy && key && !document.hidden) { load(true); return; }
+  $("#next").hidden = !last;
+  $("#words").hidden = reading;
+  $("#left").textContent = reading ? "Refreshing..." : Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+  $("#ring").setAttribute("stroke-dasharray", left / EVERY * 100 + " 100");
 }
 $("#signin").addEventListener("submit", e => {
   e.preventDefault();
   key = $("#key").value.trim();
-  names = null;
+  typed = !!key;
   try { sessionStorage.setItem("pullsweight-key", key); } catch (e2) {}
-  load();
+  if (findKey()) load(true);
 });
-$("#refresh").addEventListener("click", () => load());
-setInterval(() => { if (!document.hidden && key) load(); }, 60000);
+$("#refresh").addEventListener("click", () => load(true));
+document.addEventListener("visibilitychange", tick);
+setInterval(tick, 1000);
 
 // ---------- page ----------
 
@@ -321,10 +396,10 @@ function render(d) {
 
 function controls(d) {
   const seg = div("seg");
-  for (const r of ["24h", "7d", "30d"]) {
+  for (const r of RANGES) {
     const b = button("", "range:" + r, rangeLabel[r]);
     b.setAttribute("aria-pressed", String(r === d.range));
-    b.addEventListener("click", () => { range = r; zoom = null; try { localStorage.setItem("pullsweight-range", r); } catch (e) {} load(); });
+    b.addEventListener("click", () => { range = r; zoom = null; try { localStorage.setItem("pullsweight-range", r); } catch (e) {} show(); });
     seg.append(b);
   }
   const left = div("row", seg);
@@ -334,7 +409,7 @@ function controls(d) {
     const opt = (v, t) => { const o = el("option", "", t); o.value = v; o.selected = v === person; return o; };
     sel.append(opt("", "Everyone"));
     for (const p of d.people) sel.append(opt(p.id, p.name));
-    sel.addEventListener("change", () => { person = sel.value; load(); });
+    sel.addEventListener("change", () => { person = sel.value; show(); });
     left.append(sel);
   }
   const agents = d.clients.map(c => c.name + " " + num(c.chats)).join(", ");
@@ -790,7 +865,7 @@ function people(d) {
   const table = div("list people " + (has ? "saved" : "quad"), line("th", cell("name", "Person"), has ? cell("", "Saved") : null, cell("", "Calls"), cell(has ? "wide" : "", "Chats"), cell("wide", "rtk")));
   for (const p of d.people) {
     const b = button(p.id === person ? "current" : "", "person:" + p.id, p.name);
-    b.addEventListener("click", () => { person = p.id === person ? "" : p.id; load(); });
+    b.addEventListener("click", () => { person = p.id === person ? "" : p.id; show(); });
     table.append(line("", cell("name", b), has ? savedCell(p, max) : null, cell("", num(p.calls)), cell(has ? "wide" : "", num(p.chats)), cell("wide", p.rtk_report ? pct(Math.round(p.rtk_share * 1000), 1000) : "no reports")));
   }
   const unnamed = d.people.some(p => !p.known && p.id);
@@ -808,7 +883,7 @@ function foot(d) {
   return el("p", "foot", bits.join(" "));
 }
 
-load();
+if (findKey()) { recall(); show(true); }
 </script>
 </body>
 </html>

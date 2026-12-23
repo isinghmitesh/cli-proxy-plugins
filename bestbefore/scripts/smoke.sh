@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Starts a real CLIProxyAPI core with a built Best Before library and checks,
 # through the core's HTTP API, that new sessions bind to the account the plugin
-# ranks first and that a running session keeps its account. CI runs it on Mac,
-# Linux and Windows.
+# ranks first and that a running session keeps its account. Then it has the core
+# swap the library for a second version and checks that the first one stops. CI
+# runs it on Mac, Linux and Windows.
 #
 #   scripts/smoke.sh <cli-proxy-api binary> <plugin library> <goos> <goarch>
 #
@@ -23,9 +24,10 @@ W=$(mktemp -d)
 # The core is a native program, so on Windows it needs C:/... paths, not /tmp/...
 native() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi; }
 
-mkdir -p "$W/plugins/$OS/$ARCH" "$W/auth"
+DIR="$W/plugins/$OS/$ARCH" EXT=${LIB##*.}
+mkdir -p "$DIR" "$W/auth"
 # The core uses the library's basename as the plugin ID.
-cp "$LIB" "$W/plugins/$OS/$ARCH/bestbefore.${LIB##*.}"
+cp "$LIB" "$DIR/bestbefore.$EXT"
 MGMT="smoke-$RANDOM-$RANDOM-$RANDOM"
 CLIENT="sk-client-$RANDOM-$RANDOM-$RANDOM"
 MOCK_BIN="$W/mock$(go env GOEXE)"
@@ -95,6 +97,8 @@ fail() {
   echo "FAIL: $*" >&2
   echo "--- core log" >&2
   tail -n "${SMOKE_LOG_LINES:-60}" "$W/core.log" >&2 || true
+  echo "--- the plugin's requests" >&2
+  tail -n 20 "$W/mock.log" >&2 || true
   stop
   exit 1
 }
@@ -225,7 +229,7 @@ echo "ok: a new session went to the next account ($SERVED)"
 # Each account's quota history goes to the SQLite database beside
 # history_file, and an account's first reading is written at once. SQLite
 # stores text as it is, so the account IDs can be found in its files.
-history_has() { for id in "$@"; do cat "$W"/history.db* 2>/dev/null | grep -aqF "$id" || return 1; done; }
+history_has() { for id in "$@"; do grep -aqF "$id" "$W"/history.db* 2>/dev/null || return 1; done; }
 for _ in $(seq 1 20); do
   history_has "${IDS[@]}" && break
   sleep 1
@@ -233,5 +237,71 @@ done
 history_has "${IDS[@]}" || fail "the history database should hold all three accounts: $(ls -l "$W" 2>&1)"
 history_has smoke-imported || fail "the history database lacks the old history file's account"
 echo "ok: the plugin keeps each account's quota history in its database and copied the old history file"
+
+# Refresh on the status page. How many accounts it checks depends on how fast
+# this machine is, because the worker checks them by itself too, so the unit
+# tests count those.
+CODE=$(curl -sS -o "$W/body" -w '%{http_code}' -X POST -H "Authorization: Bearer $MGMT" "$URL/v0/management/bestbefore/refresh") || fail "curl refresh"
+BODY=$(cat "$W/body")
+[ "$CODE" = 200 ] && [ "$(js 'd.providers.length')" = 1 ] || fail "refresh: HTTP $CODE: ${BODY:0:400}"
+for _ in $(seq 1 30); do
+  decisions
+  [ "$(js 'String(!d.checking)')" = true ] && break
+  sleep 1
+done
+[ "$(js 'String(!d.checking)')" = true ] || fail "the checks that Refresh asked for never ended: ${BODY:0:600}"
+echo "ok: the core passes Refresh to the plugin, and its checks end"
+
+# setting <name> <JSON value>: changes one of the plugin's settings. The core
+# looks for a newer library only when its config changes.
+setting() {
+  CODE=$(curl -sS -o "$W/body" -w '%{http_code}' -X PATCH -H "Authorization: Bearer $MGMT" -H 'Content-Type: application/json' \
+    -d '{"'"$1"'": '"$2"'}' "$URL/v0/management/plugins/bestbefore/config") || fail "curl plugin config"
+  [ "$CODE" = 200 ] || fail "set $1: HTTP $CODE: $(cat "$W/body")"
+}
+
+# logged <text>: waits until the core has logged it
+logged() {
+  for _ in $(seq 1 60); do
+    grep -qF "$1" "$W/core.log" && return 0
+    sleep 0.5
+  done
+  fail "the core never logged \"$1\""
+}
+
+# polls <path>: how many times the plugin read the account list at that path
+polls() { grep -c "GET $1/v0/management/auth-files" "$W/mock.log" || true; }
+
+# polled <path> <n>: waits until it has done so more than n times
+polled() {
+  for _ in $(seq 1 60); do
+    [ "$(polls "$1")" -gt "$2" ] && return 0
+    sleep 0.5
+  done
+  fail "the plugin stopped polling at $MOCK$1"
+}
+
+# An update that doesn't load. The core has stopped the running version by
+# then, so it has to start that one again.
+echo "not a library" >"$DIR/bestbefore-v0.0.1.$EXT"
+setting tie_hours 11
+logged "failed to load plugin bestbefore"
+polled "" "$(polls "")"
+rm "$DIR/bestbefore-v0.0.1.$EXT"
+echo "ok: after an update that doesn't load, the running version goes on"
+
+# An update that does. The core loads the same library under another name as a
+# second copy. Only the new one gets the changed address, so a request without
+# /second after the new one's first can only come from the old one.
+cp "$LIB" "$DIR/bestbefore-v0.0.2.$EXT"
+setting management_url "\"$MOCK/second\""
+logged "plugin hot reloaded"
+polled /second 2
+LATE=$(sed '1,/ \/second\//d' "$W/mock.log" | grep -c ' /v0/management/' || true)
+[ "$LATE" = 0 ] || fail "the replaced version still runs: it sent $LATE requests after the new version's first"
+ask s5
+decisions
+[ "$(js 'd.decisions.length')" = 1 ] || fail "the new version did not get the next session: ${BODY:0:400}"
+echo "ok: after an update only the new version polls"
 
 echo "smoke test passed on $OS/$ARCH"

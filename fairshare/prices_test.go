@@ -313,6 +313,188 @@ func TestRefreshReadsAppTable(t *testing.T) {
 	}
 }
 
+// register starts the plugin with its price loop, which setup leaves stopped.
+func register(t *testing.T, dataFile, app, sync string) {
+	t.Helper()
+	t.Cleanup(stopPriceSync)
+	call(t, "plugin.register", map[string]any{"config_yaml": []byte("data_file: " + dataFile + "\napp_prices_db: " + app + "\nprice_sync: " + sync +
+		"\nlimit_5h: 1000\nusers: [{name: alice, key: " + aliceKey + ", max_concurrent: 2}]"), "schema_version": 13})
+}
+
+func loopEnded() bool {
+	select {
+	case <-syncer.done:
+		return true
+	default:
+		return false
+	}
+}
+
+func eventually(t *testing.T, what string, ok func() bool) {
+	t.Helper()
+	for range 500 {
+		if ok() {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("never happened: " + what)
+}
+
+// A replaced version stays loaded until the core exits, so quiesce has to end
+// its price loop. The core still sends it key checks, limit checks and page
+// requests until the new version has registered.
+func TestQuiesce(t *testing.T) {
+	setup(t, "")
+	app := makeAppDB(t, appSchema, `INSERT INTO model_prices (model, prompt_per_1m, prompt_configured) VALUES ('claude-opus-5-5', 30, 1)`)
+	setPrice := func(price string) {
+		t.Helper()
+		db, err := sqliteOpen(app, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.close()
+		if err := db.exec("UPDATE model_prices SET prompt_per_1m = " + price); err != nil {
+			t.Fatal(err)
+		}
+	}
+	price := func() float64 { p, _ := priceFor(st.cfg, "claude-opus-5-5"); return p.Input }
+	data := filepath.Join(t.TempDir(), "usage.db")
+	register(t, data, app, "false")
+	setPrice("31")
+	kickPriceSync()
+	eventually(t, "the running loop reads the app's prices", func() bool { return price() == 31 })
+	if loopEnded() {
+		t.Fatal("the price loop ended by itself")
+	}
+	intercept(t, "fairshare:alice", "before", "claude-opus-5-5")
+
+	call(t, "plugin.quiesce", map[string]any{})
+	if !loopEnded() {
+		t.Error("the price loop still runs after quiesce")
+	}
+	if st.led.closed {
+		t.Fatal("quiesce closed the ledger of the version that still answers")
+	}
+	setPrice("32")
+	if auth(t, aliceKey)["Authenticated"] != true {
+		t.Error("a quiesced version refuses a key")
+	}
+	intercept(t, "fairshare:alice", "during", "claude-opus-5-5")
+	if r := intercept(t, "fairshare:alice", "third", "claude-opus-5-5"); r["Terminate"] != true {
+		t.Error("a quiesced version doesn't check limits")
+	}
+	call(t, "request.complete", map[string]any{"RequestID": "before"})
+	usage(t, "fairshare:alice", "before", "claude-opus-5-5", 1_000_000, 0)
+	usage(t, "fairshare:alice", "during", "no-price-for-this", 1_000_000, 0) // asks the stopped loop for a download
+	call(t, "plugin.quiesce", map[string]any{})
+	if out, _ := admin(t); out.Users[0].Spend7d != 32 || out.Users[0].Running != 1 {
+		t.Errorf("the quiesced version reports %+v", out.Users[0])
+	}
+	if got := stored(t, st.led); len(got) != 2 || got[0].Cost != 31 {
+		t.Errorf("the database holds %+v", got)
+	}
+
+	// The core registers this version again if the new one fails.
+	led := st.led
+	register(t, data, app, "false")
+	if loopEnded() || price() != 32 {
+		t.Errorf("after the next register the loop ended: %v, price %v", loopEnded(), price())
+	}
+	setPrice("33")
+	kickPriceSync()
+	eventually(t, "the loop reads the app's prices again", func() bool { return price() == 33 })
+	if out, _ := admin(t); st.led != led || out.Users[0].Spend7d != 32 || out.Users[0].Running != 1 {
+		t.Errorf("the next register lost usage: %+v", out.Users[0])
+	}
+}
+
+// When an update fails, this version registers again while it already gets key
+// checks. They must not wait until it has read the app's prices.
+func TestKeyChecksDuringPriceRead(t *testing.T) {
+	setup(t, "")
+	app := makeAppDB(t, appSchema, `INSERT INTO model_prices (model, prompt_per_1m, prompt_configured) VALUES ('claude-opus-5-5', 30, 1)`)
+	data := filepath.Join(t.TempDir(), "usage.db")
+	register(t, data, app, "false")
+	call(t, "plugin.quiesce", map[string]any{})
+	db, err := sqliteOpen(app, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.close()
+	if err := db.exec("PRAGMA journal_mode = DELETE; BEGIN EXCLUSIVE"); err != nil {
+		t.Fatal(err)
+	}
+	registered := make(chan struct{})
+	go func() {
+		defer close(registered)
+		register(t, data, app, "false")
+	}()
+	eventually(t, "register reads the prices", func() bool {
+		if syncer.TryLock() {
+			syncer.Unlock()
+			return false
+		}
+		return true
+	})
+	if auth(t, aliceKey)["Authenticated"] != true {
+		t.Error("the key was refused")
+	}
+	select {
+	case <-registered:
+		t.Error("the key check waited for the app's database")
+	default:
+	}
+	if err := db.exec("ROLLBACK"); err != nil {
+		t.Error(err)
+	}
+	<-registered
+}
+
+// Quiesce ends a running download without waiting for it. That isn't a failed
+// download: the page shows no error, and the next start doesn't wait an hour.
+func TestQuiesceDuringDownload(t *testing.T) {
+	setup(t, "")
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if hits.Add(1) == 1 {
+			<-r.Context().Done()
+			return
+		}
+		w.Write([]byte(devFixture))
+	}))
+	defer srv.Close()
+	old := modelsDevURL
+	modelsDevURL = srv.URL
+	defer func() { stopPriceSync(); modelsDevURL = old }()
+
+	data := filepath.Join(t.TempDir(), "usage.db")
+	register(t, data, "off", "true")
+	eventually(t, "the download starts", func() bool { return hits.Load() == 1 })
+	start := time.Now()
+	call(t, "plugin.quiesce", map[string]any{})
+	if took := time.Since(start); took > 2*time.Second || !loopEnded() {
+		t.Errorf("quiesce took %v, loop ended: %v", took, loopEnded())
+	}
+	if got := priceReport(time.Now()).ModelsDev; got.Error != "" {
+		t.Errorf("the page would show %q", got.Error)
+	}
+	register(t, data, "off", "true")
+	eventually(t, "the next start downloads", func() bool { return priceReport(time.Now()).ModelsDev.Models == 4 })
+}
+
+// During a swap the core holds usage back and hands it to the new version as
+// soon as that has registered, so the app's prices must be there by then.
+func TestHeldUsageGetsAppPrices(t *testing.T) {
+	setup(t, "")
+	app := makeAppDB(t, appSchema, `INSERT INTO model_prices (model, prompt_per_1m, prompt_configured) VALUES ('claude-opus-5-5', 30, 1)`)
+	register(t, filepath.Join(t.TempDir(), "usage.db"), app, "false")
+	usage(t, "fairshare:alice", "held", "claude-opus-5-5", 1_000_000, 0)
+	if cost, n := st.led.spend("alice", window7d, time.Now()); cost != 30 || n != 1 {
+		t.Errorf("%d requests cost %v, want 1 at the app's price of 30", n, cost)
+	}
+}
+
 func TestPriceConfig(t *testing.T) {
 	dir := t.TempDir()
 	data := "data_file: " + filepath.Join(dir, "usage.jsonl")

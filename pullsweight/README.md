@@ -64,10 +64,11 @@ The plugin sees what the agent sends to the model, plus what the local reporter 
 - When a Codex request continues an earlier response with `previous_response_id` and carries only the new outputs, the plugin can't name those calls and skips them.
 - A tool call counts when its result goes back to the model. A chat that stops during a tool call, before the next request, doesn't count that call.
 - The plugin reads requests from a queue beside the request path, so it never slows a request down. If 64 requests or 64 MB of request bodies are already waiting, the next ones go uncounted, and the page says how many.
+- When the core loads another version of the plugin without a restart, the old version saves its counts and stops before the new one starts. Requests that arrive in between go uncounted. On a Mac that takes about a third of a second. If another program has locked the database, the core keeps the old version and loads the new one the next time its config changes or it restarts. If the old version can't save for any other reason, such as a full disk, it stops anyway and loses what it counted since its last save.
 
 ## What it keeps
 
-The plugin keeps its counts for good in a SQLite database, `~/.config/pullsweight/usage.db` by default. The last 30 days are also in memory for the page. It writes the rows that changed once a minute and when the core stops. It uses the SQLite library that comes with the operating system, so it adds nothing to install. Without one, as on some minimal Linux systems, it keeps the last 30 days in memory only and says so on the page.
+The plugin keeps its counts for good in a SQLite database, `~/.config/pullsweight/usage.db` by default. The last 30 days are also in memory for the page. It writes the rows that changed once a minute, when the core stops and when the core loads another version of the plugin. It uses the SQLite library that comes with the operating system, so it adds nothing to install. Without one, as on some minimal Linux systems, it keeps the last 30 days in memory only and says so on the page.
 
 | Table | One row per |
 | --- | --- |
@@ -142,7 +143,9 @@ Open `/v0/resource/plugins/pullsweight/usage` on the proxy. The Management Cente
 - "Built-in tools", "Shell commands", "rtk", "context-mode", "Skills", "Subagents" and "Slash commands" list the rest.
 - With more than one person, "People" lists each one with what rtk and context-mode saved them and the share of their shell commands rtk rewrote. "Not set up" means their computer sent no report. Click a name, or use the menu at the top, to see only that person.
 
-The page refreshes every minute while it is visible.
+The page reads its report when you open it and then every 10 minutes while its tab is visible. The header counts down to the next read, and "Refresh" reads at once. After a failed read the page tries again in a minute.
+
+If you leave the page and come back within 10 minutes, it shows the report it last read and the countdown goes on. A range or person you saw in the last 10 minutes shows the same way. The page reads any other one when you pick it. For this it keeps the last report of each range in the browser. They are in local storage if your management key comes from the Management Center, and in session storage if you typed the key into the page. The page removes them when it finds no key or the proxy refuses the key. Logging out of the Management Center doesn't remove them by itself: that happens when the page next opens and finds no key. Reports about one person stay in memory and go when you leave.
 
 ## How it works
 
@@ -167,7 +170,7 @@ The plugin is a Go shared library, so building it needs cgo and a C compiler. Ru
 
 ```sh
 go test ./...
-node pagetest.mjs page.go     # the usage page's script against a fake DOM
+node pagetest.mjs page.go     # the usage page's script against a fake DOM, in three time zones
 go build -trimpath -buildmode=c-shared -o pullsweight.dylib .   # pullsweight.so on Linux, pullsweight.dll on Windows
 
 # Load the library into a real core on spare ports and check the counts.

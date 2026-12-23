@@ -44,7 +44,9 @@ type decision struct {
 var st = struct {
 	sync.Mutex
 	configured bool
+	stopped    bool // by stop, until the next register
 	cfg        settings
+	clicked    time.Time // when someone last clicked Refresh on the status page
 	snap       *snapshot
 	lastErr    string
 	lastErrAt  time.Time
@@ -68,11 +70,8 @@ func handleMethod(method string, body []byte) ([]byte, error) {
 	switch method {
 	case "plugin.register", "plugin.reconfigure":
 		return configure(body)
-	case "plugin.quiesce":
-		return okEnvelope(struct{}{})
-	case "plugin.shutdown":
-		stopPoller()
-		closeHistory()
+	case "plugin.quiesce", "plugin.shutdown":
+		stop()
 		return okEnvelope(struct{}{})
 	case "scheduler.pick":
 		return advise(body, time.Now())
@@ -110,12 +109,27 @@ func configure(body []byte) ([]byte, error) {
 	}
 	st.Lock()
 	st.cfg = cfg
-	st.configured = true
+	st.configured, st.stopped = true, false
 	st.Unlock()
 	openHistory(cfg.historyFile, time.Now())
 	// Outside the lock: a restart waits for the old loop, which takes it.
 	startPoller(cfg)
 	return okEnvelope(registration())
+}
+
+// stop ends the background work and saves what isn't saved yet. When the core
+// installs another version without a restart, it calls plugin.quiesce on this
+// one and keeps it loaded until the plugin is turned off or the core exits. A
+// loop that went on would check every account a second time. If the other
+// version doesn't load, the core registers this one again, and configure
+// starts everything. Until then calls get answers from the last read.
+func stop() {
+	st.Lock()
+	st.stopped = true
+	st.Unlock()
+	if stopPoller() {
+		closeHistory()
+	}
 }
 
 func registration() map[string]any {
@@ -135,7 +149,7 @@ func registration() map[string]any {
 				field("management_key", "string", "", "The management key itself, if you'd rather not use a file."),
 				field("management_url", "string", defaultURL, "The core's own address. Plain http only on this machine."),
 				field("refresh_seconds", "integer", defaultRefresh, "How often the plugin rereads quota, 5 to 3600 seconds."),
-				field("usage_refresh_seconds", "integer", defaultUsageRefresh, "Check provider usage after this many seconds without fresh quota headers. Set 60 to 86400, or 0 for headers only."),
+				field("usage_refresh_seconds", "integer", defaultUsageRefresh, "Check an account with its provider after this many seconds without fresh quota headers. Set 60 to 86400, or 0 for headers only. The default is 10 minutes. Refresh on the status page checks sooner."),
 				field("gate_5h", "number", defaultGate5h, "Percent of the 5-hour window at which an account takes no new sessions."),
 				field("gate_7d", "number", defaultGate7d, "Percent of the weekly window at which an account takes no new sessions."),
 				field("tie_hours", "number", defaultTieHours, "Weekly resets this close together count as a tie, and the soonest 5-hour reset wins it."),
@@ -241,6 +255,7 @@ func registerManagement() ([]byte, error) {
 	return okEnvelope(map[string]any{
 		"routes": []map[string]string{
 			{"Method": "GET", "Path": "bestbefore/ranking", "Description": "Each provider's accounts in the order new sessions get them, with the reasons."},
+			{"Method": "POST", "Path": "bestbefore/refresh", "Description": "The same answer. Also has the plugin check quota with the providers now, for each account without a reading from the last minute."},
 		},
 		"resources": []map[string]string{
 			{"Path": "status", "Menu": "Best Before", "Description": "Account order page. Signs in with the management key."},
@@ -293,6 +308,7 @@ type status struct {
 	Stale         bool              `json:"stale"`
 	Error         string            `json:"error,omitempty"`
 	ErrorAt       time.Time         `json:"error_at,omitzero"`
+	Checking      int               `json:"checking,omitempty"`      // accounts that still wait for a check, see nextUsage
 	HistoryError  string            `json:"history_error,omitempty"` // history_file couldn't be read or written
 	ManagementURL string            `json:"management_url"`
 	KeySource     string            `json:"key_source"`
@@ -328,6 +344,7 @@ func report(now time.Time) status {
 	if st.lastErr != "" {
 		out.ErrorAt = st.lastErrAt
 	}
+	_, out.Checking = nextUsage(now)
 	out.HistoryError = st.historyErr
 	if st.historyOpen && st.historyPath == "" {
 		out.HistoryError = "The core has no home folder, so history lasts only until it restarts. Set history_file to keep it."
@@ -421,8 +438,13 @@ func handleManagement(body []byte, now time.Time) ([]byte, error) {
 	}
 	path := strings.TrimRight(req.Path, "/")
 	switch {
+	// The core checked the management key before calling the plugin.
 	case strings.HasPrefix(path, "/v0/management/") && strings.HasSuffix(path, "/"+pluginID+"/ranking"):
-		// The core checked the management key before calling the plugin.
+		return jsonResponse(http.StatusOK, report(now))
+	case strings.HasPrefix(path, "/v0/management/") && strings.HasSuffix(path, "/"+pluginID+"/refresh"):
+		st.Lock()
+		st.clicked = now
+		st.Unlock()
 		return jsonResponse(http.StatusOK, report(now))
 	case strings.HasSuffix(path, "/plugins/"+pluginID+"/status"):
 		// Resource routes need no key, so the page is static. Its script

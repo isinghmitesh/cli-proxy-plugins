@@ -36,10 +36,11 @@ function matches(n, sel) {
   });
 }
 
-// The page reads the clock for its refresh lock, so tests can move it forward.
-const realNow = Date.now;
+// The page reads the clock for its lock and its countdown, so here the clock
+// stands still and tests move it forward.
+const started = Date.now();
 let skew = 0;
-Date.now = () => realNow() + skew;
+Date.now = () => started + skew;
 
 let doc;
 class Style { setProperty(k, v) { this[k] = v; } }
@@ -105,18 +106,21 @@ class Node_ {
   insertCell() { const c = new Node_("td"); this.append(c); return c; }
 }
 
-// fair is what Fair Share answers: a response, a promise of one, or a list with
-// one for each read. Without it the route is missing, as on a proxy without the plugin.
-function page({ session = {}, local = {}, responses, fair = { status: 404 } }) {
+// session and local are what the browser has stored, and outlive the page. stores
+// replaces either with one that fails. responses are Best Before's answers in
+// order, each a response or a promise of one. fair is what Fair Share answers: the
+// same, or a list with one for each read. Without it the route is missing, as on a
+// proxy without the plugin.
+function page({ session = {}, local = {}, stores = {}, responses = [], fair = { status: 404 }, hidden = false, version = "dev" }) {
   const els = {};
   const body = new Node_("body");
-  doc = { body, activeElement: body, hidden: false, documentElement: new Node_("html"), listeners: {} };
-  for (const [id, tag] of [["#signin", "form"], ["#key", "input"], ["#msg", "p"], ["#out", "main"], ["#updated", "span"], ["#refresh", "button"]]) {
+  doc = { body, activeElement: body, hidden, documentElement: new Node_("html"), listeners: {} };
+  for (const [id, tag, into] of [["#signin", "form"], ["#key", "input"], ["#msg", "p"], ["#out", "main"], ["#updated", "span"], ["#next", "span"], ["#ring", "circle", "#next"], ["#words", "span", "#next"], ["#left", "span", "#next"], ["#refresh", "button"]]) {
     els[id] = new Node_(tag);
     els[id].attrs.id = id.slice(1);
-    body.append(els[id]);
+    (els[into] || body).append(els[id]);
   }
-  els["#signin"].hidden = els["#refresh"].hidden = true;
+  els["#signin"].hidden = els["#next"].hidden = els["#refresh"].hidden = true;
   Object.assign(doc, {
     createElement: t => new Node_(t), createElementNS: (ns, t) => new Node_(t),
     querySelector: s => els[s] || body.querySelector(s), querySelectorAll: s => body.querySelectorAll(s),
@@ -126,17 +130,18 @@ function page({ session = {}, local = {}, responses, fair = { status: 404 } }) {
   const store = m => ({ getItem: k => (k in m ? m[k] : null), setItem: (k, v) => { m[k] = String(v); }, removeItem: k => { delete m[k]; } });
   const env = {
     document: doc, window: { self: 1, top: 1, addEventListener() {} },
-    sessionStorage: store(session), localStorage: store(local), location: { host: "proxy.example:8317" }, navigator: { userAgent: "test-agent" },
+    sessionStorage: stores.session || store(session), localStorage: stores.local || store(local), location: { host: "proxy.example:8317" }, navigator: { userAgent: "test-agent" },
     setInterval: f => { timers.push(f); return 0; },
     fetch: async (url, opts) => {
+      assert(opts.signal && opts.cache === "no-store", "every request can time out, and none is answered from the cache");
       const other = url.startsWith("/v0/management/fairshare/");
-      (other ? fairCalls : calls).push({ url, auth: opts.headers.Authorization });
-      const r = other ? await (Array.isArray(fair) ? fair.shift() : fair) : responses.shift();
+      (other ? fairCalls : calls).push({ method: opts.method, url, auth: opts.headers.Authorization });
+      const r = await (!other ? responses.shift() : Array.isArray(fair) ? fair.shift() : fair);
       if (r.throws) throw new Error(r.throws);
       return { ok: r.status === 200, status: r.status, json: async () => JSON.parse(JSON.stringify(r.body)) };
     },
   };
-  new Function(...Object.keys(env), js)(...Object.values(env));
+  new Function(...Object.keys(env), js.replaceAll("{{version}}", version))(...Object.values(env));
   return { els, calls, fairCalls, timers, doc, out: els["#out"], root: doc.documentElement };
 }
 const tick = (ms = 0) => new Promise(r => setTimeout(r, ms));
@@ -168,7 +173,7 @@ const dateAt = m => new Date(at(m)).toLocaleDateString(undefined, { month: "shor
 const day = (week, short) => Array.from({ length: 145 }, (_, i) => [unix(-1440 + i * 10), Math.round(week * (0.6 + 0.4 * i / 144) * 10) / 10, i > 120 ? short : 0]);
 const ranking = {
   version: "dev", now, fetched_at: at(-1 / 6), stale: false,
-  rules: { gate_5h: 90, gate_7d: 98, tie_hours: 12, refresh_seconds: 30, usage_refresh_seconds: 300 },
+  rules: { gate_5h: 90, gate_7d: 98, tie_hours: 12, refresh_seconds: 30, usage_refresh_seconds: 600 },
   routing: { read: true, session_affinity: true, strategy: "fill-first", tiers: [30, 20, 0] },
   providers: [
     { provider: "claude", quota_supported: true, next: "a", projected_switch: { at: at(34), to: "b", account: "a", window: "5-hour", gate: 90 }, places: [
@@ -201,9 +206,9 @@ const withResets = structuredClone(ranking);
 
 await test("next accounts, status, gate forecast, reset forecast and local times", async () => {
   const { els, calls, out } = await loaded(ranking);
-  assert.deepEqual(calls, [{ url: "/v0/management/bestbefore/ranking", auth: "Bearer k1" }]);
+  assert.deepEqual(calls, [{ method: "GET", url: "/v0/management/bestbefore/ranking", auth: "Bearer k1" }]);
   assert(els["#signin"].hidden && !els["#refresh"].hidden);
-  assert.match(els["#updated"].textContent, /10s ago/);
+  assert.equal(els["#updated"].textContent, "Updated 0s ago");
   const [c, x] = out.findAll(n => n.has("summary")).map(n => n.textContent);
   assert.match(c, /Claude alex@example.com 32% will expire .*22h 15m.*Weekly 59%.*5-hour 76%.*34m.*90% 5-hour gate.*work@example.com/);
   assert(c.includes(new Date(at(34)).toLocaleString(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" })));
@@ -652,7 +657,7 @@ await test("Fair Share missing, broken, slow or gone never holds up the page or 
     const { out, els, fairCalls } = await loaded(money(), [], fair);
     assert.equal(out.find("sum-item").find("pill").textContent, plain);
     assert(els["#msg"].textContent === "" && els["#signin"].hidden && !/API prices/.test(out.textContent));
-    assert.deepEqual(fairCalls, [{ url: "/v0/management/fairshare/usage", auth: "Bearer k1" }]);
+    assert.deepEqual(fairCalls, [{ method: "GET", url: "/v0/management/fairshare/usage", auth: "Bearer k1" }]);
   }
   // Dollars go away when Fair Share does, and come back with it.
   const { out, els } = await loaded(money(), [{ status: 200, body: money() }, { status: 200, body: money() }], [good, { status: 404 }, good]);
@@ -763,27 +768,469 @@ await test("preserves other providers across refreshes and keeps last result on 
   assert.match(out.textContent, /alex@example.com/);
 });
 
-await test("refresh is locked for a minute and the page rereads every 10 minutes", async () => {
-  const { els, calls, timers, doc } = await loaded(ranking, [{ status: 200, body: ranking }, { status: 200, body: ranking }]);
-  const b = els["#refresh"], second = () => timers.forEach(f => f());
-  assert(b.disabled && b.textContent === "Refresh in 60s");
-  await b.listeners.click();
-  assert.equal(calls.length, 1, "a click during the lock doesn't read");
-  skew += 30e3; second();
-  assert(b.disabled && b.textContent === "Refresh in 30s");
-  assert.match(els["#updated"].textContent, /^Updated 40s ago$/);
-  skew += 31e3; second();
-  assert(!b.disabled && b.textContent === "Refresh");
-  assert.equal(calls.length, 1, "no reread before 10 minutes");
-  await b.listeners.click();
-  assert(calls.length === 2 && b.disabled);
-  doc.hidden = true;
-  skew += 11 * 60e3; second(); await tick();
-  assert.equal(calls.length, 2, "a hidden tab doesn't reread");
-  assert.match(els["#updated"].textContent, /^Updated 11m/);
-  doc.hidden = false;
-  second(); await tick();
-  assert(calls.length === 3 && b.disabled, "a shown tab rereads once it's due");
+// ---------- reading ----------
+const READ = "GET /v0/management/bestbefore/ranking", CHECK = "POST /v0/management/bestbefore/refresh", COPY = "bestbefore-last";
+const ok = (body = ranking) => ({ status: 200, body });
+const checking = (n, body = ranking) => ok({ ...body, checking: n });
+// One account with this much of its week used, to tell answers apart.
+const using = used => ({ ...ranking, providers: [{ provider: "claude", quota_supported: true, next: "a", places: [{ id: "a", label: "a", group: "ready", week: win(used, 3000, 8), five_hour: win(20, 100) }] }] });
+const used = p => { const n = p.out.find("sum-item"); return n && parseInt(n.find("m").textContent); };
+const panelKey = JSON.stringify({ state: { managementKey: "panel-key" } });
+const goodFair = fairShare(-2400, [{ id: "m", provider: "claude", costs_1h: costs(() => 1) }]);
+const asked = p => p.calls.map(c => c.method + " " + c.url);
+// The header in words: the timer, then the button.
+const header = ({ els }) => {
+  const b = els["#refresh"];
+  return (els["#next"].hidden ? "no timer" : els["#next"].textContent) + " | " + (b.hidden ? "no button" : b.textContent + (b.disabled ? ", locked" : ""));
+};
+const ring = ({ els }) => els["#ring"].attrs["stroke-dasharray"].split(" ").map(n => Math.round(n)).join(" ");
+const updated = p => p.els["#updated"].textContent;
+const said = p => p.els["#msg"].textContent;
+const click = p => { p.els["#refresh"].listeners.click(); return tick(); };
+const signIn = (p, k) => { p.els["#key"].value = k; p.els["#signin"].listeners.submit({ preventDefault() {} }); return tick(); };
+// Moves the clock on, with one tick of the page at the end, or with one each second.
+const later = (p, seconds) => { skew += seconds * 1e3; p.timers.forEach(f => f()); return tick(); };
+const pass = async (p, seconds) => { for (let i = 0; i < seconds; i++) await later(p, 1); };
+const showTab = (p, on) => { p.doc.hidden = !on; p.doc.listeners.visibilitychange?.(); return tick(); };
+// Everything on the page, attributes and styles too. The numbers in generated
+// ids go up with each redraw, so they're left out.
+const drawn = n => n.text !== undefined ? n.text : ("<" + n.tagName + JSON.stringify([n.attrs, n.style, n.hidden]) + ">" + n.ownText + n.nodes.map(drawn).join("")).replace(/\b(tc|about)\d+/g, "$1");
+
+await test("the header counts down to a read every 10 minutes", async () => {
+  let answer;
+  const p = await loaded(ranking, [new Promise(r => { answer = r; })]);
+  assert.deepEqual([header(p), ring(p), updated(p)], ["Next refresh in 10:00 | Wait 60s, locked", "100 100", "Updated 0s ago"]);
+  await later(p, 1);
+  assert.equal(header(p), "Next refresh in 9:59 | Wait 59s, locked");
+  await later(p, 138);
+  assert.deepEqual([header(p), ring(p), updated(p)], ["Next refresh in 7:41 | Refresh", "77 100", "Updated 2m ago"]);
+  await later(p, 460);
+  assert.deepEqual([header(p), ring(p)], ["Next refresh in 0:01 | Refresh", "0 100"]);
+  assert.deepEqual(asked(p), [READ], "no read before 10 minutes");
+  await later(p, 1);
+  assert.deepEqual(asked(p), [READ, READ], "the page's own read never asks for provider checks");
+  assert.deepEqual([header(p), ring(p)], ["Refreshing... | Refresh, locked", "0 100"]);
+  await later(p, 5);
+  assert.equal(p.calls.length, 2, "one read at a time");
+  // The 10 minutes start with the answer, and the lock with the question.
+  answer(ok());
+  await tick();
+  assert.equal(header(p), "Next refresh in 10:00 | Wait 55s, locked");
+  // The fake page doesn't read the HTML, so check that it has the markup the three pages share.
+  assert(src.includes('<span id="updated"></span><span id="next" role="timer" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6"/><circle id="ring" cx="8" cy="8" r="6" pathLength="100" stroke-dasharray="100 100"/></svg><span><span id="words">Next refresh in </span><span id="left"></span></span></span><button id="refresh" type="button" hidden>'));
+  assert(src.includes("#next[hidden]{display:none}"), "its display rule would beat the hidden attribute");
+});
+
+await test("Refresh checks quota with the providers, once a minute at most", async () => {
+  const p = await loaded(ranking, [ok(), ok()]);
+  await later(p, 59);
+  assert.equal(header(p), "Next refresh in 9:01 | Wait 1s, locked");
+  await click(p);
+  assert.equal(p.calls.length, 1, "a click during the lock doesn't read");
+  await later(p, 1);
+  assert.equal(header(p), "Next refresh in 9:00 | Refresh");
+  await click(p);
+  assert.deepEqual(asked(p), [READ, CHECK]);
+  assert.equal(p.calls[1].auth, "Bearer k1");
+  assert.equal(header(p), "Next refresh in 10:00 | Wait 60s, locked", "a click starts the 10 minutes over");
+  await later(p, 599);
+  assert.equal(p.calls.length, 2);
+  await later(p, 1);
+  assert.deepEqual(asked(p), [READ, CHECK, READ]);
+});
+
+await test("while checks run, the page reads every 2 seconds and draws each answer", async () => {
+  let answer;
+  const p = await loaded(using(40), [checking(3, using(41)), checking(2, using(42)), new Promise(r => { answer = r; }), ok(using(44)), ok()]);
+  await later(p, 60);
+  await click(p);
+  assert.deepEqual([header(p), ring(p), used(p)], ["Checking 3 accounts... | Refresh, locked", "0 100", 41]);
+  await later(p, 1);
+  assert.equal(p.calls.length, 2, "not after 1 second");
+  await later(p, 1);
+  assert.deepEqual([header(p), used(p)], ["Checking 2 accounts... | Refresh, locked", 42]);
+  await click(p);
+  // A slow answer holds up the next read, and the header doesn't change to "Refreshing...".
+  await pass(p, 5);
+  assert.deepEqual([header(p), p.calls.length], ["Checking 2 accounts... | Refresh, locked", 4]);
+  answer(checking(1, using(43)));
+  await tick();
+  assert.deepEqual([header(p), used(p)], ["Checking 1 account... | Refresh, locked", 43]);
+  await later(p, 1);
+  assert.deepEqual([header(p), used(p)], ["Next refresh in 10:00 | Wait 60s, locked", 44]);
+  assert.deepEqual(asked(p), [READ, CHECK, READ, READ, READ], "one click asks for checks once");
+  assert.equal(p.fairCalls.length, 2, "Fair Share is read with the first answer, not with each");
+  await later(p, 599);
+  assert.equal(p.calls.length, 5);
+  await later(p, 1);
+  assert.equal(p.calls.length, 6);
+});
+
+await test("checks that don't finish are followed for a minute", async () => {
+  const p = await loaded(ranking, Array.from({ length: 40 }, () => checking(2)));
+  await later(p, 60);
+  await click(p);
+  await pass(p, 59);
+  assert.deepEqual([header(p), p.calls.length], ["Checking 2 accounts... | Refresh, locked", 31]);
+  await pass(p, 11);
+  assert.deepEqual([header(p), p.calls.length], ["Next refresh in 9:50 | Wait 50s, locked", 32]);
+  await later(p, 50);
+  assert.equal(header(p), "Next refresh in 9:00 | Refresh");
+  // Another tab's click can have checks running at the page's own read. It follows them too.
+  await later(p, 540);
+  assert.deepEqual([header(p), asked(p).filter(a => a === CHECK).length], ["Checking 2 accounts... | Refresh, locked", 1]);
+  await pass(p, 2);
+  assert.equal(p.calls.length, 34);
+});
+
+await test("a failed read is tried again after a minute", async () => {
+  const p = page({ session: { "bestbefore-key": "k1" }, responses: [{ throws: "Failed to fetch" }, { status: 502 }, ok(using(40)), { status: 503 }, ok(using(50)), checking(2, using(51)), { status: 500 }, ok(using(52))] });
+  await tick();
+  assert.equal(header(p), "no timer | no button", "nothing to count down to beside an error alone");
+  assert.equal(said(p), "Couldn't load the account order: Failed to fetch. The page tries again in a minute.");
+  await later(p, 59);
+  assert.equal(p.calls.length, 1);
+  await later(p, 1);
+  assert.match(said(p), /HTTP 502/);
+  await later(p, 60);
+  assert.deepEqual([header(p), said(p), used(p)], ["Next refresh in 10:00 | Wait 60s, locked", "", 40]);
+  // With an answer on screen, the page keeps it.
+  const before = drawn(p.out);
+  await later(p, 600);
+  assert.deepEqual([header(p), ring(p), updated(p)], ["Next refresh in 1:00 | Wait 60s, locked", "10 100", "Updated 10m ago"]);
+  assert.equal(said(p), "Couldn't refresh the account order: HTTP 503. This is the last update.");
+  assert.equal(drawn(p.out), before);
+  await later(p, 59);
+  assert.equal(p.calls.length, 4);
+  await later(p, 1);
+  assert.deepEqual([header(p), said(p), used(p)], ["Next refresh in 10:00 | Wait 60s, locked", "", 50]);
+  // A failure in the middle of the checks ends the reads every 2 seconds.
+  await later(p, 60);
+  await click(p);
+  await pass(p, 2);
+  assert.deepEqual([header(p), used(p)], ["Next refresh in 1:00 | Wait 60s, locked", 51]);
+  await pass(p, 59);
+  assert.equal(p.calls.length, 7);
+  await later(p, 1);
+  assert.deepEqual([asked(p).at(-1), header(p), used(p)], [READ, "Next refresh in 10:00 | Wait 60s, locked", 52]);
+});
+
+await test("a page opened right after the plugin starts fills in by itself", async () => {
+  // The plugin has no account list yet. That's no answer to keep for 10 minutes.
+  const waiting = { ...ranking, fetched_at: null, error: "connection refused", providers: [], decisions: [] };
+  const local = { "cli-proxy-auth": panelKey }, p = page({ local, responses: [ok(waiting), checking(2, using(40)), checking(1, using(41)), ok(using(42))] });
+  await tick();
+  assert.deepEqual([header(p), updated(p)], ["Next refresh in 1:00 | Wait 60s, locked", "No update yet"]);
+  const back = page({ local: { ...local }, responses: [ok(using(40))] });
+  assert.equal(header(back), "Refreshing... | Refresh, locked", "coming back reads again");
+  await later(p, 59);
+  assert.equal(p.calls.length, 1);
+  // Then it checks each account once, and the page follows without a click.
+  await later(p, 1);
+  assert.deepEqual([header(p), used(p)], ["Checking 2 accounts... | Refresh, locked", 40]);
+  await pass(p, 2);
+  assert.deepEqual([header(p), used(p)], ["Checking 1 account... | Refresh, locked", 41]);
+  await pass(p, 2);
+  assert.deepEqual([header(p), used(p), asked(p)], ["Next refresh in 10:00 | Wait 60s, locked", 42, [READ, READ, READ, READ]]);
+  // Later it may lose the account list. The old numbers stay, and a read is due in a minute.
+  const q = await loaded(using(40), [ok({ ...using(40), error: "HTTP 500" }), ok(using(41))]);
+  await later(q, 600);
+  assert.deepEqual([header(q), used(q)], ["Next refresh in 1:00 | Wait 60s, locked", 40]);
+  await later(q, 60);
+  assert.deepEqual([header(q), used(q)], ["Next refresh in 10:00 | Wait 60s, locked", 41]);
+});
+
+await test("setting the computer's clock back doesn't lock the page", async () => {
+  const p = page({ session: { "bestbefore-key": "k1" }, responses: [ok(using(40)), ok(using(41))] });
+  await tick();
+  await later(p, 120);
+  assert.equal(header(p), "Next refresh in 8:00 | Refresh");
+  await later(p, -3600);
+  assert.deepEqual([header(p), used(p)], ["Next refresh in 10:00 | Wait 60s, locked", 41]);
+});
+
+await test("a hidden tab doesn't read until it's shown", async () => {
+  const p = page({ session: { "bestbefore-key": "k1" }, responses: [ok(), ok(), checking(2), ok()], hidden: true });
+  await tick();
+  await later(p, 5);
+  assert.equal(p.calls.length, 0, "a tab opened in the background waits too");
+  await showTab(p, true);
+  assert.equal(p.calls.length, 1);
+  await showTab(p, false);
+  await later(p, 599);
+  await showTab(p, true);
+  assert.equal(p.calls.length, 1, "showing the tab isn't a reason to read");
+  await showTab(p, false);
+  await later(p, 900);
+  assert.deepEqual([p.calls.length, header(p), updated(p)], [1, "Refresh due | Refresh", "Updated 25m ago"]);
+  await showTab(p, true);
+  assert.deepEqual([asked(p), header(p)], [[READ, READ], "Next refresh in 10:00 | Wait 60s, locked"]);
+  // The same goes for following checks.
+  await later(p, 60);
+  await click(p);
+  await showTab(p, false);
+  await pass(p, 90);
+  assert.equal(p.calls.length, 3);
+  await showTab(p, true);
+  assert.deepEqual([asked(p).at(-1), header(p)], [READ, "Next refresh in 10:00 | Wait 60s, locked"]);
+});
+
+await test("coming back within 10 minutes: the same page, no request, and the countdown goes on", async () => {
+  const local = { "cli-proxy-auth": panelKey }, first = page({ local, responses: [ok({ ...money(), decisions: ranking.decisions })], fair: goodFair });
+  await tick();
+  const before = drawn(first.out);
+  assert(before.includes("30% will expire, about $60"));
+  skew += 20e3;
+  const soon = page({ local });
+  assert.equal(drawn(soon.out), before, "drawn at once, dollars too");
+  assert.deepEqual([header(soon), ring(soon), updated(soon), said(soon)], ["Next refresh in 9:40 | Wait 40s, locked", "97 100", "Updated 20s ago", ""]);
+  assert(soon.els["#signin"].hidden);
+  await tick();
+  await click(soon);
+  assert.deepEqual([soon.calls, soon.fairCalls], [[], []], "the lock goes on too");
+  // The countdown is still the first read's, however often the page is opened.
+  skew += 119e3;
+  const back = page({ local, responses: [ok()] });
+  assert.deepEqual([header(back), updated(back)], ["Next refresh in 7:41 | Refresh", "Updated 2m ago"]);
+  await later(back, 460);
+  assert.deepEqual([back.calls, back.fairCalls], [[], []]);
+  await later(back, 1);
+  assert.deepEqual([asked(back), header(back)], [[READ], "Next refresh in 10:00 | Wait 60s, locked"]);
+});
+
+await test("coming back after 10 minutes: the old answer first, then one read", async () => {
+  const local = { "cli-proxy-auth": panelKey };
+  page({ local, responses: [ok(using(40))] });
+  await tick();
+  skew += 600e3;
+  const p = page({ local, responses: [ok(using(50))] });
+  assert.deepEqual([used(p), header(p), updated(p), said(p)], [40, "Refreshing... | Refresh, locked", "Updated 10m ago", ""]);
+  await tick();
+  assert.deepEqual([asked(p), used(p), header(p), updated(p)], [[READ], 50, "Next refresh in 10:00 | Wait 60s, locked", "Updated 0s ago"]);
+  // A failed read leaves the old answer, with its age, and keeps the copy.
+  for (let i = 1; i <= 2; i++) {
+    skew += 864e5;
+    const q = page({ local, responses: [{ status: 502 }] });
+    await tick();
+    assert.deepEqual([used(q), header(q), updated(q)], [50, "Next refresh in 1:00 | Wait 60s, locked", "Updated " + i + "d 0h ago"]);
+    assert.match(said(q), /HTTP 502\. This is the last update\.$/);
+  }
+});
+
+await test("leaving before Fair Share answers: only Fair Share is asked on the way back", async () => {
+  const local = { "cli-proxy-auth": panelKey }, label = p => p.out.find("sum-item").find("pill").textContent;
+  page({ local, responses: [ok(money())], fair: new Promise(() => {}) });
+  await tick();
+  const back = page({ local, fair: goodFair });
+  assert.equal(label(back), "30% will expire");
+  await tick();
+  assert.deepEqual([back.calls.length, back.fairCalls.length, label(back)], [0, 1, "30% will expire, about $60"]);
+  const again = page({ local });
+  await tick();
+  assert.deepEqual([again.calls.length, again.fairCalls.length, label(again)], [0, 0, "30% will expire, about $60"]);
+  // An answer that Fair Share isn't there is an answer too.
+  const without = { "cli-proxy-auth": panelKey };
+  page({ local: without, responses: [ok(money())] });
+  await tick();
+  const plain = page({ local: without });
+  await tick();
+  assert.deepEqual([plain.calls.length, plain.fairCalls.length, label(plain)], [0, 0, "30% will expire"]);
+});
+
+await test("leaving while checks run: one read on the way back, which goes on following them", async () => {
+  const local = { "cli-proxy-auth": panelKey }, first = page({ local, responses: [ok(using(40)), checking(3, using(41)), checking(2, using(42))] });
+  await tick();
+  await later(first, 60);
+  await click(first);
+  await pass(first, 2);
+  skew += 4e3;
+  const p = page({ local, responses: [checking(1, using(43)), ok(using(44))] });
+  assert.deepEqual([used(p), header(p)], [42, "Refreshing... | Refresh, locked"]);
+  await tick();
+  assert.deepEqual([used(p), header(p)], [43, "Checking 1 account... | Refresh, locked"]);
+  await pass(p, 2);
+  assert.deepEqual([used(p), header(p), asked(p)], [44, "Next refresh in 10:00 | Wait 60s, locked", [READ, READ]]);
+  // The checks are over, so this copy is fresh.
+  const q = page({ local });
+  await tick();
+  assert.deepEqual([used(q), q.calls.length], [44, 0]);
+});
+
+await test("the copy is kept where its key is, and has no key in it", async () => {
+  const secret = { ...goodFair, body: { ...goodFair.body, config: { users: [{ name: "x", key: "sk-secret" }] } } };
+  // A typed key ends with the tab, and so does its copy.
+  const session = {}, local = {}, p = page({ session, local, responses: [ok(money())], fair: secret });
+  await signIn(p, "typed-key");
+  assert.deepEqual([Object.keys(session).sort(), Object.keys(local)], [["bestbefore-key", COPY], []]);
+  const copy = JSON.parse(session[COPY]);
+  assert.deepEqual([copy.version, copy.at, copy.data, copy.spend], ["dev", Date.now(), JSON.parse(JSON.stringify(money())), goodFair.body.accounts]);
+  assert(!/typed-key|sk-secret/.test(session[COPY]));
+  const back = page({ session, local });
+  await tick();
+  assert.deepEqual([back.calls.length, back.fairCalls.length], [0, 0]);
+  // The Management Center's key is in localStorage.
+  const panel = { session: {}, local: { "cli-proxy-auth": panelKey } };
+  page({ ...panel, responses: [ok(using(40))], fair: secret });
+  await tick();
+  assert.deepEqual([Object.keys(panel.session), Object.keys(panel.local).sort()], [[], [COPY, "cli-proxy-auth"]]);
+  assert(!/panel-key|sk-secret/.test(panel.local[COPY]));
+  // Neither key draws the other's copy.
+  const typed = page({ session: { "bestbefore-key": "typed-key" }, local: panel.local, responses: [ok(using(70))] });
+  assert(!typed.out.children.length);
+  await tick();
+  assert.deepEqual([typed.calls[0].auth, used(typed), JSON.parse(panel.local[COPY]).data.providers[0].places[0].week.used_percent], ["Bearer typed-key", 70, 40]);
+  const other = page({ session: { [COPY]: session[COPY] }, local: { "cli-proxy-auth": panelKey }, responses: [ok(using(70))] });
+  assert(!other.out.children.length);
+  await tick();
+  assert.deepEqual([other.calls[0].auth, used(other)], ["Bearer panel-key", 70]);
+});
+
+await test("a refused key, or none, removes the copy", async () => {
+  const gone = p => {
+    assert.deepEqual([header(p), updated(p), p.out.children.length, p.els["#signin"].hidden], ["no timer | no button", "", 0, false]);
+  };
+  for (const status of [401, 403]) for (const where of ["session", "local"]) for (const how of ["on opening", "on Refresh"]) {
+    const kept = { session: where === "session" ? { "bestbefore-key": "k1" } : {}, local: where === "local" ? { "cli-proxy-auth": panelKey } : {} };
+    const first = page({ ...kept, responses: [ok(), { status }] });
+    await tick();
+    assert(COPY in kept[where]);
+    let p = first;
+    if (how === "on Refresh") { await later(p, 60); await click(p); }
+    else { skew += 600e3; p = page({ ...kept, responses: [{ status }] }); await tick(); }
+    gone(p);
+    assert.equal(said(p), "That management key was refused.");
+    assert(!(COPY in kept.session) && !(COPY in kept.local) && !("bestbefore-key" in kept.session), status + " " + where + " " + how);
+    const n = p.calls.length;
+    await later(p, 700);
+    assert.equal(p.calls.length, n, "a refused key isn't sent again");
+    gone(p);
+  }
+  // Refused in the middle of checks, with an answer waiting for the viewer to leave a chart.
+  const q = page({ local: { "cli-proxy-auth": panelKey }, responses: [ok(money()), checking(3, money()), { status: 401 }, ok(money())], fair: [goodFair, goodFair, new Promise(() => {})] });
+  await later(q, 60);
+  byFk(q.out, "chart:sum").focus();
+  await click(q);
+  await pass(q, 10);
+  gone(q);
+  assert.equal(q.calls.length, 3);
+  await signIn(q, "k2");
+  assert.deepEqual([header(q), q.out.find("sum-item").find("pill").textContent], ["Next refresh in 10:00 | Wait 60s, locked", "30% will expire"], "a new key starts from nothing");
+  // Signed out of the Management Center, or a tab that never had a key.
+  const copy = JSON.stringify({ version: "dev", at: Date.now(), data: ranking, spend: null }), left = { session: { [COPY]: copy }, local: { [COPY]: copy } };
+  const p = page(left);
+  await later(p, 700);
+  gone(p);
+  assert.deepEqual([p.calls.length, left], [0, { session: {}, local: {} }]);
+});
+
+await test("a copy the page can't use is ignored", async () => {
+  const good = { version: "dev", at: Date.now() - 60e3, data: money(), spend: null };
+  const open = copy => page({ local: { "cli-proxy-auth": panelKey, [COPY]: typeof copy === "string" ? copy : JSON.stringify(copy) }, responses: [ok()] });
+  assert(open(good).out.children.length, "this one is fine");
+  const plain = drawn((await loaded(ranking)).out);
+  const bad = {
+    "no JSON": "{", "nothing": "null", "a number": "7", "a list": "[]", "another version": { ...good, version: "0.11.0" }, "no version": { ...good, version: undefined },
+    "the future": { ...good, at: Date.now() + 1 }, "no time": { ...good, at: undefined }, "a word for a time": { ...good, at: "soon" }, "a zero time": { ...good, at: 0 },
+    "no data": { ...good, data: undefined }, "empty data": { ...good, data: {} }, "half the data": { ...good, data: { ...money(), providers: [{ quota_supported: true }] } }, "data that fails halfway down the page": { ...good, data: { ...money(), decisions: null } },
+    "broken dollars": { ...good, spend: { complete_since_ms: 1, hours_from_ms: 1 } },
+  };
+  for (const [name, copy] of Object.entries(bad)) {
+    const p = open(copy);
+    assert.deepEqual([p.out.children.length, header(p), updated(p), said(p)], [0, "no timer | no button", "", "Loading the account order..."], name);
+    await tick();
+    assert.deepEqual([asked(p), header(p), said(p)], [[READ], "Next refresh in 10:00 | Wait 60s, locked", ""], name);
+    assert.equal(drawn(p.out), plain, name);
+  }
+});
+
+await test("storage that fails or is full: the page works without a copy", async () => {
+  const denied = new Proxy({}, { get() { throw new Error("denied"); } });
+  const p = page({ stores: { session: denied, local: denied }, responses: [ok(money()), ok(money()), { status: 401 }], fair: goodFair });
+  assert(!p.els["#signin"].hidden);
+  await signIn(p, "typed-key");
+  assert.match(p.out.textContent, /30% will expire, about \$60/);
+  assert.deepEqual([header(p), said(p)], ["Next refresh in 10:00 | Wait 60s, locked", ""]);
+  await later(p, 600);
+  assert.deepEqual([asked(p), header(p), said(p)], [[READ, READ], "Next refresh in 10:00 | Wait 60s, locked", ""]);
+  await later(p, 60);
+  await click(p);
+  assert.deepEqual([said(p), p.els["#signin"].hidden], ["That management key was refused.", false]);
+  // Once storage is full, an older copy would bring old numbers back.
+  const local = { "cli-proxy-auth": panelKey };
+  page({ local, responses: [ok(using(40))] });
+  await tick();
+  assert(COPY in local);
+  const full = { getItem: k => local[k] ?? null, setItem() { throw new Error("full"); }, removeItem: k => { delete local[k]; } };
+  const q = page({ stores: { local: full }, responses: [ok(using(50))] });
+  await later(q, 60);
+  await click(q);
+  assert.deepEqual([used(q), said(q), COPY in local], [50, "", false]);
+});
+
+await test("reads every 2 seconds keep the pin, zoom, picked account, tables and focus", async () => {
+  const p = await loaded(ranking, [checking(3), checking(2), checking(1), ok(), ok()]), { out, doc } = p;
+  const box = name => byFk(out, "chart:" + name), hit = () => { const svg = box("sum").children[0]; return svg.children[svg.children.length - 1]; };
+  byFk(out, "pick:d").listeners.click();
+  hit().listeners.pointermove({ clientX: 200, pointerType: "mouse" });
+  hit().listeners.click();
+  box("week:a").listeners.keydown(key("+"));
+  byFk(out, "table:week:b").listeners.click();
+  const table = () => box("week:b").parent.find("tc-tablewrap");
+  table().scrollTop = 120;
+  const other = out.find("other");
+  other.open = true;
+  other.listeners.toggle();
+  byFk(out, "table:sum").focus();
+  const pinned = out.find("pinchip").textContent;
+  let sum = out.find("sum");
+  const check = () => {
+    assert(byFk(out, "pick:d").attrs["aria-pressed"] === "true" && box("sum").parent.has("focus"), "the picked account");
+    assert(!out.find("pinchip").hidden && out.find("pinchip").textContent === pinned, "the pin");
+    assert(box("week:a").parent.has("zoomed") && !box("week:b").parent.has("zoomed"), "the zoom");
+    assert(box("week:b").parent.has("as-table") && table().scrollTop === 120, "the table, where it was scrolled to");
+    assert(out.find("other").open, "the open list");
+    assert(doc.activeElement === byFk(out, "table:sum") && doc.activeElement.isConnected, "focus");
+  };
+  check();
+  await later(p, 60);
+  await click(p);
+  for (const left of ["Checking 3 accounts...", "Checking 2 accounts...", "Checking 1 account...", "Next refresh in 10:00"]) {
+    assert(header(p).startsWith(left) && out.find("sum") !== sum, "redrawn");
+    sum = out.find("sum");
+    check();
+    if (left !== "Next refresh in 10:00") await pass(p, 2);
+  }
+  // A card the viewer jumped to keeps the focus as well.
+  byFk(out, "card:d").listeners.click();
+  const card = () => out.findAll(n => n.attrs["data-acct"] === "d")[0], old = card();
+  assert.equal(doc.activeElement, old);
+  await later(p, 600);
+  assert(card() !== old && doc.activeElement === card());
+});
+
+await test("a redraw waits while an explanation is open or a chart is in use, for two minutes at most", async () => {
+  const p = await loaded(using(40), [checking(2, using(41)), checking(1, using(42)), ok(using(43)), ok(using(44)), ok(using(45))]), { out, doc } = p;
+  const eye = () => byFk(out, "about:weekly use");
+  eye().listeners.click();
+  await later(p, 60);
+  await click(p);
+  await pass(p, 2);
+  assert(eye().parent.has("open"), "reading an explanation isn't cut short");
+  assert.deepEqual([used(p), header(p)], [40, "Checking 1 account... | Refresh, locked"], "the header goes on");
+  doc.listeners.keydown({ key: "Escape" });
+  await later(p, 1);
+  assert.equal(used(p), 42, "the newest answer is drawn once it's closed");
+  await later(p, 1);
+  assert.equal(used(p), 43);
+  // With the keyboard on a chart, an answer waits two minutes, not until the next read.
+  byFk(out, "chart:week:a").focus();
+  await later(p, 600);
+  assert.equal(used(p), 43);
+  await later(p, 119);
+  assert.equal(used(p), 43);
+  await later(p, 1);
+  assert.equal(used(p), 44);
+  assert.equal(p.calls.length, 5);
 });
 
 await test("sign-in, typed key and 401 cleanup", async () => {

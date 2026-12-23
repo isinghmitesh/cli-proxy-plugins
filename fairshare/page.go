@@ -52,6 +52,10 @@ const usagePage = `<!doctype html>
   .heading, #out > h2 { margin: 26px 0 14px; }
   .muted, .small, .hint, .count, .check, label { font-size: 13px; color: var(--muted); }
   #updated { margin-right: 6px; }
+  #next { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); white-space: nowrap; }
+  #next svg { width: 14px; height: 14px; transform: rotate(-90deg); }
+  #next circle { fill: none; stroke: var(--line); stroke-width: 2.5; }
+  #next #ring { stroke: var(--ink); }
   button, select, summary { font: inherit; font-size: 13px; font-weight: 500; min-height: 34px; padding: 0 11px; border-radius: 6px;
     border: 1px solid var(--edge); background: var(--bg); color: var(--text); cursor: pointer; touch-action: manipulation; }
   select { max-width: min(40vw, 300px); }
@@ -341,6 +345,8 @@ const usagePage = `<!doctype html>
     .price { grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; }
     .price span:last-child { grid-column: 1/-1; }
     .top { flex-wrap: wrap; padding: 10px 0; gap: 0; }
+    .toolbar { margin-left: auto; }
+    #words { display: none; }
     .overview { grid-template-columns: minmax(0, 1fr); }
     .totals { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; padding: 14px; border: 0; border-bottom: 1px solid var(--line); }
     .total strong { font-size: 21px; }
@@ -375,6 +381,7 @@ const usagePage = `<!doctype html>
     .card { padding: 12px; }
   }
   @media (max-width: 480px) {
+    #updated { display: none; }
     .dlg { padding: 16px; }
     .fields { grid-template-columns: minmax(0, 1fr); }
     .access { flex-wrap: wrap; }
@@ -384,7 +391,7 @@ const usagePage = `<!doctype html>
   @media (max-width: 540px) {
     .top { row-gap: 6px; }
     .toolbar { width: 100%; gap: 4px; }
-    #updated { margin-right: auto; }
+    #next { margin-right: auto; }
     .filters:has(select) { width: 100%; justify-content: space-between; }
     select { max-width: calc(100% - 155px); }
     .axis, .charts { font-size: 11px; }
@@ -416,6 +423,7 @@ const usagePage = `<!doctype html>
   </div>
   <div id="bar" class="toolbar" hidden>
     <span id="updated" class="muted"></span>
+    <span id="next" role="timer" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6"/><circle id="ring" cx="8" cy="8" r="6" pathLength="100" stroke-dasharray="100 100"/></svg><span><span id="words">Next refresh in </span><span id="left"></span></span></span>
     <button id="refresh" class="slim row" type="button">
       <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M14 6A6 6 0 1 0 13.5 11M14 2v4h-4"/>
@@ -440,6 +448,16 @@ const usagePage = `<!doctype html>
 const CFG = "/v8/management/config/plugins/configs/fairshare";
 let selected = "", hours = 24;
 let key = "", admin = false, cfg = null, etag = "", busy = false;
+// The page reads usage by itself 10 minutes after the last read, or a minute
+// after one that failed. Signing in, Refresh and a save read at once, and each
+// starts the 10 minutes again. readAt is when the usage on screen was read.
+const AUTO = 600000, RETRY = 60000;
+let readAt = 0, nextAt = 0, refreshing = false;
+// The Management Center's key, while the page uses it. Then the last answer
+// stays next to it in localStorage, so coming back to the page within the 10
+// minutes reads nothing. The config never goes there, because it holds keys.
+const LAST = "fairshare-last", VERSION = "{{version}}";
+let fromApp = "";
 // The last answer for the whole team. It stays empty for a teammate, and an
 // older plugin leaves some of its fields out.
 let team = {};
@@ -463,7 +481,12 @@ const msg = (t, cls = "muted") => {
   $("#msg").textContent = t; $("#msg").className = cls;
   if (cls === "err") $("#msg").scrollIntoView({ block: "nearest" });
 };
-const api = (path, opts = {}) => fetch(path, { ...opts, cache: "no-store", headers: { Authorization: "Bearer " + key, ...(opts.headers || {}) } });
+// A request that hangs would leave the page at "Refreshing..." for good.
+function api(path, opts = {}) {
+  const all = { ...opts, cache: "no-store", headers: { Authorization: "Bearer " + key, ...(opts.headers || {}) } };
+  try { all.signal = AbortSignal.timeout(30000); } catch (e) {}
+  return fetch(path, all);
+}
 const usd = v => "$" + (Math.round(v * 100) / 100).toFixed(2);
 const usdLimit = v => Number.isInteger(v) ? "$" + v : usd(v);
 const hhmm = d => d.toTimeString().slice(0, 5);
@@ -494,14 +517,15 @@ $("#signin").addEventListener("submit", e => {
   e.preventDefault();
   if (busy) return;
   key = $("#key").value.trim(); admin = $("#admin").checked; $("#key").value = "";
-  load(true);
+  load();
 });
-$("#refresh").addEventListener("click", () => { if (!busy) return refresh(); });
+$("#refresh").addEventListener("click", () => { if (!busy) return load(); });
 function signOut() {
   opener = "";
   if (editor.open) editor.close();
-  key = ""; admin = false; cfg = null; team = {}; selected = ""; hours = 24; burn = freshBurn(); burnHover = false;
-  $("#out").replaceChildren(); $("#bar").hidden = true; $("#who").hidden = true; $("#signin").hidden = false;
+  key = fromApp = ""; admin = false; cfg = null; team = {}; selected = ""; hours = 24; burn = freshBurn(); readAt = 0;
+  forget();
+  $("#out").replaceChildren(); $("#bar").hidden = $("#next").hidden = $("#who").hidden = true; $("#signin").hidden = false;
   msg("");
 }
 $("#signout").addEventListener("click", signOut);
@@ -530,30 +554,33 @@ function appKey() {
     return typeof k === "string" ? k.trim() : "";
   } catch (e) { return ""; }
 }
-const fromApp = appKey();
-if (fromApp) {
-  key = fromApp; admin = true;
-  $("#signin").hidden = true;
-  load(true);
-} else if (panelSeen) {
-  $("#admin").checked = true;
-  $("#key").placeholder = "Management key";
-  msg("The Management Center shares its sign-in with this page only if \"Remember password\" was ticked when you signed in. " +
-    "Sign out there and sign in again with it ticked, and this page opens as admin by itself. Or paste the management key here.");
-}
 
-// Usage refreshes every minute while the page is visible, nobody is typing and
-// the dialog is closed. Someone reading a burn-up chart or an explanation gets
-// one more minute.
-let waited = false;
-setInterval(() => {
-  if (!key || busy || document.hidden || editor.open) return;
-  const a = document.activeElement;
-  if (a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA" || a.tagName === "SELECT")) return;
-  waited = (burnHover || aboutShown) && !waited;
-  if (waited) return;
-  refresh();
-}, 60000);
+// A refresh redraws the page, so one that is due waits while the dialog is open
+// or someone uses a chart, an explanation or the person picker. They are done
+// when they point somewhere else, or after a minute without moving or typing
+// there: a mouse left on a chart must not stop the refresh for hours.
+let usedAt = 0;
+for (const type of ["pointermove", "pointerdown", "pointerleave", "keydown", "focusin"]) {
+  $("#out").addEventListener(type, e => {
+    // A finger that lifts leaves too, and that's when people read the chart.
+    if (type === "pointerleave" && e.pointerType !== "mouse") return;
+    usedAt = e.target.closest(".charts, .day, .burn, .about, select") ? Date.now() : 0;
+  });
+}
+const inUse = () => editor.open || Date.now() - usedAt < RETRY;
+
+// Runs every second, and when the tab is shown again.
+function tick() {
+  if (!key) return;
+  if (nextAt - Date.now() > AUTO) nextAt = usedAt = 0; // the computer's clock was set back
+  const left = nextAt - Date.now(), s = Math.ceil(left / 1000);
+  if (left <= 0 && !busy && !document.hidden && !inUse()) return void load();
+  $("#next").hidden = !readAt;
+  $("#updated").textContent = readAt ? "Updated " + whenRead() : "";
+  $("#words").textContent = refreshing || left <= 0 ? "" : "Next refresh in ";
+  $("#left").textContent = refreshing ? "Refreshing..." : left <= 0 ? "Refresh due" : Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+  $("#ring").setAttribute("stroke-dasharray", Math.max(0, left / AUTO * 100).toFixed(1) + " 100");
+}
 
 // Escape closes the dialog without saving, except while a save is running.
 editor.addEventListener("cancel", e => { if (saving) e.preventDefault(); });
@@ -569,62 +596,80 @@ editor.addEventListener("close", () => {
 function signedIn(label) {
   $("#signin").hidden = true; $("#bar").hidden = false;
   $("#who").textContent = label; $("#who").hidden = false;
-  $("#updated").textContent = "Updated " + hhmm(new Date());
 }
 
-async function load(first) {
-  const requestKey = key;
-  busy = true;
+// Puts an answer on the page, from a read or a copy. at is when it was read.
+function show(data, at) {
+  readAt = at; nextAt = at + AUTO;
+  if (admin) { team = data; render(data.users, data.prices); } else render([data]);
+  signedIn(admin ? "Admin" : data.name || "Teammate");
+}
+function forget() { try { localStorage.removeItem(LAST); } catch (e) {} }
+// Draws the last answer if this version of the page kept one.
+function showLast() {
   try {
-    if (first) msg("Loading...");
-    if (!admin) {
-      // The plugin answers this model-list request with the caller's own
+    const c = JSON.parse(localStorage.getItem(LAST));
+    if (c.version !== VERSION || !(c.at <= Date.now())) return false;
+    show(c.data, c.at);
+    return true;
+  } catch (e) { readAt = 0; return false; }
+}
+
+// Reads usage and then, for an admin, the config. With a copy from the last 10
+// minutes on screen, only the config is missing.
+async function load(usage = true) {
+  const requestKey = key;
+  let what = "load usage";
+  const failed = why => {
+    if (readAt || fromApp) { nextAt = Date.now() + RETRY; $("#bar").hidden = false; } else signOut();
+    msg("Could not " + what + ". " + why + (readAt && refreshing ? " These numbers are from " + whenRead() + "." : ""), "err");
+  };
+  const refused = r => {
+    if (r.status !== 401 && r.status !== 403) return false;
+    const manager = admin;
+    signOut();
+    msg(manager ? "That management key was not accepted. After 5 wrong tries the management API locks for 30 minutes." : "That key was not accepted.", "err");
+    return true;
+  };
+  busy = true; refreshing = usage;
+  tick();
+  try {
+    if (!readAt) msg("Loading...");
+    if (usage) {
+      // The plugin answers a teammate's model-list request with their own
       // usage. The core checks the key first, as for any API request.
-      const r = await api("/v1/models", { headers: { "X-Fairshare-Usage": "1" } });
-      if (requestKey !== key) return;
-      if (!r.ok) {
-        signOut();
-        return msg("That key was not accepted.", "err");
-      }
-      if (r.headers.get("X-Fairshare-Usage") !== "1") {
+      const r = await (admin ? api("/v0/management/fairshare/usage") : api("/v1/models", { headers: { "X-Fairshare-Usage": "1" } }));
+      if (requestKey !== key || refused(r)) return;
+      if (!r.ok) return failed("The proxy answered HTTP " + r.status + ".");
+      if (!admin && r.headers.get("X-Fairshare-Usage") !== "1") {
         signOut();
         return msg("The proxy accepts that key, but it is not a Fair Share key. Use the key an admin gave you.", "err");
       }
-      const me = await r.json();
+      const data = await r.json(), at = Date.now();
       if (requestKey !== key) return;
-      render([me]);
-      signedIn(me.name || "Teammate");
-      return msg("");
+      refreshing = false;
+      show(data, at);
+      tick();
+      if (fromApp) try { localStorage.setItem(LAST, JSON.stringify({ version: VERSION, at, data })); } catch (e) { forget(); }
     }
-    const r = await api("/v0/management/fairshare/usage");
-    if (requestKey !== key) return;
-    if (!r.ok) {
-      signOut();
-      return msg("That management key was not accepted. After 5 wrong tries the management API locks for 30 minutes.", "err");
+    if (admin) {
+      what = "read the plugin config";
+      const c = await api(CFG);
+      if (requestKey !== key || refused(c)) return;
+      if (!c.ok) return failed("The proxy answered HTTP " + c.status + ".");
+      const config = await c.json();
+      if (requestKey !== key) return;
+      // Cloudflare and some other proxies turn the ETag into a weak one (W/"...")
+      // when they compress the response. The core compares If-Match strongly.
+      etag = (c.headers.get("ETag") || "").replace(/^W\//, "");
+      cfg = config;
+      if (!Array.isArray(cfg.users)) cfg.users = [];
     }
-    const data = await r.json();
-    if (requestKey !== key) return;
-    const c = await api(CFG);
-    if (!c.ok) {
-      if (first) signOut();
-      return msg("Could not read the plugin config. HTTP " + c.status, "err");
-    }
-    const config = await c.json();
-    if (requestKey !== key) return;
-    // Cloudflare and some other proxies turn the ETag into a weak one (W/"...")
-    // when they compress the response. The core compares If-Match strongly.
-    etag = (c.headers.get("ETag") || "").replace(/^W\//, "");
-    cfg = config;
-    if (!Array.isArray(cfg.users)) cfg.users = [];
-    team = data;
-    render(data.users, data.prices);
-    signedIn("Admin");
     msg("");
     return true;
   } catch (e) {
-    if (first) signOut();
-    msg("Could not load usage. Check the connection and try again.", "err");
-  } finally { busy = false; }
+    if (requestKey === key) failed("Check the connection and try again.");
+  } finally { busy = refreshing = false; tick(); }
 }
 
 const pct = (spend, limit) => limit > 0 ? spend / limit * 100 : 0;
@@ -647,7 +692,7 @@ function userStatus(u) {
 
 // An eye button that keeps an explanation off the page until the viewer hovers,
 // focuses or taps it, as on Best Before's page.
-let aboutId = 0, aboutShown = false;
+let aboutId = 0;
 function about(topic, text) {
   const pop = el("span", { className: "pop", id: "about" + ++aboutId }, text);
   pop.setAttribute("role", "tooltip");
@@ -664,10 +709,8 @@ function about(topic, text) {
     const r = pop.getBoundingClientRect(), edge = document.documentElement.clientWidth - 8;
     pop.style.cssText = r.right > edge ? "left:" + (-6 - Math.min(r.right - edge, r.left - 8)) + "px" : "";
   };
-  const open = on => { box.className = on ? "about open" : "about"; aboutShown = on; };
-  box.onpointerenter = () => { place(); aboutShown = true; };
-  box.onpointerleave = () => { aboutShown = box.className === "about open"; };
-  b.onfocus = () => { place(); aboutShown = true; };
+  const open = on => { box.className = on ? "about open" : "about"; };
+  box.onpointerenter = b.onfocus = place;
   b.onblur = () => open(false);
   b.onclick = () => { open(box.className === "about"); place(); };
   return box;
@@ -746,7 +789,7 @@ function subscriptions(users) {
   // cost_30d_from_ms is the first request inside the 30 days, so it can't show
   // that they are complete. They are 30 days after every key was first recorded.
   const since = team.accounts?.complete_since_ms, ready = (since > 0 ? since : from) + 30 * DAY;
-  const full = (users[0]?.as_of_ms || Date.now()) >= ready;
+  const full = (users[0]?.as_of_ms || readAt) >= ready;
   const date = t => new Date(t).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
   const usedText = (full ? "Used in the last 30 days, " : "Used since " + date(from) + ", ") + dollars(used) + " at API prices";
   if (!(paid > 0)) {
@@ -781,7 +824,7 @@ function totals(users, personal) {
     if (field === "7d") box.append(...cachingSaved(spend + other, person ? person.caching_saved_7d : team.caching_saved_7d));
     return box;
   }
-  const live = el("div", { className: "running" }, el("b", {}, person ? running(person) : count(sum("running"))), "running now");
+  const live = el("div", { className: "running" }, el("b", {}, person ? running(person) : count(sum("running"))), "running");
   if (person) {
     live.append(userStatus(person));
     const f = fableState(person);
@@ -1046,10 +1089,12 @@ function dayChart(bins, name, sharedMax) {
 const MIN = 60000, HOUR = 60 * MIN, DAY = 24 * HOUR;
 // What the viewer picked, pinned or zoomed into stays through each refresh.
 const freshBurn = () => ({ span: "7d", unit: "pct", pick: "", pin: null, zoom: null, table: false, scroll: 0 });
-let burn = freshBurn(), burnHover = false, burnBox = null, burnRow = null;
+let burn = freshBurn(), burnRow = null;
 const LINE_COLORS = ["var(--c1)", "var(--c2)", "var(--c3)", "var(--c4)"];
-// A person keeps their color while others come and go: it follows the config's order.
-const personColor = (u, users) => LINE_COLORS[(cfg ? cfg.users : users).findIndex(x => x.name === u.name)] || "var(--muted)";
+// A person keeps their color while others come and go: it follows the config's
+// order. The plugin sends that order, because the page draws a copy before it
+// has the config. An older plugin doesn't.
+const personColor = (u, users) => LINE_COLORS[u.order ?? users.indexOf(u)] || "var(--muted)";
 const dayHour = t => new Date(t).toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit" });
 
 // Bucket costs as a running total from the start of the span, [[time, dollars]].
@@ -1267,7 +1312,6 @@ function burnChart(lines, span, pct) {
     // A click pins the moment. A drag across the plot zooms into it.
     root.onpointerdown = e => { drag = px(e); dragged = false; root.setPointerCapture?.(e.pointerId); show(snap(time(drag))); };
     root.onpointermove = e => {
-      burnHover = true;
       const x = px(e);
       if (drag !== null && Math.abs(x - drag) > 4) {
         dragged = true;
@@ -1285,14 +1329,13 @@ function burnChart(lines, span, pct) {
       if (range[1] - range[0] >= 30 * MIN) zoomTo(range);
     };
     root.onpointercancel = () => { drag = null; brush.setAttribute("width", 0); };
-    root.onpointerleave = e => { if (e.pointerType === "mouse" && drag === null) { burnHover = false; hide(); } };
+    root.onpointerleave = e => { if (e.pointerType === "mouse" && drag === null) hide(); };
     root.ondblclick = () => { burn.pin = null; zoomTo(null); };
     hide();
   }
   box.onkeydown = e => keys(e);
-  box.onblur = () => { burnHover = false; hide(); };
+  box.onblur = () => hide();
   if (typeof ResizeObserver === "function") new ResizeObserver(draw).observe(box);
-  burnBox = box;
   return { fig, focusLine };
 }
 
@@ -1310,7 +1353,6 @@ const keepScroll = () => { if (burnRow) burnRow.scrollLeft = burn.scroll; };
 function burnUp(users) {
   const section = el("section", { className: "burn" });
   function draw() {
-    burnHover = false;
     const { span } = burn, active = users.filter(u => !u.disabled && u.costs_1h && u.rolling_5h);
     const limited = active.filter(u => u["limit_" + span] > 0), pct = burn.unit === "pct" && limited.length > 0;
     const shown = pct ? limited : active, window = span === "7d" ? "7-day" : "5-hour";
@@ -1476,6 +1518,12 @@ function boxField(label, input, hint) {
 const limitFields = (value, placeholder, hint) => LIMITS.map(l =>
   ({ ...l, ...boxField(l.label, numInput(value(l.field), placeholder, !l.dollars), hint(l)) }));
 const values = fields => fields.map(f => valueOf(f.input)).join("|");
+// Returns a function that lists the boxes edited since. Only those are saved,
+// because the rest may have changed somewhere else after the page read them.
+function edited(fields) {
+  const was = fields.map(f => valueOf(f.input));
+  return () => fields.filter((f, i) => valueOf(f.input) !== was[i]);
+}
 const checkbox = (label, checked, help) => {
   const input = el("input", { type: "checkbox", checked });
   return { input, node: el("label", { className: "check" }, input, el("span", {}, label, el("span", { className: "help" }, help))) };
@@ -1544,18 +1592,22 @@ function openDialog({ from, title, intro, body, submit, check, dirty, save, focu
   return form;
 }
 
+// The dialogs need the config, which comes after a copy is already on screen.
+const haveConfig = () => !!cfg || !!msg("The plugin config isn't loaded yet. Try again in a moment.", "err");
+
 // One person's own limits and whether their key works. An empty box follows the
 // team default, so later changes to the defaults reach them. 0 means no limit.
 function editPerson(name, at, from) {
-  const conf = cfg && cfg.users.find(x => x.name === name);
+  if (!haveConfig()) return;
+  const conf = cfg.users.find(x => x.name === name);
   if (!conf) return msg(name + " is not in the config.", "err");
   const fields = limitFields(f => conf[f], "Team default", l => "Team default: " + limitText(cfg[l.field], l.dollars));
   const enabled = el("input", { type: "checkbox", checked: !conf.disabled });
   const teamFable = cfg.fable !== false;
   const fable = checkbox("Fable allowed", typeof conf.fable === "boolean" ? conf.fable : teamFable,
     "Team default: " + (teamFable ? "on" : "off") + ". Turn off to refuse their Fable requests. Other models still work.");
-  const fableStart = fable.input.checked;
-  const start = values(fields) + enabled.checked + fableStart;
+  const enabledStart = enabled.checked, fableStart = fable.input.checked;
+  const start = values(fields) + enabledStart + fableStart, changes = edited(fields);
   const remove = el("button", { type: "button", className: "remove", textContent: "Remove person" });
   const access = el("div", { className: "access" }, el("label", { className: "check" }, enabled,
     el("span", {}, "Key enabled", el("span", { className: "help" }, "Turn off to block their requests and keep their settings."))), remove);
@@ -1566,8 +1618,8 @@ function editPerson(name, at, from) {
     check: () => checkFields(fields),
     dirty: () => values(fields) + enabled.checked + fable.input.checked !== start,
     save: () => edit(name, c => {
-      for (const f of fields) setNum(c, f.field, valueOf(f.input));
-      if (enabled.checked) delete c.disabled; else c.disabled = true;
+      for (const f of changes()) setNum(c, f.field, valueOf(f.input));
+      if (enabled.checked !== enabledStart) { if (enabled.checked) delete c.disabled; else c.disabled = true; }
       // Only a change sets Fable. Back on the team default, they follow it again.
       if (fable.input.checked !== fableStart) {
         if (fable.input.checked === teamFable) delete c.fable; else c.fable = fable.input.checked;
@@ -1602,13 +1654,15 @@ function confirmRemove(name, form, remove) {
 // The team defaults apply to everyone without their own limit. from is the
 // button that opened them.
 function editDefaults(from = "defaults") {
+  if (!haveConfig()) return;
   const limits = limitFields(f => cfg[f], "No limit", () => "");
   // An older plugin doesn't know this setting, so it doesn't get the box.
   const paid = Number.isFinite(team.subscriptions_per_month)
     ? { ...SUBSCRIPTIONS, ...boxField(SUBSCRIPTIONS.label, numInput(cfg.subscriptions_per_month, "Not set"), "What the team pays for all its subscriptions together. The page compares it with use at API prices.") } : null;
   const fields = paid ? [...limits, paid] : limits;
   const fable = checkbox("Fable allowed", cfg.fable !== false, "For people without their own Fable setting.");
-  const start = values(fields) + fable.input.checked;
+  const fableStart = fable.input.checked;
+  const start = values(fields) + fableStart, changes = edited(fields);
   openDialog({
     from, title: "Team defaults", submit: "Save defaults",
     intro: "People without their own limit get these. Empty or 0 means no limit.",
@@ -1616,7 +1670,8 @@ function editDefaults(from = "defaults") {
     check: () => checkFields(fields),
     dirty: () => values(fields) + fable.input.checked !== start,
     save: async () => {
-      const saved = await saveDefaults(Object.fromEntries(fields.map(f => [f.field, valueOf(f.input)])), fable.input.checked);
+      const saved = await saveDefaults(Object.fromEntries(changes().map(f => [f.field, valueOf(f.input)])),
+        fable.input.checked === fableStart ? undefined : fable.input.checked);
       // Once there is a cost, the button that asked for it is gone.
       if (saved && !openers.has(opener)) opener = "defaults";
       return saved;
@@ -1626,6 +1681,7 @@ function editDefaults(from = "defaults") {
 }
 
 function addPerson() {
+  if (!haveConfig()) return;
   const name = boxField("Name", el("input", { type: "text", placeholder: "for example alice", autocapitalize: "off", autocomplete: "off", spellcheck: false }),
     "Letters, numbers, dot, dash, underscore or @.");
   openDialog({
@@ -1652,7 +1708,8 @@ function addPerson() {
 // A person's key, to send again later. The admin page already holds every key,
 // because it reads and writes the whole plugin config.
 function showKey(name, from) {
-  const conf = cfg && cfg.users.find(x => x.name === name);
+  if (!haveConfig()) return;
+  const conf = cfg.users.find(x => x.name === name);
   if (!conf) return msg(name + " is not in the config.", "err");
   const box = keyBox(name, conf.key);
   const off = conf.disabled
@@ -1708,17 +1765,25 @@ function limitButton(u, field, short) {
 }
 
 function render(users, prices) {
-  const out = $("#out");
+  const out = $("#out"), newKey = $("#newkey");
   openers = new Map();
-  aboutShown = false;
-  // A redraw replaces the chart, so keyboard focus goes to the new one.
-  const reading = burnBox && document.activeElement === burnBox;
+  // A redraw replaces the picker and the charts. The one with the focus ring
+  // hands it to its new copy, and a chart stays at the hour someone was reading.
+  const controls = () => [...out.querySelectorAll("select, input, .tc-box")], had = document.activeElement;
+  const at = had?.matches(":focus-visible") ? controls().indexOf(had) : -1;
   out.replaceChildren(overview(users));
   if (users.length) { out.append(burnUp(users)); keepScroll(); }
-  if (reading) burnBox.focus({ preventScroll: true });
-  if (!admin) return;
-  peopleList(users);
-  out.append(...priceSection(prices));
+  if (admin) {
+    peopleList(users);
+    // A new person's key stays on screen. This moves the old box over, not a
+    // copy, so its copy button keeps working.
+    if (newKey) $("#newkey").replaceWith(newKey);
+    out.append(...priceSection(prices));
+  }
+  const next = controls()[at];
+  if (!next) return;
+  if (next.type === "range") next.value = had.value;
+  next.focus({ preventScroll: true });
 }
 
 function peopleList(users) {
@@ -1755,6 +1820,8 @@ function whenSynced(iso) {
   const d = new Date(iso), today = new Date();
   return (d.toDateString() === today.toDateString() ? "today" : d.toLocaleDateString("en-GB", { day: "numeric", month: "short" })) + " at " + hhmm(d);
 }
+// "14:32", or "22 Dec at 14:32" for a copy from another day.
+const whenRead = () => whenSynced(readAt).replace("today at ", "");
 
 // Where each model's price comes from, for models used in the last 7 days.
 function priceSection(p) {
@@ -1823,7 +1890,7 @@ async function put(next) {
     if (!r.ok) { msg("Save failed: HTTP " + r.status + " " + (await r.text()).slice(0, 300), "err"); return false; }
     // Give the core's config file watcher time to reload the plugin.
     await new Promise(resolve => setTimeout(resolve, 1500));
-    return !!(key && await refresh());
+    return !!(key && await load());
   } catch (e) {
     msg("Could not confirm the save. Refresh and check your changes.", "err");
     return false;
@@ -1896,14 +1963,24 @@ const keyBox = (name, k) => el("div", { className: "code" },
 // from the page to run the scripts that match the proxy, so keep its form.
 const SCRIPTS = "{{scripts}}";
 
-// Reloads without losing a new person's key that is on screen. It moves the
-// old box over, not a copy, so its copy buttons keep working.
-async function refresh() {
-  const keep = $("#newkey");
-  const loaded = await load();
-  if (keep && $("#newkey")) $("#newkey").replaceWith(keep);
-  return loaded;
+// The page starts here, when everything above is ready to draw a copy. An old
+// copy is due, so tick reads.
+fromApp = appKey();
+if (fromApp) {
+  key = fromApp; admin = true;
+  $("#signin").hidden = true;
+  if (!showLast()) load(); else if (nextAt > Date.now()) load(false); else tick();
+} else {
+  forget();
+  if (panelSeen) {
+    $("#admin").checked = true;
+    $("#key").placeholder = "Management key";
+    msg("The Management Center shares its sign-in with this page only if \"Remember password\" was ticked when you signed in. " +
+      "Sign out there and sign in again with it ticked, and this page opens as admin by itself. Or paste the management key here.");
+  }
 }
+setInterval(tick, 1000);
+document.addEventListener("visibilitychange", tick);
 </script>
 </body>
 </html>

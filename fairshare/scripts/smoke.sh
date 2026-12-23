@@ -105,7 +105,7 @@ echo "ok: the core loaded and registered fairshare"
 REQ_HEADER="X-Fairshare-Usage: 1" req GET /v1/models "$ON"
 expect 200 '"smoke-on"' "a team key reads its own usage from the model list"
 case "$BODY" in *'"spend_7d":1.25'*) ;; *) fail "the old usage file's request is not counted: ${BODY:0:600}" ;; esac
-cat "$W"/usage.db* | grep -aqF smoke-imported || fail "the usage database lacks the old usage file's request: $(ls -l "$W")"
+grep -aqF smoke-imported "$W"/usage.db* || fail "the usage database lacks the old usage file's request: $(ls -l "$W")"
 echo "ok: the plugin copied the old usage file into its database"
 grep -qi '^X-Fairshare-Usage: 1' "$W/headers" || fail "the usage answer lacks its X-Fairshare-Usage header"
 

@@ -90,8 +90,11 @@ func cliproxyPluginFree(ptr unsafe.Pointer, _ C.size_t) {
 	}
 }
 
+// The core shuts a plugin down with this function. It never calls the
+// plugin.shutdown method.
+//
 //export cliproxyPluginShutdown
-func cliproxyPluginShutdown() { stopPoller() }
+func cliproxyPluginShutdown() { _, _ = safeHandle("plugin.shutdown", nil) }
 
 // safeHandle keeps a bug in this plugin from taking down the proxy process:
 // a panic becomes an error envelope instead.

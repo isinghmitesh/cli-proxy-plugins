@@ -42,7 +42,8 @@ func register(t *testing.T, yaml string) env {
 		stopPoller()
 		closeHistory()
 		st.Lock()
-		st.configured, st.snap, st.lastErr, st.decisions = false, nil, "", nil
+		st.configured, st.stopped, st.clicked = false, false, time.Time{}
+		st.snap, st.lastErr, st.decisions = nil, "", nil
 		st.history, st.historyNew, st.historyOpen, st.historyPath, st.historyErr = nil, nil, false, "", ""
 		st.historyChanged, st.decisionsNew = false, nil
 		st.Unlock()
@@ -61,7 +62,13 @@ func TestRegistration(t *testing.T) {
 	var reg struct {
 		SchemaVersion int             `json:"schema_version"`
 		Capabilities  map[string]bool `json:"capabilities"`
-		Metadata      struct{ Name, Logo string }
+		Metadata      struct {
+			Name, Logo   string
+			ConfigFields []struct {
+				Name    string
+				Default any
+			}
+		}
 	}
 	if err := json.Unmarshal(e.Result, &reg); err != nil {
 		t.Fatal(err)
@@ -71,6 +78,11 @@ func TestRegistration(t *testing.T) {
 	}
 	if reg.Metadata.Name != "Best Before" || reg.Metadata.Logo != logoURL {
 		t.Errorf("metadata: %+v", reg.Metadata)
+	}
+	for _, f := range reg.Metadata.ConfigFields {
+		if f.Name == "usage_refresh_seconds" && f.Default != 600.0 {
+			t.Errorf("the config form shows %v seconds between checks, want 600", f.Default)
+		}
 	}
 	if _, err := safeHandle("plugin.reconfigure", []byte(`{"schema_version": 16, "config_yaml": "Z2F0ZV81aDogMjAw"}`)); err == nil {
 		t.Error("gate_5h: 200 should be refused")
@@ -188,7 +200,7 @@ func TestAdvise(t *testing.T) {
 func TestManagement(t *testing.T) {
 	register(t, testConfig)
 	e := call(t, "management.register", struct{}{})
-	if !strings.Contains(string(e.Result), `"bestbefore/ranking"`) || !strings.Contains(string(e.Result), `"Menu":"Best Before"`) {
+	if r := string(e.Result); !strings.Contains(r, `"Method":"GET","Path":"bestbefore/ranking"`) || !strings.Contains(r, `"Method":"POST","Path":"bestbefore/refresh"`) || !strings.Contains(r, `"Menu":"Best Before"`) {
 		t.Errorf("management.register: %s", e.Result)
 	}
 

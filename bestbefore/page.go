@@ -15,7 +15,7 @@ const statusPage = `<!doctype html>
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:radial-gradient(1100px 420px at 50% -140px,var(--wash),transparent) no-repeat var(--bg);-webkit-font-smoothing:antialiased;color:var(--ink);font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .wrap{max-width:1560px;margin:auto;padding:24px 32px 48px}
-[data-embedded] .wrap{padding-top:56px}
+[data-embedded] .wrap{padding-top:80px}
 header,.row,.spread,.brand,.keys{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 header,.spread{justify-content:space-between}
 header{border-bottom:1px solid var(--line);padding-bottom:16px;margin-bottom:24px}
@@ -25,7 +25,11 @@ h1,h2,h3,p{margin:0}h2{font-size:18px;font-weight:700;letter-spacing:-.35px}h3{f
 h2.lead{font-size:27px;letter-spacing:-.85px}.after-top{margin-top:30px}
 button,input{font:inherit;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink);padding:7px 14px;transition:border-color .15s,background .15s,color .15s}
 button,summary{cursor:pointer;font-weight:600}button:hover:not(:disabled){border-color:var(--accent)}button:hover,summary:hover{color:var(--accent)}
-button:disabled,button:disabled:hover{cursor:default;color:var(--muted)}#refresh{min-width:9.5em}
+button:disabled,button:disabled:hover{cursor:default;color:var(--muted)}#refresh{min-width:6.5em}
+#next{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--muted);white-space:nowrap}#next[hidden]{display:none}
+#next svg{flex:none;width:14px;height:14px;transform:rotate(-90deg)}
+#next circle{fill:none;stroke:var(--line);stroke-width:2.5}
+#next #ring{stroke:var(--accent)}
 :focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 .signin{max-width:470px;margin:48px auto}.signin p{margin:6px 0 20px}.signin .row{margin-top:6px}.signin input{flex:1}.primary,.primary:hover{background:var(--ink);color:var(--panel)}
 #msg:not(:empty),.alert{padding:11px 15px;margin:12px 0;border-radius:12px}.alert,.err{color:var(--warn);background:var(--notice)}
@@ -227,7 +231,7 @@ summary{font-size:15px}details details{margin-top:12px}.choices summary{font-siz
 a{color:var(--accent);font-weight:600;text-underline-offset:2px}
 @media(max-width:900px){.rs-row{grid-template-columns:1fr;gap:6px}.rs-axis{grid-template-columns:1fr}.rs-days{grid-column:1}.rs-who .sub{padding-left:0}}
 @media(max-width:800px){.wrap{padding:18px 16px 36px}.panel,.signin{padding:17px 16px}.routing{grid-template-columns:1fr}.choice{grid-template-columns:80px 1fr 2fr;gap:5px}.choice>:last-child{grid-column:2/-1}}
-@media(max-width:600px){h2.lead{font-size:22px}.after-top{margin-top:24px}header{margin-bottom:16px;gap:8px}header .row{gap:6px}.version{display:none}#updated{font-size:11px}.brand{font-size:15px}.brand svg{width:19px}button{padding:6px 10px}.choice{grid-template-columns:1fr 1fr}.choice>:nth-child(n+3){grid-column:1/-1}.otherrow{grid-template-columns:1fr auto;gap:4px}.otherrow>:nth-child(2){grid-row:2;grid-column:1/-1}.keys{font-size:12px}.summary .event{padding:10px}.card-h .row{width:100%}}
+@media(max-width:600px){h2.lead{font-size:22px}.after-top{margin-top:24px}header{margin-bottom:16px;gap:8px}header,header .row{flex-wrap:nowrap}header .row{gap:6px}.version,#updated,#words{display:none}#next{font-size:12px}#next>span{overflow:hidden;text-overflow:ellipsis}#refresh{flex:none;min-width:6em}.brand{flex:none;font-size:15px}.brand svg{width:19px}button{padding:6px 10px}.choice{grid-template-columns:1fr 1fr}.choice>:nth-child(n+3){grid-column:1/-1}.otherrow{grid-template-columns:1fr auto;gap:4px}.otherrow>:nth-child(2){grid-row:2;grid-column:1/-1}.keys{font-size:12px}.summary .event{padding:10px}.card-h .row{width:100%}}
 @media(prefers-reduced-motion:no-preference){.pulse{animation:pulse 2.4s ease-out infinite}@keyframes pulse{0%{r:4.5;opacity:.55}70%{r:11;opacity:0}100%{r:11;opacity:0}}}
 @media(prefers-reduced-motion:reduce){.card.flash{animation:none;outline:3px solid var(--accent);outline-offset:3px}}
 @media(forced-colors:active){.split>i{background:Highlight!important}.tc .ln,.tc .proj{stroke:CanvasText!important}}
@@ -237,7 +241,7 @@ a{color:var(--accent);font-weight:600;text-underline-offset:2px}
 <div class="wrap">
 <header>
 <h1 class="brand"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 12a8.5 8.5 0 1 0 2.5-6M3.5 3.5V8H8"/><path d="M12 7.5V12l3 2"/></svg>Best Before <span class="version">v{{version}}</span></h1>
-<div class="row"><span id="updated"></span><button id="refresh" type="button" hidden>Refresh</button></div>
+<div class="row"><span id="updated"></span><span id="next" role="timer" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6"/><circle id="ring" cx="8" cy="8" r="6" pathLength="100" stroke-dasharray="100 100"/></svg><span><span id="words">Next refresh in </span><span id="left"></span></span></span><button id="refresh" type="button" hidden>Refresh</button></div>
 </header>
 <form id="signin" class="signin" hidden>
 <h2 class="lead">See the next session</h2>
@@ -254,8 +258,10 @@ const $ = s => document.querySelector(s);
 const M = 6e4, H = 36e5, D = 864e5;
 // Amber starts this many points below a gate.
 const WARN = 10;
-let key = "";
-try { key = sessionStorage.getItem("bestbefore-key") || ""; } catch (e) {}
+// typed means the key was entered on this page, which keeps it until the tab
+// closes. Any other key is the Management Center's.
+let key = "", typed = false;
+try { key = sessionStorage.getItem("bestbefore-key") || ""; typed = !!key; } catch (e) {}
 let last = null;
 const opened = {};
 // What the viewer picked, pinned, zoomed into or switched to a table outlives each refresh.
@@ -902,8 +908,9 @@ function winStatus(w, gate) {
   return { lv: "g", label: "On track", text: "At this pace it stays under " + gate + "% until it resets." };
 }
 // What each account's use costs at API prices, hour by hour, from the Fair
-// Share plugin. It's null when Fair Share isn't on this proxy.
-let spend = null;
+// Share plugin. It's undefined until Fair Share answers, and null when it isn't
+// on this proxy.
+let spend;
 // With less use than this to go by, the price of one percent is too rough to show.
 const MIN_GAIN = 5;
 const MONEY = "Dollars are at API prices. One percent of a week is worth what Fair Share counted for the account this week, divided by the percent it used in the same time. Use outside this proxy makes it read low.";
@@ -1542,6 +1549,7 @@ function card(ctx, p, x) {
   const next = selected(p, d) === x, st = statusOf(x, d), due = dueReset(x);
   const c = el("article", "card panel" + (next ? " next" : ""));
   c.dataset.acct = x.id;
+  c.dataset.fk = "acct:" + x.id;
   c.tabIndex = -1;
   let sw = null;
   if (inUse(x, now)) {
@@ -1651,7 +1659,8 @@ function others(other) {
 function render(d) {
   const now = Date.parse(d.now), out = $("#out"), r = d.routing;
   const active = document.activeElement, fk = active && active.dataset ? active.dataset.fk : null;
-  $("#updated").textContent = d.fetched_at ? "Updated " + ago(d.fetched_at, now) : "No update yet";
+  const tables = () => [...out.querySelectorAll(".as-table .tc-tablewrap")], nameOf = t => t.closest("[data-chart]").dataset.chart;
+  const tops = new Map(tables().map(t => [nameOf(t), t.scrollTop]));
   const ranked = d.providers.filter(p => p.quota_supported), other = d.providers.filter(p => !p.quota_supported);
   const ctx = { d, now, ranked, ids: identities(d), gap: gapOf(d) };
   out.replaceChildren();
@@ -1679,6 +1688,7 @@ function render(d) {
   if (other.length) out.append(others(other));
   out.append(choices(d, now));
   drawIn(out);
+  for (const t of tables()) t.scrollTop = tops.get(nameOf(t)) || 0;
   const back = fk && [...out.querySelectorAll("[data-fk]")].find(e => e.dataset.fk === fk);
   if (back) back.focus({ preventScroll: true });
 }
@@ -1688,13 +1698,14 @@ function message(text, err) {
   m.className = err ? "err" : "";
   m.setAttribute("role", err ? "alert" : "status");
 }
-// A redraw under the pointer or the keyboard would drop the crosshair, so a
-// new result waits until the viewer leaves the chart, for two minutes at most.
+// A redraw under the pointer or the keyboard would drop the crosshair or close
+// an explanation, so a new result waits until the viewer leaves the chart or
+// closes the explanation, for two minutes at most.
 let pending = null, holding = 0;
 function interacting() {
   try {
     const a = document.activeElement;
-    return !!(document.querySelector("#out .tc-box:hover, #out .sum-legend:hover") || (a && a.closest && a.closest("#out .tc-box")));
+    return !!(document.querySelector("#out .tc:hover, #out .sum-legend:hover, #out .about:hover, #out .about.open, #out .eye:focus-visible") || (a && a.closest && a.closest("#out .tc")));
   } catch (e) { return false; }
 }
 function show(d) {
@@ -1708,17 +1719,61 @@ function show(d) {
   render(d);
 }
 const flush = () => setTimeout(() => { if (pending && !interacting()) show(pending); }, 60);
-// The page rereads the plugin every 10 minutes while it's visible. The
-// Refresh button rereads it sooner, but only a minute after the last read.
-const AUTO = 10 * M, LOCK = M;
-let busy = false, triedAt = 0, gotAt = 0;
-function lock() {
-  const b = $("#refresh"), wait = Math.ceil((triedAt + LOCK - Date.now()) / 1000);
+// The page reads the plugin 10 minutes after the last good read, or a minute
+// after a failed one, and only while it's visible. The Refresh button also has
+// the plugin check quota with the providers, which takes it a few seconds for
+// each account. It checks every account once when it starts, too. During these
+// checks the page reads every 2 seconds, 30 times at most, to draw each result.
+const AUTO = 10 * M, LOCK = M, FOLLOW = 30;
+// A plugin that couldn't read the account list has no new numbers yet.
+const good = d => !!d.fetched_at && !d.error;
+let busy = false, triedAt = 0, gotAt = 0, dueAt = 0, follow = 0;
+// The header: the age of the answer, the time to the next read, and the
+// Refresh button, locked during checks and for a minute after each read.
+function head() {
+  const now = Date.now(), b = $("#refresh"), idle = !busy && !follow;
+  const wait = Math.ceil((triedAt + LOCK - now) / 1000), left = idle ? Math.max(0, Math.ceil((dueAt - now) / 1000)) : 0;
+  b.hidden = $("#next").hidden = !last;
   b.disabled = wait > 0;
-  b.textContent = wait > 0 ? "Refresh in " + wait + "s" : "Refresh";
+  b.textContent = idle && wait > 0 ? "Wait " + wait + "s" : "Refresh";
+  $("#updated").textContent = !last ? "" : last.fetched_at ? "Updated " + ago(gotAt, now) : "No update yet";
+  $("#ring").setAttribute("stroke-dasharray", 100 * left * 1000 / AUTO + " 100");
+  $("#words").textContent = left ? "Next refresh in " : "";
+  $("#left").textContent = follow ? "Checking " + last.checking + (last.checking === 1 ? " account..." : " accounts...")
+    : busy ? "Refreshing..." : left ? Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0") : "Refresh due";
 }
-function stamp() {
-  if (last) $("#updated").textContent = last.fetched_at ? "Updated " + ago(last.fetched_at, Date.parse(last.now) + Date.now() - gotAt) : "No update yet";
+// The Management Center loads the page anew each time it's opened. A copy of
+// the last answers lets it draw at once and go on with the countdown. The copy
+// is kept where its key is, so the copy for a typed key ends with the tab.
+const COPY = "bestbefore-last", VERSION = "{{version}}";
+const shelf = () => typed ? sessionStorage : localStorage;
+function keep() {
+  try { shelf().setItem(COPY, JSON.stringify({ version: VERSION, at: gotAt, data: last, spend })); }
+  catch (e) { forget(); } // no room, and an older copy would be wrong
+}
+function forget() {
+  for (const store of [() => sessionStorage, () => localStorage]) try { store().removeItem(COPY); } catch (e) {}
+}
+function recall() {
+  try {
+    const c = JSON.parse(shelf().getItem(COPY));
+    if (!c || c.version !== VERSION || !(c.at > 0 && c.at <= Date.now())) return;
+    spend = c.spend;
+    render(c.data);
+    last = c.data;
+    gotAt = triedAt = c.at;
+    // A copy from the middle of the checks is out of date already.
+    dueAt = last.checking > 0 || !good(last) ? 0 : gotAt + AUTO;
+    if (spend === undefined && dueAt > Date.now()) readSpend(); // the viewer left before Fair Share answered
+  } catch (e) {
+    spend = undefined;
+    $("#out").replaceChildren();
+  }
+}
+function ask(path, method = "GET") {
+  const opts = { method, cache: "no-store", headers: { Authorization: "Bearer " + key } };
+  try { opts.signal = AbortSignal.timeout(30000); } catch (e) {}
+  return fetch("/v0/management/" + path, opts);
 }
 // Fair Share may not be on this proxy, so the page draws without it and adds
 // the dollars when they come. Any failure leaves the percents alone.
@@ -1726,60 +1781,65 @@ async function readSpend() {
   const k = key, had = !!spend;
   let got = null;
   try {
-    const opts = { cache: "no-store", headers: { Authorization: "Bearer " + k } };
-    try { opts.signal = AbortSignal.timeout(30000); } catch (e) {}
-    const r = await fetch("/v0/management/fairshare/usage", opts);
-    const a = r.ok ? (await r.json()).accounts : null;
+    const r = await ask("fairshare/usage"), a = r.ok ? (await r.json()).accounts : null;
     if (a && Array.isArray(a.list)) got = a;
   } catch (e) {}
   if (k !== key || !last) return;
   spend = got;
+  keep();
   if (got || had) show(last);
 }
-async function refresh() {
+async function refresh(check) {
   if (!key || busy) return;
+  const step = follow > 0;
   busy = true;
   triedAt = Date.now();
-  lock();
+  head();
   if (!last) message("Loading the account order...");
   try {
-    const r = await fetch("/v0/management/bestbefore/ranking", { cache: "no-store", headers: { Authorization: "Bearer " + key } });
+    const r = await (check ? ask("bestbefore/refresh", "POST") : ask("bestbefore/ranking"));
     if (r.status === 401 || r.status === 403) {
       key = "";
-      last = null;
-      spend = null;
-      pending = null;
+      last = pending = null;
+      spend = undefined;
+      follow = 0;
       try { sessionStorage.removeItem("bestbefore-key"); } catch (e) {}
+      forget();
       $("#out").replaceChildren();
-      $("#updated").textContent = "";
-      $("#refresh").hidden = true;
       $("#signin").hidden = false;
       message("That management key was refused.", true);
       return;
     }
     if (!r.ok) throw new Error("HTTP " + r.status);
     const d = await r.json();
+    follow = !(d.checking > 0) ? 0 : step ? follow - 1 : FOLLOW;
     last = d;
     gotAt = Date.now();
+    // While it follows the checks, a read is due at the second tick, which can come a little early.
+    dueAt = follow ? triedAt + 1500 : gotAt + (good(d) ? AUTO : M);
     $("#signin").hidden = true;
-    $("#refresh").hidden = false;
     message("");
     show(d);
-    readSpend(); // only once the proxy has accepted the key
+    keep();
+    if (!step) readSpend(); // only once the proxy has accepted the key
   } catch (e) {
-    message(last ? "Couldn't refresh the account order: " + e.message + ". This is the last update." : "Couldn't load the account order: " + e.message + ".", true);
+    follow = 0;
+    dueAt = Date.now() + M;
+    message(last ? "Couldn't refresh the account order: " + e.message + ". This is the last update." : "Couldn't load the account order: " + e.message + ". The page tries again in a minute.", true);
   } finally {
     busy = false;
+    head();
   }
 }
 $("#signin").addEventListener("submit", e => {
   e.preventDefault();
   key = $("#key").value.trim();
+  typed = true;
   $("#key").value = "";
   try { sessionStorage.setItem("bestbefore-key", key); } catch (e) {}
   refresh();
 });
-$("#refresh").addEventListener("click", () => Date.now() < triedAt + LOCK ? undefined : refresh());
+$("#refresh").addEventListener("click", () => Date.now() < triedAt + LOCK ? undefined : refresh(true));
 $("#out").addEventListener("pointerout", flush);
 $("#out").addEventListener("focusout", flush);
 // A tap outside a chart closes its tooltip on touch screens.
@@ -1794,14 +1854,23 @@ document.addEventListener("keydown", e => {
   if (e.key === "Escape") for (const a of document.querySelectorAll("#out .about.open")) a.classList.remove("open");
 });
 if (!key) key = appKey();
-if (key) refresh(); else $("#signin").hidden = false;
-// Each second counts down the lock and ages "Updated". A tab that was
-// hidden past its 10 minutes rereads as soon as it's shown.
-setInterval(() => {
-  lock();
-  stamp();
-  if (!document.hidden && Date.now() - triedAt >= AUTO) refresh();
-}, 1000);
+if (key) recall();
+else {
+  forget();
+  $("#signin").hidden = false;
+}
+// Each second counts down the lock and the next read, and ages "Updated". A read
+// that comes due in a hidden tab waits until the tab is shown.
+function beat() {
+  if (dueAt - Date.now() > AUTO) dueAt = 0; // the computer's clock was set back
+  head();
+  if (document.hidden) return;
+  if (pending) show(pending);
+  if (Date.now() >= dueAt) refresh();
+}
+beat();
+setInterval(beat, 1000);
+document.addEventListener("visibilitychange", beat);
 </script>
 </body>
 </html>

@@ -61,6 +61,9 @@ func handleMethod(method string, body []byte) ([]byte, error) {
 	case "plugin.register", "plugin.reconfigure":
 		return configure(body)
 	case "plugin.quiesce":
+		if err := quiesce(); err != nil {
+			return nil, err
+		}
 		return okEnvelope(struct{}{})
 	case "plugin.shutdown":
 		stopWorker()
@@ -154,6 +157,29 @@ func registration(schema uint32) map[string]any {
 	}
 }
 
+// quiesce stops the plugin before the core loads another version of it. That
+// version reads its totals from the database and writes them back whole, so
+// counts this one saved any later would be missed or overwrite the other's.
+// If the new version doesn't load, the core registers this one again, and
+// configure starts it. While another program has the database locked, this one
+// stops nothing and returns an error, and the core keeps it for now. Any other
+// error may never go away, and would keep every new version out.
+func quiesce() error {
+	flush(time.Now())
+	st.Lock()
+	saveErr, inMemory := st.saveErr, st.db != nil && st.db.store == nil
+	st.Unlock()
+	if strings.Contains(saveErr, "locked") {
+		return fmt.Errorf("pullsweight couldn't save its counts: %s", saveErr)
+	}
+	stopWorker()
+	// Without SQLite the counts are only here, so they stay for that register.
+	if !inMemory {
+		closeStore()
+	}
+	return nil
+}
+
 // ---------- reading requests ----------
 
 type interceptRequest struct {
@@ -186,10 +212,10 @@ func interceptBefore(body []byte, now time.Time) ([]byte, error) {
 	if person == "" {
 		person, _ = req.Metadata["caller_scope"].(string)
 	}
+	// stopWorker takes the lock too, so it reads every request queued here.
 	worker.Lock()
-	jobs := worker.jobs
-	worker.Unlock()
-	if jobs == nil {
+	defer worker.Unlock()
+	if worker.jobs == nil {
 		return pass()
 	}
 	size := int64(len(req.Body))
@@ -199,7 +225,7 @@ func interceptBefore(body []byte, now time.Time) ([]byte, error) {
 		return pass()
 	}
 	select {
-	case jobs <- job{at: now, body: req.Body, headers: req.Headers, person: person}:
+	case worker.jobs <- job{at: now, body: req.Body, headers: req.Headers, person: person}:
 	default:
 		queued.Add(-size)
 		dropped.Add(1)
@@ -223,6 +249,14 @@ var worker struct {
 	jobs chan job
 	stop chan struct{}
 	done chan struct{}
+}
+
+// running says whether the plugin counts. It doesn't between plugin.quiesce
+// and the next register.
+func running() bool {
+	worker.Lock()
+	defer worker.Unlock()
+	return worker.jobs != nil
 }
 
 func startWorker() {
@@ -362,7 +396,8 @@ func (d *db) save(now time.Time) {
 	}
 }
 
-// closeStore lets go of the database when the core unloads the plugin.
+// closeStore lets go of the database when the core unloads or replaces the
+// plugin.
 func closeStore() {
 	st.Lock()
 	d := st.db
@@ -410,7 +445,8 @@ func interceptResponse(body []byte, now time.Time) ([]byte, error) {
 		return pass()
 	}
 	value := headerValue(req.RequestHeaders, reportHeader)
-	if value == "" {
+	// Without an answer the reporter sends the same report on its next run.
+	if value == "" || !running() {
 		return pass()
 	}
 	answer := "ok " + pluginVersion
@@ -441,7 +477,7 @@ func ingestReport(value, person string, now time.Time) error {
 	st.Lock()
 	defer st.Unlock()
 	if st.db == nil {
-		return fmt.Errorf("the plugin has no config yet")
+		return fmt.Errorf("the plugin is stopping")
 	}
 	return st.db.recordReport(now, person, r)
 }
@@ -474,6 +510,13 @@ func handleManagement(body []byte, now time.Time) ([]byte, error) {
 	switch {
 	case strings.HasPrefix(path, "/v0/management/") && strings.HasSuffix(path, "/"+pluginID+"/report"):
 		// The core checked the management key before calling the plugin.
+		st.Lock()
+		stopped := st.db == nil
+		st.Unlock()
+		if stopped {
+			// An empty report would look as if the counts were gone.
+			return jsonResponse(http.StatusServiceUnavailable, map[string]string{"error": "the core is loading another version of the plugin"})
+		}
 		return jsonResponse(http.StatusOK, buildReport(req.Query, now))
 	case strings.HasSuffix(path, "/plugins/"+pluginID+"/usage"):
 		// Resource routes need no key, so the page is static. Its script

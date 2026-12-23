@@ -53,6 +53,7 @@ func (a account) hasData() bool { return a.short.known || a.week.known }
 
 // snapshot is one successful read of the management API.
 type snapshot struct {
+	url       string // of the core it came from
 	fetchedAt time.Time
 	accounts  map[string]account
 	order     []string // ids in the order the core listed them
@@ -266,6 +267,7 @@ func fetch(ctx context.Context, s settings, now time.Time) (*snapshot, error) {
 	if err != nil {
 		return nil, err
 	}
+	snap.url = s.url
 	body, err = get(ctx, s.url+"/v0/management/config", key)
 	if err == nil {
 		snap.routing, err = parseRouting(body)
@@ -312,41 +314,54 @@ func get(ctx context.Context, url, key string) ([]byte, error) {
 var poller struct {
 	sync.Mutex
 	cfg  settings
-	stop chan struct{}
-	done chan struct{}
+	stop chan struct{} // nil when no loop runs
+	done chan struct{} // closed when the last loop started has ended
 }
+
+// stopWait is how long a stop waits for the loop to end. That takes
+// milliseconds unless the disk doesn't answer. The core holds new sessions
+// back while it swaps versions, for up to 10 seconds.
+var stopWait = 5 * time.Second
 
 // startPoller starts the poll loop, or restarts it when the address, key or
 // interval changed. Ranking settings don't need a restart.
 func startPoller(s settings) {
 	poller.Lock()
 	defer poller.Unlock()
-	if poller.stop != nil && poller.cfg.url == s.url && poller.cfg.key == s.key && poller.cfg.keyFile == s.keyFile && poller.cfg.refresh == s.refresh && poller.cfg.usageRefresh == s.usageRefresh {
-		return
+	if poller.stop != nil {
+		if poller.cfg.url == s.url && poller.cfg.key == s.key && poller.cfg.keyFile == s.keyFile && poller.cfg.refresh == s.refresh && poller.cfg.usageRefresh == s.usageRefresh {
+			return
+		}
+		stopLocked()
 	}
-	stopLocked()
 	poller.cfg = s
 	poller.stop = make(chan struct{})
 	poller.done = make(chan struct{})
 	go pollLoop(s, poller.stop, poller.done)
 }
 
-func stopPoller() {
+// stopPoller reports whether the loop has ended. If it hasn't, a write to the
+// history still hangs, so the caller has to leave the history alone.
+func stopPoller() bool {
 	poller.Lock()
 	defer poller.Unlock()
-	stopLocked()
+	return stopLocked()
 }
 
-func stopLocked() {
-	if poller.stop == nil {
-		return
+func stopLocked() bool {
+	if poller.stop != nil {
+		close(poller.stop)
+		poller.stop = nil
 	}
-	close(poller.stop)
+	if poller.done == nil {
+		return true
+	}
 	select {
 	case <-poller.done:
-	case <-time.After(15 * time.Second):
+		return true
+	case <-time.After(stopWait):
+		return false
 	}
-	poller.stop, poller.done = nil, nil
 }
 
 func pollLoop(s settings, stop <-chan struct{}, done chan<- struct{}) {
@@ -362,7 +377,7 @@ func pollLoop(s settings, stop <-chan struct{}, done chan<- struct{}) {
 	first := true
 	var saving atomic.Bool
 	for {
-		ok := pollOnce(ctx, s, first)
+		ok := pollOnce(ctx, s)
 		// The disk work has its own goroutine. A slow disk in this loop would
 		// make the quota stale, and the core would choose instead. While one
 		// save still runs, new samples and decisions wait for a later one.
@@ -392,7 +407,10 @@ func pollLoop(s settings, stop <-chan struct{}, done chan<- struct{}) {
 	}
 }
 
-func pollOnce(ctx context.Context, s settings, first bool) bool {
+// pollOnce reads the account list. Provider readings and retry times carry
+// over from the last list, also when the loop was restarted since, unless that
+// list came from another core.
+func pollOnce(ctx context.Context, s settings) bool {
 	snap, err := fetch(ctx, s, time.Now())
 	if ctx.Err() != nil {
 		return false
@@ -404,7 +422,7 @@ func pollOnce(ctx context.Context, s settings, first bool) bool {
 		st.Unlock()
 		return false
 	}
-	if !first && s.usageRefresh > 0 && st.snap != nil {
+	if s.usageRefresh > 0 && st.snap != nil && st.snap.url == snap.url {
 		for id, a := range snap.accounts {
 			if prev := st.snap.accounts[id]; a.sameCredential(prev) {
 				a.usage, a.resets = prev.usage, prev.resets

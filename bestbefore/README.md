@@ -48,7 +48,7 @@ Resets that refill only one model or only the 5-hour window, such as Claude's Fa
 
 ## What it needs
 
-- A core with plugin schema 14 or newer, which added the session binding advisor. It has been tested with CLIProxyAPI 8.1.31.
+- A core with plugin schema 14 or newer, which added the session binding advisor. It has been tested with CLIProxyAPI 8.1.31 and 8.1.36.
 - `routing.session-affinity: true` in `config.yaml`. Without session affinity the core never asks the plugin.
 - The management key. The core tells the plugin only the account IDs, so the plugin reads each account's quota from the core's `/v0/management/auth-files` route and its routing settings from `/v0/management/config`, about every 30 seconds.
 
@@ -90,6 +90,12 @@ Version 0.7.0 changed the plugin's ID from `resetfirst` to `bestbefore`. The cor
 
 New sessions go to the core's own routing between steps 2 and 4. Running sessions keep their account.
 
+### Updating from 0.11.0 or older
+
+The core installs an update without a restart and keeps the old version loaded. Versions up to 0.11.0 don't stop then. Each one goes on checking every account with its provider beside the new version, which can bring rate limits.
+
+After you update from one of them, turn Best Before off and on again once on the Management Center's Plugins page, or restart the core. Turning it off stops every old version that is still loaded. While it is off, new sessions go to the core's own routing and running sessions keep their account. Later versions stop by themselves when the core replaces them.
+
 ## Configuration
 
 ```yaml
@@ -108,7 +114,7 @@ plugins:
 | `management_key` | | The key itself, if you'd rather not use a file. It wins over the file. |
 | `management_url` | `http://127.0.0.1:8317` | The core's own address. Plain `http` is allowed only for this machine, because every poll sends the key. |
 | `refresh_seconds` | 30 | How often the plugin reads the core's account list, headers and routing settings, in seconds. Set 5 to 3600. |
-| `usage_refresh_seconds` | 300 | Check the provider when a window has no reading or its reading reaches this age. Set 60 to 86400 seconds, or 0 to use headers only. With 0 the plugin can't see banked resets. |
+| `usage_refresh_seconds` | 600 | Check the provider when a window has no reading or its reading reaches this age. Set 60 to 86400 seconds, or 0 to use headers only. With 0 the plugin can't see banked resets, and Refresh on the status page checks nothing. |
 | `gate_5h` | 90 | Percent of the 5-hour window at which an account takes no new sessions. |
 | `gate_7d` | 98 | The same for the weekly window. |
 | `tie_hours` | 12 | Weekly resets this close together count as a tie. 0 turns ties off. |
@@ -118,7 +124,13 @@ If the plugin has no key, or the key is refused, it leaves every new session to 
 
 ## Status page
 
-Open Best Before in the Management Center. The page uses the management key you saved with "Remember password" or asks you to sign in. It shows times in your local time zone. While the page is visible, it rereads the plugin's latest snapshot every 10 minutes. The Refresh button at the top right rereads it sooner. After each read, the button is locked for a minute and counts down until it unlocks. Neither one makes provider requests. The plugin checks providers on its own schedule, set by `usage_refresh_seconds`.
+Open Best Before in the Management Center. The page uses the management key you saved with "Remember password" or asks you to sign in. It shows times in your local time zone.
+
+The page reads the plugin's latest numbers every 10 minutes, and a timer at the top counts down to the next read. It reads only while its tab is visible, so a read that comes due in a hidden tab waits until you return. After a failed read, or while the plugin can't read the account list, it tries again in a minute. None of these reads asks a provider for anything. The plugin checks the providers on its own schedule, set by `usage_refresh_seconds`.
+
+If you leave the page and come back within 10 minutes, it shows its last read and the countdown goes on. For this it keeps a copy in the browser, with account names and numbers but no keys. The copy is in local storage if your key comes from the Management Center, and in session storage if you typed the key into the page. The page removes it when it finds no key or the proxy refuses the key. Logging out of the Management Center doesn't remove it by itself: that happens when the page next opens and finds no key.
+
+Refresh asks the plugin to check the providers now. The plugin checks each account whose newest reading is more than a minute old, one at a time with 2 seconds between them. The timer shows how many accounts are left, and the page draws each result as it comes in. It does the same when you open it right after the plugin started, such as after an update, because the plugin then checks every account once. An account whose last check failed keeps its retry time. The button is locked during the checks and for a minute after the last read, and counts down until it unlocks.
 
 The page keeps its explanations behind eye buttons beside each heading, account and projected switch. Hover, focus or tap one to read what that part means.
 
@@ -133,15 +145,17 @@ Each account's status is green, amber, red or purple, with an icon and a label. 
 - Each account has a card in routing order, with its status, core tier and the reason it's held back. One chart shows this week's use against an even pace, the gates and the projection to the reset. Another shows the 5-hour windows over the last 24 hours, with a red dot where the current one will reach its gate. Lines turn amber 10 points below a gate and red at it. The eye beside each account's name says where its readings came from and how old they are, and a failed provider check shows the error and retry time. Disabled accounts and accounts cooling down have cards too.
 - Other providers lists accounts that use the core's tiers. Recent choices shows the last 40 answers to the core and the reason for each one.
 
-Drag across any chart to zoom into that stretch of time. Double-click the chart or press Reset zoom to see the whole range again. On a focused chart, + zooms in around the crosshair, - zooms out and 0 resets. Every chart has a Table button with the same numbers, and the arrow keys move along a focused chart. A pin, a zoom, a picked account and a table stay through each refresh, and the page waits to refresh while the pointer or keyboard is on a chart.
+Drag across any chart to zoom into that stretch of time. Double-click the chart or press Reset zoom to see the whole range again. On a focused chart, + zooms in around the crosshair, - zooms out and 0 resets. Every chart has a Table button with the same numbers, and the arrow keys move along a focused chart. A pin, a zoom, a picked account and a table stay through each refresh, and a new result waits while the pointer or keyboard is on a chart or an explanation is open, for two minutes at most.
 
 The page estimates weekly use at reset from use over the last 24 hours. In a week's last day it looks back over as much time as is left, and at least an hour, so a late push shows up. It doesn't look at the last few minutes alone, because providers report whole percents. When the week is younger than that span or the history covers less than half of it, the estimate uses average use since the week began, as it always does for the 5-hour window. After a used reset, the week counts as beginning at the refill. An estimate needs a reset time and at least an hour of a weekly window or five minutes of a 5-hour window, and until then the charts draw only what was measured. To predict a switch, the plugin ranks the accounts again at each known reset, each banked reset's expiry and each estimated gate crossing. It doesn't predict when a new window will start after a reset.
 
 `GET /v0/management/bestbefore/ranking` requires the management key. Each window can include `source`, `observed_at`, `pace_per_hour`, `gate_at` and `projected_unused_percent`. The provider's `projected_switch` gives the time, cause and destination when the plugin can predict a change. A failed check adds `usage_error` and `retry_at` to that account. An account with banked resets has `resets`, each with `expires_at`, an `action` (`use`, `burn`, `save`, `low` or `scoped`), `use_by`, `worth_percent` and `best_worth_percent`. `use_up_by` is the deadline a reset gives the account in the order. Each account's `history` holds up to 7 days of `[unix seconds, weekly %, 5-hour %]` readings: one per 10 minutes for the last day and one per half hour before that. They come from the [history database](#quota-history), which has more. `history_error` says why it couldn't be read or written. `expired` lists the [quota that expired unused](#expired-quota).
 
+`POST /v0/management/bestbefore/refresh` gives the same answer at once and has the plugin check quota with the providers. It covers each account whose newest reading is more than a minute old, so calling it more often makes no extra requests. `checking` in both answers is the number of accounts that still wait for such a check, or for their first one since the plugin started. It is left out when there are none, and when the plugin can't check because `usage_refresh_seconds` is 0 or the account list is stale or can't be read. Checks a click asked for that haven't run after 2 minutes are dropped.
+
 ## Limits
 
-- Activity outside the proxy, such as use on claude.ai or in the Codex app, can appear on the next provider check or proxied response. Until then the numbers can lag. If provider checks are off or the core lacks `api-call`, new readings come only from proxied responses.
+- Activity outside the proxy, such as use on claude.ai or in the Codex app, can appear on the next provider check or proxied response. Until then the numbers can lag. Refresh on the status page brings the next check forward. If provider checks are off or the core lacks `api-call`, new readings come only from proxied responses.
 - Forecasts assume the same pace of use. A burst of requests, a change in available accounts or a model restriction can change the order.
 - The provider fields for banked resets aren't documented. If a provider renames them, the resets disappear from the page and the order goes back to weekly resets. Quota readings don't depend on them.
 - New sessions all go to the top account until it crosses a gate. That fills one account before the next, which is the point, but a burst of new sessions lands on one account.
@@ -152,11 +166,13 @@ The page estimates weekly use at reset from use over the last 24 hours. In a wee
 
 The plugin registers a session binding advisor (plugin schema 14). The core calls it with `scheduler.pick` when it creates or replaces a session binding, and passes the IDs, providers and priorities of every available account across all priority tiers. The plugin returns one ID, and the core binds the session to it. The plugin can't move an existing binding.
 
-A background loop reads `/v0/management/auth-files` and `/v0/management/config` every `refresh_seconds`. Answering the core uses the last read and makes no network call. The loop stops when the core shuts the plugin down.
+A background loop reads `/v0/management/auth-files` and `/v0/management/config` every `refresh_seconds`. Answering the core uses the last read and makes no network call.
 
-A separate worker asks the core to fetch usage through [the upstream management route](https://github.com/router-for-me/CLIProxyAPI/blob/main/internal/api/server_management.go) `POST /v0/management/api-call`. The worker sends `auth_index` and a `$TOKEN$` placeholder. The core fills in the account's token and calls the Claude or Codex usage endpoint. Claude's answer includes banked resets. Codex's has only their number, so an account with any gets a second request for the expiry dates. The worker waits at least two seconds between requests and at least `usage_refresh_seconds` between checks of the same account. It keeps the newer reading for each window, so one account can show two sources.
+A separate worker asks the core to fetch usage through [the upstream management route](https://github.com/router-for-me/CLIProxyAPI/blob/main/internal/api/server_management.go) `POST /v0/management/api-call`. The worker sends `auth_index` and a `$TOKEN$` placeholder. The core fills in the account's token and calls the Claude or Codex usage endpoint. Claude's answer includes banked resets. Codex's has only their number, so an account with any gets a second request for the expiry dates. The worker waits two seconds between accounts and at least `usage_refresh_seconds` between checks of the same account, unless someone presses Refresh on the status page. It keeps the newer reading for each window, so one account can show two sources.
 
-A failed request, including HTTP 404 or an unreadable response, leaves existing readings intact. The worker doubles that account's retry delay after each failure up to an hour, or the configured interval if longer. Header reads continue while the worker waits.
+A failed request, including HTTP 404 or an unreadable response, leaves existing readings intact. The worker doubles that account's retry delay after each failure up to an hour, or the configured interval if longer. If the provider answered HTTP 429 with a `Retry-After` header, the account waits at least that long, up to a day. Header reads continue while the worker waits.
+
+The loop and the worker stop when the core shuts the plugin down or replaces it with another version. The plugin then saves the history it still has in memory. If the other version doesn't load, the core goes back to this one, which starts again with the readings and retry times it had.
 
 The poller records each account's use at every read. The charts use 7 days of it, held in memory. There a read in the same 10 minutes as the last sample replaces it, and readings older than a day thin out to the last one in each half hour. The [history database](#quota-history) gets the first read in every 10 minutes and every read where the use changed. A separate worker writes them, so a slow disk delays neither the answers to the core nor the next read. If a write fails, the samples wait in memory for the next one. At startup the plugin loads the last 7 days.
 
@@ -225,7 +241,7 @@ go build -trimpath -buildmode=c-shared -o bestbefore.dylib .   # bestbefore.so o
 bash scripts/smoke.sh /path/to/cli-proxy-api bestbefore.dylib darwin arm64
 ```
 
-The smoke test gives the core three Claude API keys pointed at [scripts/mock](scripts/mock/main.go), which answers with the key that served the request. The mock also plays the management API. It supplies the first winning account's quota only through `api-call`, then sends newer headers that put the account over its gate. It checks that new sessions bind to the account the plugin ranks first, that a running session keeps its account after the ranking changes, that the next new session moves, and that the history database holds every account's history and what an old history file had. The mock also serves the repository's `registry.json` to the core's plugin store, which checks it the way a real install would. Nothing leaves the machine.
+The smoke test gives the core three Claude API keys pointed at [scripts/mock](scripts/mock/main.go), which answers with the key that served the request. The mock also plays the management API. It supplies the first winning account's quota only through `api-call`, then sends newer headers that put the account over its gate. It checks that new sessions bind to the account the plugin ranks first, that a running session keeps its account after the ranking changes, that the next new session moves, and that the history database holds every account's history and what an old history file had. Then it presses Refresh and checks that the core passes it to the plugin. It gives the core an update that doesn't load and checks that the running version goes on. Last, it gives the core one that does and checks that the replaced version sends no more requests. The mock also serves the repository's `registry.json` to the core's plugin store, which checks it the way a real install would. Nothing leaves the machine.
 
 [The build workflow](../.github/workflows/bestbefore.yml) runs all of this on every platform. Pushing a tag such as `bestbefore-v1.2.3` publishes a release and adds that version to the repository's `registry.json`.
 

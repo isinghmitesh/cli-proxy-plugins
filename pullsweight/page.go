@@ -31,23 +31,24 @@ main>*+*{margin-top:16px}
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:9px;overflow:hidden;background:var(--panel)}
 .seg button{border:0;border-radius:0;padding:6px 14px;font-weight:600;color:var(--muted)}.seg button+button{border-left:1px solid var(--line)}
 .seg button[aria-pressed=true]{background:var(--soft);color:var(--accent)}
-.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,160px),1fr));gap:12px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,130px),1fr));gap:12px}
 .tile{border-radius:12px;background:var(--panel);border:1px solid var(--line);padding:14px 16px}
 .tile b{display:block;font-size:24px;letter-spacing:-.5px;line-height:1.25;margin:2px 0}
-.tile h3{font-size:13px;font-weight:600;color:var(--muted)}
+.tile h3{font-size:13px;font-weight:600;color:var(--muted)}.tile.big{grid-column:span 2}.tile.big b{font-size:28px}
 .head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:10px}
 .legend{gap:6px 14px}.legend span{display:inline-flex;align-items:center;gap:6px}.legend i,.tip i{display:inline-block;width:10px;height:10px;border-radius:3px}
-.plot{position:relative;margin-top:12px;padding-right:44px;outline-offset:6px}.area{position:relative}
+.plot{position:relative;margin-top:12px;padding-right:44px;outline-offset:6px}.area{position:relative}.area.drag{cursor:crosshair;touch-action:pan-y;-webkit-user-select:none;user-select:none}
+.brush{position:absolute;top:0;bottom:0;background:var(--accent);opacity:.16;border-radius:4px;pointer-events:none}
 .plot svg{display:block;width:100%;height:170px;overflow:visible}
-.ylab{position:absolute;right:0;width:38px;text-align:right;font-size:11px;line-height:1;color:var(--muted);transform:translateY(-50%)}
-.xaxis{display:flex;justify-content:space-between;font-size:11px;color:var(--muted);margin:6px 44px 0 0}
+.ylab{position:absolute;right:0;width:38px;text-align:right;font-size:11px;line-height:1;color:var(--muted);transform:translateY(-50%);white-space:nowrap}
+.xaxis{position:relative;height:16px;font-size:11px;color:var(--muted);margin:6px 44px 0 0}.xaxis span{position:absolute;transform:translateX(-50%);white-space:nowrap}
 .tip{position:absolute;top:0;z-index:2;min-width:170px;max-width:260px;background:var(--ink);color:var(--panel);padding:8px 11px;border-radius:8px;font-size:12px;line-height:1.55;pointer-events:none}
 .tip div{display:flex;align-items:center;gap:6px}.tip div span{flex:1}.tip strong{display:block;margin-bottom:2px}
-.list{--cols:minmax(0,2.4fr) repeat(5,minmax(0,1fr))}.short{--cols:minmax(0,2fr) repeat(4,minmax(0,1fr))}.mini{--cols:minmax(0,2fr) repeat(2,minmax(0,.7fr))}
+.list{--cols:minmax(0,2.4fr) minmax(0,1.7fr) minmax(0,.7fr) minmax(0,.8fr) minmax(0,1.4fr) minmax(0,.8fr)}.short{--cols:minmax(0,2fr) repeat(4,minmax(0,1fr))}.mini{--cols:minmax(0,2fr) repeat(2,minmax(0,.7fr))}
 .grid{display:grid;grid-template-columns:var(--cols);column-gap:14px}
 .cell{padding:8px 0;border-top:1px solid var(--line);text-align:right;white-space:nowrap}
 .cell.name{text-align:left;white-space:normal}
-.th .cell{font-size:12px;color:var(--muted);font-weight:600;border-top:0;padding-top:0}
+.th .cell{font-size:12px;color:var(--muted);font-weight:600;border-top:0;padding-top:0;white-space:normal;align-self:end}
 .list summary{list-style:none}.list summary::-webkit-details-marker{display:none}
 .list summary .name::before{content:"";display:inline-block;border:4px solid transparent;border-left:6px solid var(--muted);margin-right:7px;vertical-align:1px}
 .list details[open]>summary .name::before{transform:rotate(90deg);transform-origin:3px 4px}
@@ -57,17 +58,31 @@ main>*+*{margin-top:16px}
 .kind{font-size:12px;color:var(--muted);margin-right:6px}
 .trio{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
 .note{margin-top:10px}
-.people button{border:0;background:none;padding:0;color:var(--accent);font-weight:600;text-align:left}
+.people .name button{border:0;background:none;padding:0;color:var(--accent);font-weight:600;text-align:left}
 .people .current{color:var(--ink)}
 table{border-collapse:collapse;font-size:12px;margin-top:8px;width:100%}th,td{text-align:right;padding:4px 8px;border-top:1px solid var(--line)}th:first-child,td:first-child{text-align:left}
-details.table{margin-top:10px}details.table summary{font-size:13px;color:var(--accent)}
+details.table{margin-top:10px;overflow-x:auto}details.table td,details.table th{white-space:nowrap}details.table summary{font-size:13px;color:var(--accent)}
 .foot{font-size:12px;color:var(--muted)}
 .deny-list{--cols:minmax(0,2fr) minmax(0,1.1fr) repeat(5,minmax(0,.75fr))}.quad{--cols:minmax(0,2fr) repeat(3,minmax(0,.8fr))}.deny-list .kind{margin:0 0 0 7px}
+.sh{--cols:minmax(0,2fr) minmax(0,1.7fr) repeat(3,minmax(0,.8fr))}.saved{--cols:minmax(0,1.6fr) minmax(0,1.7fr) repeat(3,minmax(0,.7fr))}
 .lede{margin:2px 0 12px}
+.amt{display:flex;align-items:center;justify-content:flex-end;gap:9px}.bar{display:block;flex:1;max-width:130px;height:7px;border-radius:99px;background:var(--grid);overflow:hidden}
+.amt span:last-child{min-width:52px}
+.bar i{display:block;height:100%;border-radius:99px;background:var(--s1)}.bar.def i{background:var(--other)}.bar.idle i{background:var(--s4)}.bar.saved i{background:var(--s3)}
+.titled{display:flex;align-items:center;gap:4px}.titled .about{margin:-4px 0}
+.about{position:relative;display:inline-flex;vertical-align:middle;font-size:13px;font-weight:400;letter-spacing:0;line-height:1.5}
+.eye{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;padding:0;border:0;border-radius:50%;background:none;color:var(--muted)}
+.eye:hover,.about.open .eye{color:var(--accent);background:var(--soft)}
+.ic{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.pop{display:none;position:absolute;z-index:30;top:100%;left:-6px;margin-top:6px;width:max-content;max-width:min(360px,82vw);padding:11px 13px;border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--ink);box-shadow:0 18px 44px -10px rgba(8,16,28,.35);text-align:left;white-space:normal}
+.pop::before{content:"";position:absolute;left:0;right:0;top:-8px;height:8px}
+.eye:focus-visible+.pop,.about.open .pop{display:block}@media(hover:hover){.about:hover .pop{display:block}}
+.pop p+p,.pop p+ol{margin-top:7px}.pop ol{margin:0;padding-left:18px}
 @media(max-width:900px){.trio{grid-template-columns:1fr}}
 @media(max-width:640px){.wrap{padding:18px 16px 36px}.panel,.signin{padding:16px}.version{display:none}h1{font-size:22px}
-.list,.short,.deny-list{--cols:minmax(0,2fr) repeat(2,minmax(0,1fr))}.wide{display:none}.tile b{font-size:20px}}
-@media(forced-colors:active){.plot rect{fill:CanvasText}}
+.list,.short,.deny-list{--cols:minmax(0,2fr) repeat(2,minmax(0,1fr))}.wide{display:none}.tile b{font-size:20px}
+.amt{flex-direction:column-reverse;align-items:flex-end;gap:3px}.bar{flex:none;width:100%}}
+@media(forced-colors:active){.plot rect{fill:CanvasText}.bar i{background:CanvasText}}
 </style>
 </head>
 <body>
@@ -98,6 +113,12 @@ let person = "";
 let names = null;
 let busy = false, again = false;
 const opened = {};
+const HOUR = 36e5, DAY = 864e5;
+// The main chart shows bytes ("sent") or calls. zoom is the time it's zoomed to, [start, end] in ms.
+let view = "sent", zoom = null;
+let last = null;
+// Fair Share's average prices, or null without them.
+let rates = null;
 function applyTheme() {
   let t = "auto";
   try { t = JSON.parse(localStorage.getItem("cli-proxy-theme") || "{}").state.theme || "auto"; } catch (e) {}
@@ -142,6 +163,46 @@ function svg(tag, attrs) {
   for (const k in attrs) e.setAttribute(k, attrs[k]);
   return e;
 }
+// fk names an element so keyboard focus can come back to it after a refresh.
+function button(cls, fk, ...kids) {
+  const b = el("button", cls, ...kids);
+  b.type = "button";
+  b.dataset.fk = fk;
+  return b;
+}
+// An eye button that keeps an explanation off the page until the viewer
+// hovers, focuses or taps it. Strings become paragraphs; nodes go in as they are.
+let aboutId = 0;
+function about(topic, ...body) {
+  const id = "about" + ++aboutId, fk = "about:" + topic;
+  const pop = div("pop", ...body.filter(Boolean).map(b => typeof b === "string" ? el("p", "", b) : b));
+  pop.setAttribute("id", id);
+  pop.setAttribute("role", "tooltip");
+  const icon = svg("svg", { viewBox: "0 0 16 16", class: "ic", "aria-hidden": "true" });
+  icon.append(svg("path", { d: "M1.3 8s2.5-4.6 6.7-4.6S14.7 8 14.7 8s-2.5 4.6-6.7 4.6S1.3 8 1.3 8z" }), svg("circle", { cx: 8, cy: 8, r: 2.1 }));
+  const b = button("eye", fk, icon);
+  b.setAttribute("aria-label", "About " + topic);
+  b.setAttribute("aria-describedby", id);
+  const w = el("span", "about" + (opened[fk] ? " open" : ""), b, pop);
+  // The popover moves left when it would run past the right edge.
+  w.place = () => {
+    pop.style.left = "-6px";
+    try {
+      const over = pop.getBoundingClientRect().right - document.documentElement.clientWidth + 8;
+      if (over > 0) pop.style.left = -6 - Math.ceil(over) + "px";
+    } catch (e) {}
+  };
+  w.pin = on => { opened[fk] = on; w.className = "about" + (on ? " open" : ""); w.place(); };
+  w.addEventListener("pointerenter", w.place);
+  b.addEventListener("focus", w.place);
+  b.addEventListener("click", () => w.pin(!opened[fk]));
+  b.addEventListener("keydown", e => { if (e.key === "Escape") { w.pin(false); b.blur(); } });
+  return w;
+}
+document.addEventListener("pointerdown", e => {
+  for (const w of document.querySelectorAll(".about.open")) if (!w.contains(e.target)) w.pin(false);
+});
+const titled = (tag, text, ab) => div("titled", el(tag, "", text), ab);
 const num = n => Number(n || 0).toLocaleString();
 function size(b) {
   b = Number(b || 0);
@@ -149,16 +210,23 @@ function size(b) {
   if (b < 1e6) return (b / 1e3).toFixed(b < 1e4 ? 1 : 0) + " KB";
   return (b / 1e6).toFixed(b < 1e7 ? 1 : 0) + " MB";
 }
-const avg = r => r.calls ? size(Math.round(r.bytes / r.calls)) : "";
 const pct = (a, b) => !b || !a ? "0%" : a * 100 / b < 0.5 ? "<1%" : Math.round(a * 100 / b) + "%";
 const clock = ms => new Date(ms).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
 const day = ms => new Date(ms).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
 const kinds = { plugin: "Plugin", mcp: "MCP server", builtin: "Built-in", commands: "Commands" };
+// Built-in tools have no group of their own, so their names come from the rows.
 function groupName(d, id) {
   const g = d.groups.find(x => x.id === id);
-  return g ? g.name : id;
+  if (g) return g.name;
+  const own = id.replace(/^builtin:/, ""), r = d.groups.flatMap(x => x.rows || []).find(x => x.key === id || x.key === own);
+  return r ? r.name : own;
 }
 const color = i => i < 0 ? "var(--other)" : "var(--s" + (i + 1) + ")";
+// context-mode has the same color in every chart. The others take the rest in order.
+function palette(ids) {
+  const free = [0, 1, 2, 4, 5, 3];
+  return ids.map(id => color(id.endsWith(":context-mode") ? 3 : free.shift()));
+}
 const rangeLabel = { "24h": "24 hours", "7d": "7 days", "30d": "30 days" };
 
 // ---------- loading ----------
@@ -190,9 +258,14 @@ async function load() {
     // hash of each name, so the page sends the names to have them matched.
     if (names === null) {
       names = [];
+      rates = null;
       try {
         const r = await get("/v0/management/fairshare/usage");
-        if (r.ok) names = ((await r.json()).users || []).map(u => u.name).filter(Boolean);
+        if (r.ok) {
+          const f = await r.json();
+          rates = priced(f.rates);
+          names = (f.users || []).map(u => u.name).filter(Boolean);
+        }
       } catch (e) {}
     }
     const q = ["range=" + range, "tz=" + (-new Date().getTimezoneOffset())];
@@ -204,7 +277,8 @@ async function load() {
     const d = await r.json();
     $("#msg").textContent = "";
     signedIn(true);
-    render(d);
+    last = d;
+    redraw();
     $("#updated").textContent = "Updated " + clock(Date.parse(d.now));
   } catch (e) {
     $("#msg").textContent = "Couldn't load the usage report: " + e.message;
@@ -225,13 +299,21 @@ setInterval(() => { if (!document.hidden && key) load(); }, 60000);
 
 // ---------- page ----------
 
+// redraw draws the last report and puts keyboard focus back where it was.
+function redraw() {
+  const at = document.activeElement, fk = at && at.dataset && at.dataset.fk;
+  render(last);
+  if (fk) for (const n of document.querySelectorAll("[data-fk]")) if (n.dataset.fk === fk) { n.focus({ preventScroll: true }); break; }
+  for (const w of document.querySelectorAll(".about.open")) w.place();
+}
 function render(d) {
+  aboutId = 0;
   const parts = [controls(d)];
   if (!d.totals.chats) {
     parts.push(div("panel", el("h2", "", "No chats yet in the last " + rangeLabel[d.range]),
       el("p", "sub", "The plugin counts a tool call when the agent sends its result back to the model, so the first numbers appear one tool call into the next chat.")));
   } else {
-    parts.push(tiles(d), chart(d), notApproved(d), groups(d), builtins(d), shell(d), rtkPanel(d), ctxPanel(d), extras(d));
+    parts.push(tiles(d), savedChart(d), chart(d), notApproved(d), groups(d), builtins(d), shell(d), rtkPanel(d), ctxPanel(d), extras(d));
   }
   parts.push(people(d), foot(d));
   $("#out").replaceChildren(...parts.filter(Boolean));
@@ -240,10 +322,9 @@ function render(d) {
 function controls(d) {
   const seg = div("seg");
   for (const r of ["24h", "7d", "30d"]) {
-    const b = el("button", "", r === "24h" ? "24 hours" : r === "7d" ? "7 days" : "30 days");
-    b.type = "button";
+    const b = button("", "range:" + r, rangeLabel[r]);
     b.setAttribute("aria-pressed", String(r === d.range));
-    b.addEventListener("click", () => { range = r; try { localStorage.setItem("pullsweight-range", r); } catch (e) {} load(); });
+    b.addEventListener("click", () => { range = r; zoom = null; try { localStorage.setItem("pullsweight-range", r); } catch (e) {} load(); });
     seg.append(b);
   }
   const left = div("row", seg);
@@ -260,60 +341,160 @@ function controls(d) {
   return div("row controls", left, agents ? el("span", "sub", "Chats by agent: " + agents) : null);
 }
 
-function tile(title, value, note) {
-  return div("tile", el("h3", "", title), el("b", "", value), el("p", "sub", note));
+// ---------- dollars ----------
+
+// A price that's missing or zero turns dollars off, so the page never shows $0 for it.
+function priced(r) {
+  const ok = r && [r.new_per_m, r.reread_per_m, r.rereads].every(v => typeof v === "number" && isFinite(v) && v >= 0);
+  return ok && r.new_per_m > 0 && r.reread_per_m > 0 ? r : null;
+}
+const needPrices = "Dollars need prices from Fair Share 0.18.0 or newer.";
+// Saved tokens at the price of new input, and with the times agents would have sent them again.
+const low = t => t * rates.new_per_m / 1e6;
+const high = t => low(t) + t * rates.rereads * rates.reread_per_m / 1e6;
+// Definitions cost the new price once and the re-read price after that, at 4 bytes a token.
+const deadCost = (first, resent) => (first / 4 * rates.new_per_m + resent / 4 * rates.reread_per_m) / 1e6;
+function usd(v) {
+  if (!v) return "$0";
+  if (v < 0.01) return "<$0.01";
+  return "$" + (v < 10 ? v.toFixed(2) : num(Math.round(v)));
+}
+function usdRange(t) {
+  const a = usd(low(t)), b = usd(high(t));
+  return a === b ? a : a + " to " + b;
+}
+const reports = p => p.saved_tokens != null || !!p.rtk_report;
+const setupSteps = () => el("ol", "",
+  el("li", "", "Install sqlite3 if the computer doesn't have it."),
+  el("li", "", "Run the setup command of Fair Share 0.12.0 or newer. Run it again if that was before both plugins were on this proxy."),
+  el("li", "", "Use Claude Code. After each turn a reporter sends rtk's and context-mode's own counts."),
+  el("li", "", "If nothing arrives, ~/.config/pullsweight/report.log on that computer says what each run sent."));
+const whySetup = "rtk and context-mode run on each teammate's computer, where the proxy can't see what they save. To send their counts here:";
+
+// ---------- tiles ----------
+
+function tile(title, value, note, ab, cls) {
+  return div("tile " + (cls || ""), ab ? titled("h3", title, ab) : el("h3", "", title), el("b", "", value), el("p", "sub", note));
+}
+function savedTile(d) {
+  if (!d.saved) return null;
+  const t = (d.saved.rtk_tokens || 0) + (d.saved.ctx_tokens || 0), one = d.people.find(p => person && p.id === person);
+  const pool = one ? [one] : d.people.filter(p => p.known || reports(p)), sent = pool.filter(reports).length;
+  if (!t && !sent) return tile("Saved", "No reports", "from " + (one ? one.name : "anyone") + " yet", about("saved", whySetup, setupSteps()), "big");
+  const from = one ? "for " + one.name : "reports from " + sent + " of " + pool.length + (pool.length === 1 ? " person" : " people");
+  if (!rates) return tile("Saved", tokens(t) + " tokens", from, about("saved", "Tokens rtk and context-mode kept out of requests, by their own count. context-mode counts everything it kept out, so this can be too high.", needPrices), "big");
+  return tile("Saved, at API prices", usdRange(t), tokens(t) + " tokens, " + from,
+    about("saved", "What these tokens would have cost at pay-per-token prices. The low number counts each token once. The high number adds the times agents would have sent it again. On a subscription this is use you avoided, not money back. context-mode counts everything it kept out, so this can be too high."), "big");
+}
+// The days the "never used" labels cover: 30, or fewer while the plugin has less history.
+function history(d) {
+  const n = Math.max(1, Math.min(30, d.data_since ? Math.floor((Date.parse(d.now) - Date.parse(d.data_since)) / DAY) : 30));
+  return n + (n === 1 ? " day" : " days");
+}
+function deadTile(d) {
+  const w = d.dead_weight;
+  if (!w) return null;
+  if (!w.tools) return tile("Dead weight", "None", "no unused tools found in " + history(d));
+  const first = w.first_bytes || 0, resent = w.resent_bytes || 0, each = size(w.bytes_per_request);
+  const why = about("dead weight", num(w.tools) + (w.tools === 1 ? " tool was" : " tools were") + " never used in " + history(d) + ", but agents send their definitions with every request.",
+    rates ? "The cost is an estimate at API prices: 4 bytes per token, at the new input price the first time and the re-read price after that." : needPrices);
+  if (!first && !resent) return tile("Dead weight", each, "added to each request", why);
+  return tile("Dead weight", rates ? usd(deadCost(first, resent)) : tokens(Math.round((first + resent) / 4)) + " tokens", "in " + history(d) + ", adding " + each + " to each request", why);
 }
 function tiles(d) {
   const t = d.totals;
-  return div("tiles",
+  return div("tiles", savedTile(d), deadTile(d),
     tile("Tool calls", num(t.calls), "in " + num(t.tool_chats) + " of " + num(t.chats) + " chats, " + num(t.errors) + " failed"),
-    tile("Chats", num(t.chats), "active in the last " + rangeLabel[d.range]),
     tile("Results sent to the model", size(t.bytes), t.calls ? size(Math.round(t.bytes / t.calls)) + " per call on average" : ""),
     tile("Not approved", num(t.denied), pct(t.denied, t.calls) + " of calls didn't run"),
     rtkSeen(d) ? tile("rtk rewrote", pct(d.rtk.rewritten, d.rtk.rewritten + d.rtk.passed), "of shell commands, saving " + tokens(d.rtk.saved_tokens) + " tokens")
       : tile("rtk rewrote", "No reports", "from any teammate yet"));
 }
 
-// buckets are the chart's bars: hours for 24 hours, local days otherwise.
-// An hour counts toward the bar it starts in, which is how the report counts.
-function buckets(d) {
-  const now = Date.parse(d.now), width = d.series.groups.length + 1, out = [];
-  const bar = (start, end) => ({ start, end, vals: new Array(width).fill(0), total: 0 });
-  if (d.range === "24h") {
-    const h0 = (Math.floor(now / 3600000) - 23) * 3600000;
-    for (let i = 0; i < 24; i++) out.push(bar(h0 + i * 3600000, h0 + (i + 1) * 3600000));
-  } else {
-    const days = d.range === "7d" ? 7 : 30, today = new Date(now);
-    today.setHours(0, 0, 0, 0);
-    for (let i = days - 1; i >= 0; i--) {
-      const s = new Date(today), e = new Date(today);
-      s.setDate(s.getDate() - i); e.setDate(e.getDate() - i + 1);
-      out.push(bar(s.getTime(), e.getTime()));
-    }
-  }
-  for (const row of d.series.hours) {
-    const t = row[0] * 1000, b = out.find(x => t >= x.start && t < x.end);
-    if (!b) continue;
-    for (let i = 0; i < width; i++) { b.vals[i] += row[i + 1]; b.total += row[i + 1]; }
-  }
-  return out;
-}
-const bucketName = (d, b) => d.range === "24h" ? clock(b.start) + " to " + clock(b.end) : day(b.start);
+// ---------- charts ----------
 
-function chart(d) {
-  const bars = buckets(d), ids = d.series.groups, n = bars.length;
-  const series = ids.map((id, i) => ({ name: groupName(d, id), color: color(i) }));
-  if (bars.some(b => b.vals[ids.length])) series.push({ name: "Other", color: color(-1) });
-  const legend = series.length < 2 ? null : div("legend", ...series.map(s => { const i = el("i"); i.style.background = s.color; return el("span", "", i, s.name); }));
-  const max = Math.max(1, ...bars.map(b => b.total));
-  const step = niceStep(max), top = Math.ceil(max / step) * step;
-  const W = 1000, H = 170, slot = W / n, gap = Math.min(8, slot * 0.25);
+// The time the range covers: 24 whole hours, or local days up to tonight.
+const hourEnd = d => (Math.floor(Date.parse(d.now) / HOUR) + 1) * HOUR;
+function windowOf(d) {
+  if (d.range === "24h") return [hourEnd(d) - DAY, hourEnd(d)];
+  const a = new Date(Date.parse(d.now));
+  a.setHours(0, 0, 0, 0);
+  const b = new Date(a);
+  a.setDate(a.getDate() - (d.range === "7d" ? 6 : 29));
+  b.setDate(b.getDate() + 1);
+  return [a.getTime(), b.getTime()];
+}
+// The zoomed time inside the range, or null for the whole range.
+function zoomOf(d) {
+  if (!zoom) return null;
+  const [f0, f1] = windowOf(d), a = Math.max(f0, zoom[0]), b = Math.min(f1, zoom[1]);
+  return b - a < HOUR || b - a >= f1 - f0 ? null : [a, b];
+}
+// A chart zooms to at least 3 hours.
+function zoomTo(a, b) {
+  const short = 3 - Math.round((b - a) / HOUR);
+  if (short > 0) { a -= Math.floor(short / 2) * HOUR; b = a + 3 * HOUR; }
+  zoom = [a, b];
+  redraw();
+}
+// slots are a chart's bars: hours for 24 hours or a zoom of up to two days, local days otherwise.
+function slots(d, [a, b]) {
+  const bars = [], hourly = d.range === "24h" || b - a <= 49 * HOUR;
+  if (hourly) for (let t = Math.ceil(a / HOUR) * HOUR; t < Math.min(b, hourEnd(d)); t += HOUR) bars.push({ start: t, end: t + HOUR });
+  else for (let t = a; t < b;) {
+    const e = new Date(t);
+    e.setDate(e.getDate() + 1); e.setHours(0, 0, 0, 0);
+    bars.push({ start: t, end: e.getTime() });
+    t = e.getTime();
+  }
+  return { bars, hourly };
+}
+// fold adds rows of [unix seconds, value, ...] to the bars. An hour counts toward the
+// bar it starts in, which is how the report counts. Values past width join the last one.
+function fold(bars, rows, width) {
+  for (const b of bars) { b.vals = new Array(width).fill(0); b.total = 0; }
+  for (const row of rows) {
+    const t = row[0] * 1000, b = bars.find(x => t >= x.start && t < x.end);
+    if (!b) continue;
+    row.slice(1).forEach((v, i) => { b.vals[Math.min(i, width - 1)] += v || 0; b.total += v || 0; });
+  }
+}
+const bucketName = (d, b, hourly) => hourly ? (d.range === "24h" ? "" : day(b.start) + ", ") + clock(b.start) + " to " + clock(b.end) : day(b.start);
+const legend = series => series.length < 2 ? null : div("legend", ...series.map(s => { const i = el("i"); i.style.background = s.color; return el("span", "", i, s.name); }));
+const shortDate = ms => new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+
+// Labels under every few bars. Phones hide the ones marked wide.
+function axis(bars, hourly, now) {
+  const n = bars.length, steps = [1, 2, 3, 6, 12, 24], [most, phone] = hourly ? [8, 4] : [10, 5];
+  const step = steps.find(s => n / s <= most) || 24, big = steps.find(s => s % step === 0 && n / s <= phone) || 24;
+  const row = div("xaxis");
+  bars.forEach((b, i) => {
+    const at = new Date(b.start), k = hourly ? at.getHours() : n - 1 - i;
+    if (k % step) return;
+    const s = el("span", k % big ? "wide" : "", hourly ? (k ? clock(b.start) : shortDate(b.start))
+      : now >= b.start && now < b.end ? "Today" : n > 7 ? shortDate(b.start) : at.toLocaleDateString(undefined, { weekday: "short" }));
+    s.style.left = (i + 0.5) / n * 100 + "%";
+    row.append(s);
+  });
+  return row;
+}
+
+// barChart draws stacked bars. o: id, label, bars, hourly, series [{name, color}], text(v) for
+// a value, tick(v, step) for the axis, k to turn a value into the axis's unit, least (the
+// smallest axis step), noun after a total, and zoom(start, end) with unzoom() if it zooms.
+function barChart(d, o) {
+  const bars = o.bars, n = bars.length;
+  const max = Math.max(o.least, ...bars.map(b => b.total * o.k));
+  const step = niceStep(max, o.least), ticks = Math.ceil(max / step - 1e-9), top = ticks * step;
+  const W = 1000, H = 170, slot = W / n, width = Math.min(135, slot - Math.min(8, slot * 0.25));
   const plot = svg("svg", { viewBox: "0 0 " + W + " " + H, preserveAspectRatio: "none", "aria-hidden": "true" });
-  const area = div("area", plot), wrap = div("plot", area);
-  for (let v = step; v <= top; v += step) {
-    const y = H - v / top * H;
+  const tip = div("tip"), brush = div("brush");
+  tip.hidden = brush.hidden = true;
+  const area = div("area" + (o.zoom ? " drag" : ""), plot, brush, tip), wrap = div("plot", area);
+  for (let i = 1; i <= ticks; i++) {
+    const y = H - i / ticks * H;
     plot.append(svg("line", { x1: 0, x2: W, y1: y, y2: y, stroke: "var(--grid)", "stroke-width": 1, "vector-effect": "non-scaling-stroke" }));
-    const lab = el("span", "ylab", num(v));
+    const lab = el("span", "ylab", o.tick(i * step, step));
     lab.style.top = (y / H * 100) + "%";
     wrap.append(lab);
   }
@@ -322,111 +503,218 @@ function chart(d) {
     let y = H;
     b.vals.forEach((v, s) => {
       if (!v) return;
-      const h = v / top * H, seg = Math.max(0, h - 2);
+      const h = v * o.k / top * H, seg = Math.max(0, h - 2);
       y -= h;
-      if (seg > 0) plot.append(svg("rect", { x: i * slot + gap / 2, y: y + 2, width: slot - gap, height: seg, fill: s < ids.length ? color(s) : color(-1) }));
+      if (seg > 0) plot.append(svg("rect", { x: i * slot + (slot - width) / 2, y: y + 2, width, height: seg, fill: o.series[s].color }));
     });
   });
   wrap.tabIndex = 0;
+  wrap.dataset.fk = "chart:" + o.id;
   wrap.setAttribute("role", "img");
-  wrap.setAttribute("aria-label", "Tool calls per " + (d.range === "24h" ? "hour" : "day") + ". Use the arrow keys to read each bar.");
-  const tip = div("tip");
-  tip.hidden = true;
-  area.append(tip);
+  wrap.setAttribute("aria-label", o.label + ". Use the arrow keys to read each bar." + (o.zoom ? " Press + to zoom in and 0 to see the whole range." : ""));
   let active = -1;
   const show = i => {
     active = i;
-    if (i < 0) { tip.hidden = true; return; }
-    const b = bars[i];
-    const lines = [el("strong", "", bucketName(d, b) + ": " + num(b.total) + " calls")];
+    tip.hidden = i < 0;
+    if (i < 0) return;
+    const b = bars[i], lines = [el("strong", "", bucketName(d, b, o.hourly) + ": " + o.text(b.total) + (o.noun || ""))];
     b.vals.forEach((v, s) => {
       if (!v) return;
-      const sw = el("i"); sw.style.background = s < ids.length ? color(s) : color(-1);
-      lines.push(div("", sw, el("span", "", s < ids.length ? series[s].name : "Other"), num(v)));
+      const sw = el("i"); sw.style.background = o.series[s].color;
+      lines.push(div("", sw, el("span", "", o.series[s].name), o.text(v)));
     });
     tip.replaceChildren(...lines);
-    tip.hidden = false;
-    const x = (i + 0.5) / n * 100;
-    tip.style.left = x + "%";
-    tip.style.transform = x < 20 ? "none" : x > 80 ? "translateX(-100%)" : "translateX(-50%)";
+    // Beside the bar, on whichever side has room.
+    tip.style.left = "0";
+    const w = area.clientWidth, tw = tip.offsetWidth, x = (i + 0.5) / n * w;
+    tip.style.left = Math.max(0, x + 14 + tw > w ? x - 14 - tw : x + 14) + "px";
   };
-  wrap.addEventListener("mousemove", e => {
+  const at = e => {
     const r = area.getBoundingClientRect();
-    show(Math.max(0, Math.min(n - 1, Math.floor((e.clientX - r.left) / (r.width || 1) * n))));
+    return Math.max(0, Math.min(n - 1, Math.floor((e.clientX - r.left) / (r.width || 1) * n)));
+  };
+  // Dragging across the bars marks them, and letting go zooms into them.
+  let from = -1, x0 = 0, dragged = false;
+  area.addEventListener("pointerdown", e => {
+    if (e.button) return;
+    from = at(e); x0 = e.clientX; dragged = false;
+    if (o.zoom) try { area.setPointerCapture(e.pointerId); } catch (err) {}
+    show(from);
   });
-  wrap.addEventListener("mouseleave", () => show(-1));
+  area.addEventListener("pointermove", e => {
+    const i = at(e);
+    if (o.zoom && from >= 0 && Math.abs(e.clientX - x0) > 4) {
+      dragged = true;
+      brush.hidden = false;
+      brush.style.left = Math.min(from, i) / n * 100 + "%";
+      brush.style.width = (Math.abs(i - from) + 1) / n * 100 + "%";
+    }
+    show(i);
+  });
+  const drop = (e, ok) => {
+    const a = from, i = at(e), go = ok && dragged && a >= 0;
+    from = -1; dragged = false; brush.hidden = true;
+    if (go) o.zoom(bars[Math.min(a, i)].start, bars[Math.max(a, i)].end);
+  };
+  area.addEventListener("pointerup", e => drop(e, true));
+  area.addEventListener("pointercancel", e => drop(e, false));
+  area.addEventListener("pointerleave", e => { if (e.pointerType !== "touch" && from < 0) show(-1); });
+  if (o.unzoom) area.addEventListener("dblclick", o.unzoom);
   wrap.addEventListener("blur", () => show(-1));
   wrap.addEventListener("keydown", e => {
     if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
       e.preventDefault();
       show(active < 0 ? (e.key === "ArrowRight" ? 0 : n - 1) : Math.max(0, Math.min(n - 1, active + (e.key === "ArrowRight" ? 1 : -1))));
     } else if (e.key === "Escape") show(-1);
+    else if (o.zoom && (e.key === "+" || e.key === "=")) {
+      e.preventDefault();
+      const c = active < 0 ? n >> 1 : active, half = n > 3 ? Math.max(1, n >> 2) : 0;
+      o.zoom(bars[Math.max(0, c - half)].start, bars[Math.min(n - 1, c + half)].end);
+    } else if (o.unzoom && (e.key === "0" || e.key === "-")) { e.preventDefault(); o.unzoom(); }
   });
-  const axis = div("xaxis", el("span", "", d.range === "24h" ? clock(bars[0].start) : day(bars[0].start)), el("span", "", d.range === "24h" ? "now" : "today"));
-  const table = el("table");
-  const head = el("tr", "", el("th", "", d.range === "24h" ? "Hour" : "Day"), ...series.map(s => el("th", "", s.name)), el("th", "", "Total"));
-  table.append(head);
-  for (const b of bars) if (b.total) table.append(el("tr", "", el("td", "", bucketName(d, b)), ...series.map((s, i) => el("td", "", num(b.vals[i < ids.length ? i : ids.length]))), el("td", "", num(b.total))));
-  return div("panel",
-    div("head", el("h2", "", "Tool calls per " + (d.range === "24h" ? "hour" : "day")), legend),
-    wrap, axis, disclose("table", "Show as a table", table));
+  const table = el("table", "", el("tr", "", el("th", "", o.hourly ? "Hour" : "Day"), ...o.series.map(s => el("th", "", s.name)), el("th", "", "Total")));
+  for (const b of bars) if (b.total) table.append(el("tr", "", el("td", "", bucketName(d, b, o.hourly)), ...o.series.map((s, i) => el("td", "", o.text(b.vals[i]))), el("td", "", o.text(b.total))));
+  return [wrap, axis(bars, o.hourly, Date.parse(d.now)), disclose("table-" + o.id, "Show as a table", table)];
 }
-function niceStep(max) {
+function niceStep(max, least) {
   const raw = max / 3, p = Math.pow(10, Math.floor(Math.log10(raw))), m = raw / p;
-  return Math.max(1, (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10) * p);
+  return Math.max(least, (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10) * p);
 }
-function disclose(cls, title, ...body) {
-  const d = el("details", cls, el("summary", "", title), ...body);
-  d.open = !!opened[cls];
-  d.addEventListener("toggle", () => { opened[cls] = d.open; });
+
+function savedChart(d) {
+  if (!d.saved || !d.saved.bars) return null;
+  const { bars, hourly } = slots(d, windowOf(d)), unit = hourly ? "hour" : "day";
+  // Day bars start at midnight in one UTC offset. Placing them by their noon
+  // keeps each on its own day when the clocks change within the range.
+  const noon = d.range === "24h" ? 0 : 12 * 3600;
+  fold(bars, d.saved.bars.map(b => [(typeof b.start === "string" ? Date.parse(b.start) / 1000 : b.start) + noon, b.rtk_tokens, b.ctx_tokens]), 2);
+  if (!bars.some(b => b.total)) return null;
+  const series = [{ name: "rtk", color: color(2) }, { name: "context-mode", color: color(3) }];
+  const exact = v => v >= 1e6 ? +(v / 1e6).toFixed(2) + "M" : v >= 1e3 ? +(v / 1e3).toFixed(2) + "K" : num(v);
+  return div("panel", div("head", titled("h2", "Saved per " + unit, about("saved per " + unit,
+    rates ? "Counts each token once, at Fair Share's average price for new input, like the low number in the Saved tile. Hover over a bar for the tokens."
+      : "Tokens rtk and context-mode kept out of requests, by their own count.", rates ? null : needPrices)), legend(series)),
+    ...barChart(d, { id: "saved", label: "Saved per " + unit, bars, hourly, series,
+      text: v => (rates ? usd(low(v)) + ", " : "") + tokens(v) + " tokens",
+      tick: rates ? (v, step) => "$" + (step < 1 ? v.toFixed(2) : num(v)) : exact,
+      k: rates ? rates.new_per_m / 1e6 : 1, least: rates ? 0.01 : 1 }));
+}
+function chart(d) {
+  const sent = !!d.sent_series && view === "sent", src = sent ? d.sent_series : d.series;
+  const win = zoomOf(d), { bars, hourly } = slots(d, win || windowOf(d)), ids = src.groups.slice(0, 6), colors = palette(ids);
+  fold(bars, src.hours, ids.length + 1);
+  const series = ids.map((id, i) => ({ name: groupName(d, id), color: colors[i] }));
+  if (bars.some(b => b.vals[ids.length])) series.push({ name: "Other", color: color(-1) });
+  const title = (sent ? "Sent to the model" : "Tool calls") + " per " + (hourly ? "hour" : "day");
+  const unzoom = () => { if (zoom) { zoom = null; redraw(); } };
+  const side = div("row");
+  if (win) {
+    const a = day(bars[0].start), b = day(bars[bars.length - 1].start), reset = button("", "unzoom", "Reset zoom");
+    reset.addEventListener("click", () => {
+      unzoom();
+      const c = document.querySelector('[data-fk="chart:main"]');
+      if (c) c.focus({ preventScroll: true });
+    });
+    side.append(el("span", "sub", a === b ? a : a + " to " + b), reset);
+  }
+  if (d.sent_series) {
+    const seg = div("seg");
+    for (const [v, name] of [["sent", "Sent to the model"], ["calls", "Calls"]]) {
+      const b = button("", "view:" + v, name);
+      b.setAttribute("aria-pressed", String((v === "sent") === sent));
+      b.addEventListener("click", () => { view = v; redraw(); });
+      seg.append(b);
+    }
+    side.append(seg);
+  }
+  return div("panel", div("head", el("h2", "", title), side), legend(series),
+    ...barChart(d, { id: "main", label: title, bars, hourly, series, text: sent ? size : num, tick: sent ? size : num, k: 1, least: 1, noun: sent ? "" : " calls", zoom: zoomTo, unzoom }));
+}
+function disclose(id, title, ...body) {
+  const d = el("details", "table", el("summary", "", title), ...body);
+  d.open = !!opened[id];
+  d.addEventListener("toggle", () => { opened[id] = d.open; });
   return d;
 }
+
+// ---------- tables ----------
 
 const usedIn = r => r.offered ? num(r.chats) + " of " + num(r.offered) : num(r.chats);
 const childKinds = { skill: "skill", agent: "subagent", command: "command" };
 
-// toolCells are one row of a plugin, server or built-in table.
-function toolCells(r, name) {
-  return [name, cell("", num(r.calls)), cell("", usedIn(r)), cell("wide", avg(r)), cell("wide", r.def_bytes ? size(r.def_bytes) : ""), cell("wide", r.errors ? num(r.errors) : "")];
+// barCell draws an amount as a bar beside its text. title shows on hover.
+function barCell(cls, v, max, text, title, kind) {
+  if (!v) return cell(cls);
+  const fill = el("i"), c = cell(cls, div("amt", el("span", "bar " + (kind || ""), fill), el("span", "", text)));
+  fill.style.width = Math.max(2, Math.min(100, v / max * 100)) + "%";
+  c.title = title;
+  return c;
 }
-const idle = r => r.calls ? null : pill("dead weight", "idle");
+const most = (rows, k) => Math.max(1, ...rows.map(r => r[k] || 0));
+const bySent = (a, b) => b.bytes - a.bytes || (b.def_bytes || 0) - (a.def_bytes || 0);
+const sentCell = (r, max) => barCell("", r.bytes, max, size(r.bytes), r.calls ? size(Math.round(r.bytes / r.calls)) + " per call on average" : "");
+const failed = r => r.errors ? num(r.errors) + " (" + pct(r.errors, r.calls) + ")" : "";
+// An older plugin sends no idle, so a tool without calls in the range counts as unused.
+const isIdle = r => typeof r.idle === "boolean" ? r.idle : !r.calls;
+function useNote(d, r) {
+  if (typeof r.idle !== "boolean") return r.calls ? null : pill("dead weight", "idle");
+  if (r.idle) return pill("never used in " + history(d), "idle");
+  if (r.calls || !r.last_used) return null;
+  const n = Math.floor((Date.parse(d.now) / 1000 - r.last_used) / 86400);
+  return pill("last used " + (n < 1 ? "less than a day" : n === 1 ? "1 day" : n + " days") + " ago");
+}
+function defCell(d, r, max) {
+  const cost = r.idle && rates && (r.idle_first_bytes || r.idle_resent_bytes);
+  return barCell("wide", r.def_bytes, max, size(r.def_bytes), size(r.def_bytes) + " in each request" +
+    (cost ? ", about " + usd(deadCost(r.idle_first_bytes || 0, r.idle_resent_bytes || 0)) + " in " + history(d) : ""), isIdle(r) ? "idle" : "def");
+}
+// toolCells are one row of a plugin, server or built-in table.
+function toolCells(d, r, name, max) {
+  return [name, sentCell(r, max.bytes), cell("", num(r.calls)), cell("wide", usedIn(r)), defCell(d, r, max.defs), cell("wide", failed(r))];
+}
+const toolHead = (name, defs) => line("th", cell("name", name), cell("", "Sent to the model"), cell("", "Calls"), cell("wide", "Chats"), cell("wide", defs), cell("wide", "Failed"));
 const denied = r => r.denied ? pill("not approved " + num(r.denied), "deny") : null;
 const tokens = n => n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e3 ? Math.round(n / 1e3) + "K" : num(n);
 const rtkSeen = d => d.rtk.rewritten + d.rtk.passed > 0;
 
 function groups(d) {
-  const list = d.groups.filter(g => g.kind === "plugin" || g.kind === "mcp");
+  const list = d.groups.filter(g => g.kind === "plugin" || g.kind === "mcp").sort(bySent);
   if (!list.length) return null;
-  const table = div("list", line("th", cell("name", "Plugin or MCP server"), cell("", "Calls"), cell("", "Chats"), cell("wide", "Avg result"), cell("wide", "Definitions"), cell("wide", "Failed")));
+  const table = div("list", toolHead("Plugin or MCP server", "Definitions")), max = { bytes: most(list, "bytes"), defs: most(list, "def_bytes") };
   for (const g of list) {
-    const det = el("details", "", el("summary", "grid", ...toolCells(g, cell("name", g.name, pill(kinds[g.kind]), idle(g), denied(g)))));
+    const det = el("details", "", el("summary", "grid", ...toolCells(d, g, cell("name", g.name, pill(kinds[g.kind]), useNote(d, g), denied(g)), max)));
     det.open = !!opened[g.id];
     det.addEventListener("toggle", () => { opened[g.id] = det.open; });
-    for (const r of g.rows) det.append(line("child", ...toolCells(r, cell("name", childKinds[r.kind] ? el("span", "kind", childKinds[r.kind]) : null, r.name, idle(r), denied(r)))));
+    for (const r of [...g.rows].sort(bySent)) det.append(line("child", ...toolCells(d, r, cell("name", childKinds[r.kind] ? el("span", "kind", childKinds[r.kind]) : null, r.name, useNote(d, r), denied(r)), max)));
     table.append(det);
   }
-  const unused = list.filter(g => !g.calls && g.def_bytes);
+  const unused = d.dead_weight ? [] : list.filter(g => !g.calls && g.def_bytes);
   const waste = unused.reduce((s, g) => s + g.def_bytes, 0);
-  return div("panel", div("head", el("h2", "", "Plugins and MCP servers"), el("span", "sub", "Open a row to see its tools")), table,
-    el("p", "note", "Chats counts the chats that called it, out of the chats whose agent offered its tools. Definitions is the size of its tool definitions, which the agent sends with every request." +
-      (unused.length ? " " + unused.length + (unused.length === 1 ? " is" : " are") + " dead weight: offered but never called, adding " + size(waste) + " to each request." : "")));
+  return div("panel", div("head", titled("h2", "Plugins and MCP servers", about("plugins and MCP servers",
+    "Sent to the model is the total size of its results. Hover over it for the average.",
+    "Chats counts the chats that called it, out of the chats whose agent offered its tools.",
+    "Definitions is the size of its tool definitions, which the agent sends with every request.",
+    unused.length ? unused.length + (unused.length === 1 ? " is" : " are") + " dead weight: offered but never called, adding " + size(waste) + " to each request." : null)),
+    el("span", "sub", "Open a row to see its tools")), table);
 }
 
 function builtins(d) {
   const g = d.groups.find(x => x.kind === "builtin");
   if (!g) return null;
-  const table = div("list", line("th", cell("name", "Tool"), cell("", "Calls"), cell("", "Chats"), cell("wide", "Avg result"), cell("wide", "Definition"), cell("wide", "Failed")));
-  for (const r of g.rows) table.append(line("", ...toolCells(r, cell("name", r.name, idle(r), denied(r)))));
+  const table = div("list", toolHead("Tool", "Definition")), max = { bytes: most(g.rows, "bytes"), defs: most(g.rows, "def_bytes") };
+  for (const r of [...g.rows].sort(bySent)) table.append(line("", ...toolCells(d, r, cell("name", r.name, useNote(d, r), denied(r)), max)));
   return div("panel", div("head", el("h2", "", "Built-in tools"), el("span", "sub", "The agents' own tools, such as Bash or Read")), table);
 }
 
 function shell(d) {
   if (!d.shell.length) return null;
-  const row = r => line("", cell("name", r.name), cell("", num(r.calls)), cell("", num(r.chats)), cell("wide", avg(r)), cell("wide", r.errors ? num(r.errors) : ""));
-  const table = div("list short", line("th", cell("name", "Program"), cell("", "Calls"), cell("", "Chats"), cell("wide", "Avg result"), cell("wide", "Failed")), ...d.shell.slice(0, 20).map(row));
-  const panel = div("panel", div("head", el("h2", "", "Shell commands"), el("span", "sub", "The first program each shell call ran")), table);
-  if (d.shell.length > 20) panel.append(disclose("table", "Show " + (d.shell.length - 20) + " more", div("list short", ...d.shell.slice(20).map(row))));
-  panel.append(el("p", "note", "A command rtk rewrote shows here under the model's own name for it, such as git, because rtk rewrites it on the teammate's computer. The rtk panel counts those. Rows that start with rtk are commands the model wrote with rtk itself."));
+  const list = [...d.shell].sort(bySent), max = most(list, "bytes");
+  const row = r => line("", cell("name", r.name), sentCell(r, max), cell("", num(r.calls)), cell("wide", num(r.chats)), cell("wide", failed(r)));
+  const table = div("list sh", line("th", cell("name", "Program"), cell("", "Sent to the model"), cell("", "Calls"), cell("wide", "Chats"), cell("wide", "Failed")), ...list.slice(0, 20).map(row));
+  const panel = div("panel", div("head", titled("h2", "Shell commands", about("shell commands",
+    "A command rtk rewrote shows here under the model's own name for it, such as git, because rtk rewrites it on the teammate's computer. The rtk panel counts those.",
+    "Rows that start with rtk are commands the model wrote with rtk itself.")), el("span", "sub", "The first program each shell call ran")), table);
+  if (list.length > 20) panel.append(disclose("more-shell", "Show " + (list.length - 20) + " more", div("list sh", ...list.slice(20).map(row))));
   return panel;
 }
 
@@ -441,10 +729,9 @@ function ctxPanel(d) {
   const c = d.context_mode;
   if (!c || !c.kinds.length) return null;
   const row = k => line("", cell("name", ctxNames[k.name] || k.name), cell("", num(k.events)), cell("", k.bytes_kept_out ? size(k.bytes_kept_out) : ""), cell("wide", k.bytes_returned ? size(k.bytes_returned) : ""));
-  return div("panel", div("head", el("h2", "", "context-mode"), el("span", "sub", "What it kept out of the model's context, on teammates' computers")),
+  return div("panel", div("head", titled("h2", "context-mode", about("context-mode", "Its calls show under Plugins and MCP servers. These numbers come from its own log on each computer, which the reporter that rtk uses sends too.")), el("span", "sub", "What it kept out of the model's context, on teammates' computers")),
     el("p", "lede", "context-mode kept " + size(c.bytes_kept_out) + " out of the model's context in " + num(c.chats) + (c.chats === 1 ? " chat" : " chats") + ", by its own count."),
-    div("list short", line("th", cell("name", "What"), cell("", "Times"), cell("", "Kept out"), cell("wide", "Returned")), ...c.kinds.map(row)),
-    el("p", "note", "Its calls show under Plugins and MCP servers. These numbers come from its own log on each computer, which the reporter that rtk uses sends too."));
+    div("list short", line("th", cell("name", "What"), cell("", "Times"), cell("", "Kept out"), cell("wide", "Returned")), ...c.kinds.map(row)));
 }
 
 const reasons = [["prompt", "Said no"], ["auto", "Auto mode"], ["rule", "Rule"], ["hook", "Hook"]];
@@ -454,26 +741,29 @@ function notApproved(d) {
     ...reasons.map(([k]) => cell("wide", x[k] ? num(x[k]) : "")), cell("", num(x.total)));
   const table = div("list deny-list", line("th", cell("name", "Tool"), cell("", "Agent"), ...reasons.map(([, l]) => cell("wide", l)), cell("", "Total")),
     ...d.denied.slice(0, 15).map(row));
-  const panel = div("panel", div("head", el("h2", "", "Not approved"), el("span", "sub", "Calls the agent asked for and didn't run")), table);
-  if (d.denied.length > 15) panel.append(disclose("table", "Show " + (d.denied.length - 15) + " more", div("list deny-list", ...d.denied.slice(15).map(row))));
-  panel.append(el("p", "note", "Said no: the person declined when the agent asked. Auto mode: Claude Code's auto mode classifier denied it. Rule: a permission rule or Codex approval setting denied it, or it needed a permission nobody granted. Hook: a hook blocked it, for example context-mode sending curl to its own tool."));
+  const panel = div("panel", div("head", titled("h2", "Not approved", about("not approved",
+    "Said no: the person declined when the agent asked.",
+    "Auto mode: Claude Code's auto mode classifier denied it.",
+    "Rule: a permission rule or Codex approval setting denied it, or it needed a permission nobody granted.",
+    "Hook: a hook blocked it, for example context-mode sending curl to its own tool.")), el("span", "sub", "Calls the agent asked for and didn't run")), table);
+  if (d.denied.length > 15) panel.append(disclose("more-denied", "Show " + (d.denied.length - 15) + " more", div("list deny-list", ...d.denied.slice(15).map(row))));
   return panel;
 }
 
 function rtkPanel(d) {
   const reporting = d.people.filter(p => p.rtk_report), silent = d.people.filter(p => p.known && !p.rtk_report);
-  const how = "rtk rewrites shell commands on each teammate's computer, where the proxy can't see them. The setup command of Fair Share 0.12.0 or newer installs a reporter that sends rtk's and context-mode's own counts after each Claude Code turn, if sqlite3 is installed. Teammates who ran setup before both plugins were on this proxy run it again. ~/.config/pullsweight/report.log on their computer says what each run sent.";
+  const why = about("rtk", reporting.length ? "Reports from " + reporting.map(p => p.name).join(", ") + "." : null,
+    silent.length ? "No reports from " + silent.map(p => p.name).join(", ") + "." : null, ...(silent.length || !reporting.length ? [whySetup, setupSteps()] : []));
   if (!rtkSeen(d)) {
-    return div("panel", div("head", el("h2", "", "rtk")), el("p", "sub", (reporting.length ? "No rtk reports in the last " + rangeLabel[d.range] + ". " : "No rtk reports yet. ") + how));
+    return div("panel", div("head", titled("h2", "rtk", why)), el("p", "sub", reporting.length ? "No rtk reports in the last " + rangeLabel[d.range] + "." : "No rtk reports yet."));
   }
   const r = d.rtk, all = r.rewritten + r.passed;
   const row = p => line("", cell("name", p.name), cell("", num(p.rewritten)), cell("", num(p.passed)), cell("wide", pct(p.rewritten, p.rewritten + p.passed)));
   const table = div("list short", line("th", cell("name", "Program"), cell("", "Rewritten"), cell("", "Passed through"), cell("wide", "Rewritten share")),
     ...r.programs.slice(0, 15).map(row));
-  const panel = div("panel", div("head", el("h2", "", "rtk"), el("span", "sub", "Shell commands rtk rewrote on teammates' computers")),
+  const panel = div("panel", div("head", titled("h2", "rtk", why), el("span", "sub", "Shell commands rtk rewrote on teammates' computers")),
     el("p", "lede", "rtk rewrote " + num(r.rewritten) + " of " + num(all) + " shell commands (" + pct(r.rewritten, all) + ") in " + num(r.chats) + (r.chats === 1 ? " chat" : " chats") + " and saved about " + tokens(r.saved_tokens) + " tokens, by rtk's own count."), table);
-  if (r.programs.length > 15) panel.append(disclose("table", "Show " + (r.programs.length - 15) + " more", div("list short", ...r.programs.slice(15).map(row))));
-  panel.append(el("p", "note", "Reports from " + (reporting.map(p => p.name).join(", ") || "nobody") + "." + (silent.length ? " No reports from " + silent.map(p => p.name).join(", ") + ". " + how : "")));
+  if (r.programs.length > 15) panel.append(disclose("more-rtk", "Show " + (r.programs.length - 15) + " more", div("list short", ...r.programs.slice(15).map(row))));
   return panel;
 }
 
@@ -488,17 +778,24 @@ function extras(d) {
   return parts.length ? div("trio", ...parts) : null;
 }
 
+function savedCell(p, max) {
+  if (!reports(p)) return cell("", "not set up ", about("setting up " + p.name, p.known ? null : "This key belongs to no Fair Share person, for example one of the core's own API keys.", whySetup, setupSteps()));
+  const t = p.saved_tokens;
+  return t ? barCell("", t, max, rates ? usd(low(t)) : tokens(t), tokens(t) + " tokens" + (rates ? ", " + usdRange(t) + " at API prices" : ""), "saved") : cell("", "0 tokens");
+}
 function people(d) {
   if (d.people.length < 2 && !person) return null;
-  const table = div("list quad people", line("th", cell("name", "Person"), cell("", "Calls"), cell("", "Chats"), cell("", "rtk")));
+  // Phones have room for two columns beside the name.
+  const has = !!d.saved, max = most(d.people, "saved_tokens");
+  const table = div("list people " + (has ? "saved" : "quad"), line("th", cell("name", "Person"), has ? cell("", "Saved") : null, cell("", "Calls"), cell(has ? "wide" : "", "Chats"), cell("wide", "rtk")));
   for (const p of d.people) {
-    const b = el("button", p.id === person ? "current" : "", p.name);
-    b.type = "button";
+    const b = button(p.id === person ? "current" : "", "person:" + p.id, p.name);
     b.addEventListener("click", () => { person = p.id === person ? "" : p.id; load(); });
-    table.append(line("", cell("name", b), cell("", num(p.calls)), cell("", num(p.chats)), cell("", p.rtk_report ? pct(Math.round(p.rtk_share * 1000), 1000) : "no reports")));
+    table.append(line("", cell("name", b), has ? savedCell(p, max) : null, cell("", num(p.calls)), cell(has ? "wide" : "", num(p.chats)), cell("wide", p.rtk_report ? pct(Math.round(p.rtk_share * 1000), 1000) : "no reports")));
   }
   const unnamed = d.people.some(p => !p.known && p.id);
-  return div("panel", div("head", el("h2", "", "People"), el("span", "sub", person ? "Showing one person. Click the name again for everyone." : "Click a name to see only that person")), table,
+  const why = has ? about("people", rates ? "Saved counts each token once, at Fair Share's average price for new input. Hover over it for the tokens and the range." : "Saved is the tokens rtk and context-mode kept out of requests. " + needPrices) : null;
+  return div("panel", div("head", titled("h2", "People", why), el("span", "sub", person ? "Showing one person. Click the name again for everyone." : "Click a name to see only that person")), table,
     unnamed ? el("p", "note", "A key with no name belongs to no Fair Share person, for example one of the core's own API keys.") : null);
 }
 

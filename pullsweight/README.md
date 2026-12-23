@@ -10,11 +10,26 @@ It reads Claude Code, Codex, Gemini CLI, Antigravity and Chat Completions client
 - Skills, subagent types and slash commands.
 - How many chats used each one in the chosen range, out of the chats whose agent offered it. Subagents share their chat and get fewer tools, so a chat counts the largest set of tools it was offered.
 - The size of each result the agent sent back to the model, and how many calls failed.
-- The size of each tool's definition, which the agent sends with every request. A tool that is offered and never called is marked "dead weight", with what it adds to each request.
+- The size of each tool's definition, which the agent sends with every request, and when the tool was last called. A tool nobody called in 30 days is dead weight, and the report says what it cost. See [Dead weight](#dead-weight).
 - Calls the agent asked for and didn't run, marked "not approved", by tool, agent and reason. See [Not approved](#not-approved).
 - With the reporter that [Fair Share](../fairshare)'s setup installs, the shell commands rtk rewrote on each teammate's computer and the tokens it saved, and what context-mode kept out of the model's context there. See [rtk and context-mode](#rtk-and-context-mode).
 
 With Fair Share installed, the page names each person and can show one person's usage.
+
+## Dead weight
+
+A tool is dead weight when an agent offered it to the model in the last 30 days and nobody called it in that time. These are the days the 30-day range shows, whichever range you choose. A tool someone used last week isn't dead weight in the 24-hour view. A tool nobody used is listed there even if no chat was offered it today.
+
+A plugin or MCP server is dead weight when nobody called any of its tools, skills, subagents or commands. If only some of a server's tools went unused, those tools are dead weight and the server isn't. The total counts each unused tool once and doesn't add its server again. If you choose a person, only that person's chats count.
+
+For each unused tool the report gives the size of its definition and two costs:
+
+- The definition's bytes once for each chat that was offered it, for the first time the chat sends it.
+- The definition's bytes for every later request of those chats.
+
+Both costs are estimates. The plugin assumes that every request of a chat carried the largest set of tools the chat was offered. Subagents get fewer tools, so chats that use them come out too high. The plugin keeps one request count per chat. If a chat began before the 30 days, the plugin spreads its requests evenly over the chat's life and counts the part inside them.
+
+The plugin calls a tool unused only when it would have seen the calls. Claude Code, Gemini CLI, Antigravity and OpenCode call each tool by the name in its definition. Codex offers some tools as a group and runs others from a code snippet, so a tool it used can look unused. Codex also runs inside apps that send their own name. So the plugin never marks a tool or server as dead weight if Codex or an agent it doesn't know was offered it. The same goes for tools the model provider runs itself, such as `web_search`.
 
 ## Not approved
 
@@ -40,7 +55,7 @@ Two tools that many of us run work through agent hooks on the teammate's compute
 
 From rtk, for each command its hook saw, it sends when, the session, whether rtk rewrote it, the first 120 characters of the command and the tool call ID. The plugin keeps only the program and the counts. It also sends rtk's token savings for each hour with new commands. From context-mode it sends, per hour, session and tool (context-mode 2) or event type (earlier versions), how many times and how many bytes. For context-mode 2 it counts calls the way its own `ctx_stats` does: the bytes kept out are what a tool produced minus what went to the model, and `ctx_stats` calls and cost rows don't count. Savings arrive as each hour's full totals, so an hour sent again replaces the old numbers, and an rtk command counts once, by its tool call ID. Sending rows again after a reinstall changes nothing.
 
-The page shows the share of shell commands rtk rewrote, by program and person, the chats where it rewrote something, the tokens rtk says it saved, and who has sent reports and who hasn't. Its context-mode panel shows the bytes context-mode kept out of context, by tool or by what it redirected. A teammate who ran Fair Share's setup before the proxy had both Pulls Weight and Fair Share 0.12.0 runs it again to get the reporter. Windows has no reporter yet.
+The page shows the share of shell commands rtk rewrote, by program and person, the chats where it rewrote something, the tokens rtk says it saved, and who has sent reports and who hasn't. Its context-mode panel shows the bytes context-mode kept out of context, by tool or by what it redirected. The report also adds both up as saved tokens, per hour for the last 24 hours, per day for the longer ranges, and per person. rtk counts tokens itself. For context-mode the plugin divides the bytes by 4, because a token is about 4 bytes. A person whose computer sent no report in the last 30 days has no number instead of 0. A teammate who ran Fair Share's setup before the proxy had both Pulls Weight and Fair Share 0.12.0 runs it again to get the reporter. Windows has no reporter yet.
 
 ## What it can't see
 
@@ -117,12 +132,15 @@ plugins:
 
 Open `/v0/resource/plugins/pullsweight/usage` on the proxy. The Management Center lists it under Plugins as "Pulls Weight". The page signs in with the management key. Inside the EasyCLIProxyAPI app, or in the web Management Center with "Remember password" on, it signs in by itself.
 
-- Choose the last 24 hours, 7 days or 30 days. Days are the viewer's local days.
-- The chart shows tool calls per hour or per day, split by the six busiest plugins, servers or tool sets. Hover over a bar, or focus the chart and use the arrow keys, to read it. "Show as a table" lists the same numbers.
+- Choose the last 24 hours, 7 days or 30 days. Days are the viewer's local days, and 7 days means today and the six days before it.
+- "Saved, at API prices" is what the tokens rtk and context-mode kept out would have cost at pay-per-token prices. The low number counts each token once, at the average price of new input. The high number adds the times agents would have sent it again, at the re-read price. The prices are Fair Share's averages over its last 7 days, so this needs Fair Share 0.18.0 or newer on the same proxy. Without it the page shows tokens. On a subscription this is use you avoided, not money back. context-mode counts everything it kept out, even output an agent would have cut short, so the number can be too high.
+- "Dead weight" is what unused tool definitions cost over 30 days, at the same prices.
+- "Saved per day", or per hour for 24 hours, shows both tools' savings at the low number.
+- The chart shows the size of the results sent to the model, or the number of tool calls, per hour or per day. Sizes are split by the six tools, plugins or servers that sent the most, and each built-in tool such as Bash or Read counts on its own. Calls are split by the six busiest plugins, servers or tool sets. The rest add up as "Other". Hover over a bar, or focus the chart and use the arrow keys, to read it. Drag across the bars to zoom in. "Show as a table" lists the same numbers.
 - "Not approved" lists the calls agents didn't run, by tool, agent and reason. Rows elsewhere carry a "not approved" label with their count.
-- "Plugins and MCP servers" lists each one with its calls, chats, average result size, definition size and failed calls. Open a row to see its tools, skills and commands.
+- "Plugins and MCP servers" lists each one with the size of the results it sent to the model, its calls, chats, definition size, and failed calls with their share. Hover over a size for the average per call. Open a row to see its tools, skills and commands.
 - "Built-in tools", "Shell commands", "rtk", "context-mode", "Skills", "Subagents" and "Slash commands" list the rest.
-- With more than one person, "People" lists each one with the share of their shell commands rtk rewrote. Click a name, or use the menu at the top, to see only that person.
+- With more than one person, "People" lists each one with what rtk and context-mode saved them and the share of their shell commands rtk rewrote. "Not set up" means their computer sent no report. Click a name, or use the menu at the top, to see only that person.
 
 The page refreshes every minute while it is visible.
 

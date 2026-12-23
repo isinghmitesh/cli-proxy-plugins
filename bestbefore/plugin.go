@@ -308,7 +308,7 @@ type status struct {
 	Stale         bool              `json:"stale"`
 	Error         string            `json:"error,omitempty"`
 	ErrorAt       time.Time         `json:"error_at,omitzero"`
-	Checking      int               `json:"checking,omitempty"`      // accounts that still wait for the check a click asked for
+	Checking      int               `json:"checking,omitempty"`      // accounts that still wait for a check, see nextUsage
 	HistoryError  string            `json:"history_error,omitempty"` // history_file couldn't be read or written
 	ManagementURL string            `json:"management_url"`
 	KeySource     string            `json:"key_source"`

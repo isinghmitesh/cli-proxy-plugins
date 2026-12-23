@@ -393,6 +393,49 @@ func TestRefreshChecksNow(t *testing.T) {
 	}
 }
 
+// After a start the page waits for each account's first check, without a click.
+// Header readings don't replace that check, because they lack the resets.
+func TestFirstChecks(t *testing.T) {
+	register(t, testConfig)
+	stopPoller()
+	now := time.Now()
+	header := window{known: true, used: 10, observedAt: now, source: "headers"}
+	setSnapshot(now,
+		account{id: "headers", provider: "codex", week: header, short: header},
+		account{id: "empty", provider: "claude"},
+		account{id: "disabled", provider: "claude", disabled: true},
+		account{id: "api key", provider: "claude", apiKey: true},
+		account{id: "no quota", provider: "xai"},
+	)
+	st.Lock()
+	st.stopped, st.lastErr = false, ""
+	st.Unlock()
+	var got []string
+	step := func(at time.Time, err error) {
+		t.Helper()
+		shown := manage(t, "GET", "ranking", at).Checking
+		st.Lock()
+		defer st.Unlock()
+		a, _ := nextUsage(at)
+		got = append(got, fmt.Sprintf("%d %s", shown, a.id))
+		if a.id == "" {
+			return
+		}
+		a.applyUsage(account{resets: resetState{readAt: at}}, err, at, st.cfg.usageRefresh)
+		st.snap.accounts[a.id] = a
+	}
+	step(now, nil)
+	step(now.Add(2*time.Second), errors.New("HTTP 500")) // a failed check is a check too
+	step(now.Add(4*time.Second), nil)
+	// The next one is due 10 minutes later. Nobody has to wait for that.
+	later := now.Add(10*time.Minute + time.Second)
+	setSnapshot(later, st.snap.accounts["headers"])
+	step(later, nil)
+	if s := strings.Join(got, ", "); s != "2 headers, 1 empty, 0 , 0 headers" {
+		t.Errorf("the page is told, and the worker picks: %q", s)
+	}
+}
+
 // The running worker picks a click up within its 2 seconds between requests.
 func TestRefreshReachesTheWorker(t *testing.T) {
 	seen := time.Now().Add(-5 * time.Minute)

@@ -109,9 +109,9 @@ func (a account) clickDue(clicked time.Time) bool {
 
 // nextUsage picks the account to check now, the one whose last check is the
 // longest ago. Its id is empty when none is due. It also counts the accounts
-// a click on Refresh still waits for. The status page follows that count until
-// it is 0, so it has to come from the same rules as the choice. The caller
-// holds st.
+// that wait for a check a click on Refresh asked for, or for their first check
+// since the plugin started. The status page follows that count until it is 0,
+// so it has to come from the same rules as the choice. The caller holds st.
 func nextUsage(now time.Time) (next account, waiting int) {
 	interval := st.cfg.usageRefresh
 	if st.stopped || interval == 0 || st.snap == nil || now.Sub(st.snap.fetchedAt) > staleAfter(st.cfg) || st.lastErr != "" {
@@ -120,10 +120,11 @@ func nextUsage(now time.Time) (next account, waiting int) {
 	for _, id := range st.snap.order {
 		a := st.snap.accounts[id]
 		click := now.Sub(st.clicked) < clickLasts && a.clickDue(st.clicked)
-		if click {
+		due := a.usageDue(now, interval)
+		if click || due && a.usage.last.IsZero() {
 			waiting++
 		}
-		if (click || a.usageDue(now, interval)) && (next.id == "" || a.usage.last.Before(next.usage.last)) {
+		if (click || due) && (next.id == "" || a.usage.last.Before(next.usage.last)) {
 			next = a
 		}
 	}

@@ -915,6 +915,31 @@ await test("a failed read is tried again after a minute", async () => {
   assert.deepEqual([asked(p).at(-1), header(p), used(p)], [READ, "Next refresh in 10:00 | Wait 60s, locked", 52]);
 });
 
+await test("a page opened right after the plugin starts fills in by itself", async () => {
+  // The plugin has no account list yet. That's no answer to keep for 10 minutes.
+  const waiting = { ...ranking, fetched_at: null, error: "connection refused", providers: [], decisions: [] };
+  const local = { "cli-proxy-auth": panelKey }, p = page({ local, responses: [ok(waiting), checking(2, using(40)), checking(1, using(41)), ok(using(42))] });
+  await tick();
+  assert.deepEqual([header(p), updated(p)], ["Next refresh in 1:00 | Wait 60s, locked", "No update yet"]);
+  const back = page({ local: { ...local }, responses: [ok(using(40))] });
+  assert.equal(header(back), "Refreshing... | Refresh, locked", "coming back reads again");
+  await later(p, 59);
+  assert.equal(p.calls.length, 1);
+  // Then it checks each account once, and the page follows without a click.
+  await later(p, 1);
+  assert.deepEqual([header(p), used(p)], ["Checking 2 accounts... | Refresh, locked", 40]);
+  await pass(p, 2);
+  assert.deepEqual([header(p), used(p)], ["Checking 1 account... | Refresh, locked", 41]);
+  await pass(p, 2);
+  assert.deepEqual([header(p), used(p), asked(p)], ["Next refresh in 10:00 | Wait 60s, locked", 42, [READ, READ, READ, READ]]);
+  // Later it may lose the account list. The old numbers stay, and a read is due in a minute.
+  const q = await loaded(using(40), [ok({ ...using(40), error: "HTTP 500" }), ok(using(41))]);
+  await later(q, 600);
+  assert.deepEqual([header(q), used(q)], ["Next refresh in 1:00 | Wait 60s, locked", 40]);
+  await later(q, 60);
+  assert.deepEqual([header(q), used(q)], ["Next refresh in 10:00 | Wait 60s, locked", 41]);
+});
+
 await test("setting the computer's clock back doesn't lock the page", async () => {
   const p = page({ session: { "bestbefore-key": "k1" }, responses: [ok(using(40)), ok(using(41))] });
   await tick();

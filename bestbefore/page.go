@@ -1722,9 +1722,11 @@ const flush = () => setTimeout(() => { if (pending && !interacting()) show(pendi
 // The page reads the plugin 10 minutes after the last good read, or a minute
 // after a failed one, and only while it's visible. The Refresh button also has
 // the plugin check quota with the providers, which takes it a few seconds for
-// each account. The page then reads every 2 seconds, 30 times at most, to draw
-// each result.
+// each account. It checks every account once when it starts, too. During these
+// checks the page reads every 2 seconds, 30 times at most, to draw each result.
 const AUTO = 10 * M, LOCK = M, FOLLOW = 30;
+// A plugin that couldn't read the account list has no new numbers yet.
+const good = d => !!d.fetched_at && !d.error;
 let busy = false, triedAt = 0, gotAt = 0, dueAt = 0, follow = 0;
 // The header: the age of the answer, the time to the next read, and the
 // Refresh button, locked during checks and for a minute after each read.
@@ -1761,7 +1763,7 @@ function recall() {
     last = c.data;
     gotAt = triedAt = c.at;
     // A copy from the middle of the checks is out of date already.
-    dueAt = last.checking > 0 ? 0 : gotAt + AUTO;
+    dueAt = last.checking > 0 || !good(last) ? 0 : gotAt + AUTO;
     if (spend === undefined && dueAt > Date.now()) readSpend(); // the viewer left before Fair Share answered
   } catch (e) {
     spend = undefined;
@@ -1813,7 +1815,8 @@ async function refresh(check) {
     follow = !(d.checking > 0) ? 0 : step ? follow - 1 : FOLLOW;
     last = d;
     gotAt = Date.now();
-    dueAt = follow ? triedAt + 1500 : gotAt + AUTO; // due at the second tick, which can come a little early
+    // While it follows the checks, a read is due at the second tick, which can come a little early.
+    dueAt = follow ? triedAt + 1500 : gotAt + (good(d) ? AUTO : M);
     $("#signin").hidden = true;
     message("");
     show(d);

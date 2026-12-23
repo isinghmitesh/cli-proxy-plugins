@@ -66,3 +66,29 @@ func groupOf(tool string) (group, name string) {
 	}
 	return groupBuiltin, tool
 }
+
+// callsByName says whether an agent calls each tool by the name in its
+// definition, so a tool without calls is one it didn't use. Codex doesn't: it
+// offers some tools as a group and runs others from a code snippet, and those
+// calls carry the inner tool's name. Codex also runs inside apps that send
+// their own agent name, so any agent not listed here may be Codex.
+func callsByName(client string) bool {
+	switch client {
+	case "Claude Code", "Gemini CLI", "Antigravity", "OpenCode":
+		return true
+	}
+	return false
+}
+
+// hosted says whether the model provider runs a tool itself. The plugin sees
+// the definition and never a result, so it can't tell whether it was called.
+func hosted(tool string) bool {
+	switch tool {
+	case "advisor", "code_execution", "mcp_toolset", "tool_search_tool_bm25", "tool_search_tool_regex", "web_fetch", // Claude
+		"code_interpreter", "computer_use_preview", "custom", "file_search", "image_generation", "mcp", "tool_search", // OpenAI
+		"codeExecution", "computerUse", "computer_use", "enterpriseWebSearch", "enterprise_web_search", "fileSearch", "googleMaps", "google_maps",
+		"googleSearch", "google_search", "googleSearchRetrieval", "google_search_retrieval", "urlContext", "url_context": // Gemini
+		return true
+	}
+	return strings.HasPrefix(tool, "web_search") // also web_search_preview and dated versions
+}

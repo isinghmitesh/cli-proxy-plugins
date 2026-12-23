@@ -71,6 +71,28 @@ func normalizeStrategy(s string) string {
 	}
 }
 
+// corePick is the account the core would have picked from cands on its own,
+// or empty when the plugin can't know. With fill-first, CLIProxyAPI 8.1.31
+// takes the first account it offers from the highest priority. The other
+// strategies go by the core's earlier picks, which it doesn't share. For
+// Codex requests over a WebSocket, fill-first can skip accounts, and the core
+// doesn't say which requests those are.
+func corePick(cands []candidate, strategy string) string {
+	if strategy != "fill-first" {
+		return ""
+	}
+	var first candidate
+	for i, c := range cands {
+		if c.Provider == "codex" {
+			return ""
+		}
+		if i == 0 || c.Priority > first.Priority {
+			first = c
+		}
+	}
+	return first.ID
+}
+
 // tierList returns the distinct credential priorities, highest first. The
 // Routing page numbers its tiers in this order, from tier 1, and counts
 // disabled credentials too.

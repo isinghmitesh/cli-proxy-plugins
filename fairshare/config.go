@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -43,6 +44,9 @@ type Config struct {
 	// AppPricesDB is EasyCLIProxyAPI's usage.db, read for its model_prices
 	// table. Empty means the app's usual place. "off" skips it.
 	AppPricesDB string `yaml:"app_prices_db"`
+	// SubscriptionsPerMonth is what the team pays for all its subscriptions
+	// together, in dollars a month. It limits nothing. 0 means not set.
+	SubscriptionsPerMonth float64 `yaml:"subscriptions_per_month"`
 }
 
 // UserConf is one person. Unset limits use the plugin-wide value.
@@ -138,6 +142,10 @@ func parseConfig(raw []byte) (*parsedConfig, error) {
 	}
 	if cfg.Limit5h < 0 || cfg.Limit7d < 0 || cfg.MaxConcurrent < 0 || cfg.RPM < 0 || cfg.FableLimit5h < 0 || cfg.FableLimit7d < 0 {
 		return nil, fmt.Errorf("fairshare config: limits must be 0 (no limit) or positive")
+	}
+	// YAML has .nan and .inf, which the JSON reports can't hold.
+	if s := cfg.SubscriptionsPerMonth; s < 0 || math.IsNaN(s) || math.IsInf(s, 0) {
+		return nil, fmt.Errorf("fairshare config: subscriptions_per_month must be 0 (not set) or a positive number")
 	}
 	// These values are written into setup.sh and setup.ps1, so keep them to plain characters.
 	if u := strings.TrimSpace(cfg.PublicURL); u != "" && !publicURLRe.MatchString(u) {

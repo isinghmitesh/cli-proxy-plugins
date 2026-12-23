@@ -112,7 +112,7 @@ plugins:
 | `gate_5h` | 90 | Percent of the 5-hour window at which an account takes no new sessions. |
 | `gate_7d` | 98 | The same for the weekly window. |
 | `tie_hours` | 12 | Weekly resets this close together count as a tie. 0 turns ties off. |
-| `history_file` | `~/.config/bestbefore/history.db` | The SQLite database that keeps each account's quota use for good. See [Quota history](#quota-history). An absolute path, or one that starts with `~/`. |
+| `history_file` | `~/.config/bestbefore/history.db` | The SQLite database that keeps each account's quota use and each routing decision for good. See [Quota history](#quota-history). An absolute path, or one that starts with `~/`. |
 
 If the plugin has no key, or the key is refused, it leaves every new session to the core and the status page shows the error.
 
@@ -122,20 +122,22 @@ Open Best Before in the Management Center. The page uses the management key you 
 
 The page keeps its explanations behind eye buttons beside each heading, account and projected switch. Hover, focus or tap one to read what that part means.
 
-Each account's status is green, amber or red, with an icon and a label. Green is on track. Amber means a window is within 10 points of its gate, on pace to reach the gate before it resets, or on pace to leave more than 10% of the week unused. Red means the account is held back, so new sessions go elsewhere, or that more than 10% of its week expires within a day. A week less than a day old is too early to call slow, so its status is "New week". An account that is held back or cooling down while its quota expires shows both labels.
+Each account's status is green, amber, red or purple, with an icon and a label. Green is on track. Amber means a window is within 10 points of its gate or on pace to reach the gate before it resets. Red means the account is held back, so new sessions go elsewhere. Purple means the account is on pace to leave more than 10% of its week unused. It is solid when the reset is less than a day away. Purple always means quota that will expire or has expired. A week less than a day old is too early to call slow, so its status is "New week". An account that is held back or cooling down while its quota expires shows both labels.
 
-- Weekly use, at the top, draws every subscription with a weekly window running as one line in its own color, over the last 7 days and the next 7. The solid part is measured. The dashed part is where use is heading at the current pace, and it ends at the weekly reset, so the gap above that point is quota that goes unused. A bar from there up to the gate marks an account that loses more than 10%, in amber, or in red when the reset is less than a day away. A strip under the chart shows each account's status over the same days. Hover or tap the chart for every account's use at that moment, and click or press Enter to pin it. The cards under the chart run left to right in the order accounts get new sessions, numbered from 1 for each provider. A disabled account comes last, without a number. When the cards don't fit, they scroll sideways, and a button counts the ones past the edge. Accounts that lose quota within a day are red, and the button turns red when it hides one. Each card shows the share that will expire, the time left, the pace that would finish the week and the pace now, per hour in the week's last day and per day before that. Pick a card to bring its line forward, or use its arrow to jump to the account's details below. Colors follow the account, not its place in the order: the first four accounts with a weekly reading, by provider, then priority, then ID, get blue, pink, violet and aqua, and any more are gray.
+- Weekly use, at the top, draws every subscription with a weekly window running as one line in its own color, over the last 7 days and the next 7. The solid part is measured. The dashed part is where use is heading at the current pace, and it ends at the weekly reset, so the gap above that point is quota that goes unused. A bar from there up to the gate marks an account that loses more than 10%, in purple. A strip under the chart shows each account's status over the same days. Hover or tap the chart for every account's use at that moment, and click or press Enter to pin it. The cards under the chart run left to right in the order accounts get new sessions, numbered from 1 for each provider. A disabled account comes last, without a number. When the cards don't fit, they scroll sideways, and a button counts the ones past the edge. Accounts that lose quota within a day are purple, and the button turns purple when it hides one. Each card shows the share that will expire, the time left, the pace that would finish the week and the pace now, per hour in the week's last day and per day before that. Pick a card to bring its line forward, or use its arrow to jump to the account's details below. Colors follow the account, not its place in the order: the first four accounts with a weekly reading, by provider, then priority, then ID, get blue, pink, violet and aqua, and any more are gray.
+- Expired unused has a bar for each week that ended, solid for the quota used and hatched for the part that expired. "At most" means the last reading was more than 6 hours before the reset. Until the first week ends, it says when counting started. See [Expired quota](#expired-quota).
+- Dollars next to expiring quota need [Fair Share](../fairshare) 0.18.0 or newer on the same proxy. The page divides what Fair Share recorded for the account this week by the points of weekly quota it used in the same time. It shows dollars once that covers at least 5 points, and prices past weeks at this week's rate. They are API prices, not money lost.
 - Banked resets, shown when an account has any, has a row for each one on a shared time axis. The solid bar runs to the best time to use the reset, and the faint part to its expiry. The label says what to do: use it now, use up the week first, save it for a later week, or that there is little to gain. The small bar shows how much of a week the reset adds now and at best. Weekly use marks each expiry on the account's strip, and the account's own chart marks the best time.
 - The next-session cards name the next account for each provider, with the reason behind an eye button. When a reset or a gate would change the choice, the card estimates when and names the next account. This assumes the requested model can use all available accounts.
-- Routing shows whether session affinity is on and how often Best Before picked an account or left the choice to the core. When session affinity is off, the core never asks Best Before.
-- Each account has a card in routing order, with its status, core tier and the reason it's held back. One chart shows this week's use against an even pace, the gates and the projection to the reset. Another shows the 5-hour windows over the last 24 hours. Lines turn amber 10 points below a gate and red at it. The eye beside each account's name says where its readings came from and how old they are, and a failed provider check shows the error and retry time. Disabled accounts and accounts cooling down have cards too.
+- Routing shows whether session affinity is on, which accounts the last new sessions went to, and how many of them Best Before picked. When it leaves the choice to the core, it isn't told which account got the session, so those have a gray part of their own. When session affinity is off, the core never asks Best Before.
+- Each account has a card in routing order, with its status, core tier and the reason it's held back. One chart shows this week's use against an even pace, the gates and the projection to the reset. Another shows the 5-hour windows over the last 24 hours, with a red dot where the current one will reach its gate. Lines turn amber 10 points below a gate and red at it. The eye beside each account's name says where its readings came from and how old they are, and a failed provider check shows the error and retry time. Disabled accounts and accounts cooling down have cards too.
 - Other providers lists accounts that use the core's tiers. Recent choices shows the last 40 answers to the core and the reason for each one.
 
 Drag across any chart to zoom into that stretch of time. Double-click the chart or press Reset zoom to see the whole range again. On a focused chart, + zooms in around the crosshair, - zooms out and 0 resets. Every chart has a Table button with the same numbers, and the arrow keys move along a focused chart. A pin, a zoom, a picked account and a table stay through each refresh, and the page waits to refresh while the pointer or keyboard is on a chart.
 
 The page estimates weekly use at reset from use over the last 24 hours. In a week's last day it looks back over as much time as is left, and at least an hour, so a late push shows up. It doesn't look at the last few minutes alone, because providers report whole percents. When the week is younger than that span or the history covers less than half of it, the estimate uses average use since the week began, as it always does for the 5-hour window. After a used reset, the week counts as beginning at the refill. An estimate needs a reset time and at least an hour of a weekly window or five minutes of a 5-hour window, and until then the charts draw only what was measured. To predict a switch, the plugin ranks the accounts again at each known reset, each banked reset's expiry and each estimated gate crossing. It doesn't predict when a new window will start after a reset.
 
-`GET /v0/management/bestbefore/ranking` requires the management key. Each window can include `source`, `observed_at`, `pace_per_hour`, `gate_at` and `projected_unused_percent`. The provider's `projected_switch` gives the time, cause and destination when the plugin can predict a change. A failed check adds `usage_error` and `retry_at` to that account. An account with banked resets has `resets`, each with `expires_at`, an `action` (`use`, `burn`, `save`, `low` or `scoped`), `use_by`, `worth_percent` and `best_worth_percent`. `use_up_by` is the deadline a reset gives the account in the order. Each account's `history` holds up to 7 days of `[unix seconds, weekly %, 5-hour %]` readings: one per 10 minutes for the last day and one per half hour before that. They come from the [history database](#quota-history), which has more. `history_error` says why it couldn't be read or written.
+`GET /v0/management/bestbefore/ranking` requires the management key. Each window can include `source`, `observed_at`, `pace_per_hour`, `gate_at` and `projected_unused_percent`. The provider's `projected_switch` gives the time, cause and destination when the plugin can predict a change. A failed check adds `usage_error` and `retry_at` to that account. An account with banked resets has `resets`, each with `expires_at`, an `action` (`use`, `burn`, `save`, `low` or `scoped`), `use_by`, `worth_percent` and `best_worth_percent`. `use_up_by` is the deadline a reset gives the account in the order. Each account's `history` holds up to 7 days of `[unix seconds, weekly %, 5-hour %]` readings: one per 10 minutes for the last day and one per half hour before that. They come from the [history database](#quota-history), which has more. `history_error` says why it couldn't be read or written. `expired` lists the [quota that expired unused](#expired-quota).
 
 ## Limits
 
@@ -156,13 +158,13 @@ A separate worker asks the core to fetch usage through [the upstream management 
 
 A failed request, including HTTP 404 or an unreadable response, leaves existing readings intact. The worker doubles that account's retry delay after each failure up to an hour, or the configured interval if longer. Header reads continue while the worker waits.
 
-The poller records each account's use at every read. The charts use 7 days of it, held in memory. There a read in the same 10 minutes as the last sample replaces it, and readings older than a day thin out to the last one in each half hour. The [history database](#quota-history) gets the first read in every 10 minutes and every read where the use changed, outside the lock that answers the core. If a write fails, the samples wait in memory for the next one. At startup the plugin loads the last 7 days.
+The poller records each account's use at every read. The charts use 7 days of it, held in memory. There a read in the same 10 minutes as the last sample replaces it, and readings older than a day thin out to the last one in each half hour. The [history database](#quota-history) gets the first read in every 10 minutes and every read where the use changed. A separate worker writes them, so a slow disk delays neither the answers to the core nor the next read. If a write fails, the samples wait in memory for the next one. At startup the plugin loads the last 7 days.
 
 The plugin uses the Go standard library plus `gopkg.in/yaml.v3`. It connects only to `management_url`. The status page loads nothing from other sites. Its design began in [design/mockups](../design/mockups), where `bestbefore-status.html` draws an earlier version from sample data. The C interface follows CLIProxyAPI's `examples/plugin`, ABI version 1.
 
 ### Quota history
 
-Best Before keeps every sample in a SQLite database, `history.db`, and never deletes any. That includes accounts you later remove from the core. The `samples` table has these columns:
+Best Before keeps every sample and every routing decision in a SQLite database, `history.db`, and never deletes any. That includes accounts you later remove from the core. The `samples` table has these columns:
 
 | Column | Holds |
 |---|---|
@@ -170,6 +172,7 @@ Best Before keeps every sample in a SQLite database, `history.db`, and never del
 | `at` | When the plugin read it, in Unix seconds |
 | `week`, `short` | Percent used in the weekly and 5-hour windows, or null when the provider didn't report the window |
 | `week_resets_at`, `short_resets_at` | When each window resets, in Unix seconds. Null when no window is running, and for samples from before 0.10.0. |
+| `week_read_at` | When the provider reported the weekly use, in Unix seconds. It can be long before `at`, because the plugin goes on recording the last known use while an account is disabled or its checks fail. Null in rows from older versions. |
 
 You can read it while the core runs. This lists the highest use each account reached before each weekly reset:
 
@@ -177,9 +180,37 @@ You can read it while the core runs. This lists the highest use each account rea
 sqlite3 -readonly ~/.config/bestbefore/history.db "SELECT account, date(week_resets_at, 'unixepoch') AS resets, max(week) AS percent_used FROM samples WHERE week_resets_at IS NOT NULL GROUP BY account, resets ORDER BY resets, account"
 ```
 
+The `decisions` table has a row for each time the core asked which account a session should get. A later version can use it to work out how much quota the order saved. Nothing reads it yet.
+
+| Column | Holds |
+|---|---|
+| `at` | When the core asked, in Unix seconds |
+| `provider` | The picked account's provider, or the providers of the offered accounts when Best Before left the choice to the core |
+| `picked` | The account Best Before picked. Null when it left the choice to the core. |
+| `core_pick` | The account the core would have picked on its own. Null when that can't be known. |
+| `week`, `week_resets_at` | The picked account's weekly use in percent and its weekly reset in Unix seconds, at that moment |
+| `candidates`, `priorities` | The IDs of the accounts the core offered and their priorities, as JSON arrays. The core sorts them by ID. |
+| `strategy` | The core's routing strategy when the plugin last read it. Null when it couldn't be read. |
+
+The core doesn't say which account it would have picked. With `fill-first` that is the first offered account with the highest priority, so the plugin fills in `core_pick`. With the two round-robin strategies it depends on the core's earlier picks. For Codex it can also depend on whether the request came over a WebSocket. `core_pick` is null in those cases.
+
+The plugin writes decisions in batches after a quota read, never while the core waits for an answer. If the database can't take them, up to 1,000 wait in memory and any more are dropped.
+
 To back it up while the core runs, use `sqlite3 ~/.config/bestbefore/history.db ".backup history-copy.db"`. A plain copy can miss the newest samples, which SQLite first writes to `history.db-wal`.
 
 Versions before 0.10.0 kept 7 days in `history.json`. The plugin copies that file into the database when it starts and leaves it in place. A `history_file` that ends in `.json` still works, and the database goes beside it with the ending `.db`. A damaged database is renamed to `history.db.unreadable-<number>` and a new one started. The plugin uses the SQLite library that comes with the system: `/usr/lib/libsqlite3.dylib`, `libsqlite3.so.0` or `winsqlite3.dll`. On a system without one it keeps only the last 7 days, in the `.json` file, and the status page says so.
+
+### Expired quota
+
+The ranking API's `expired` lists the weeks that ended in the last 8 weeks, newest first. Each has `account`, `label`, `provider`, `reset_at`, `used_percent`, `unused_percent`, `read_at` and `stale`. `since` is the first reading that has a reset time. The plugin works the list out from the `samples` table:
+
+- A week ended when its stored reset time passed. Its use is the last reading before that, and the rest of the quota expired.
+- Reset times within an hour of each other belong to the same week, because providers move them by a few minutes.
+- A week is left out if a new one began more than an hour before its reset. That happens when a Codex reset is used or the provider refills an account early. A reset used on Claude keeps the week's dates, so that week is listed with its use since the refill.
+- `stale` is true when the provider last reported the use more than 6 hours before the reset, because use in between is unknown. For rows without `week_read_at` the plugin goes by `at`.
+- An account you removed from the core is listed under its ID, with an empty `provider`.
+
+The plugin reads the table again only when a week ends. Without SQLite there is no `expired`.
 
 ## Building and testing
 

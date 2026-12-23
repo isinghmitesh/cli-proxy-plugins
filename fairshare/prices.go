@@ -73,27 +73,34 @@ var unpriced atomic.Bool
 
 // priceFor returns the price per million tokens for model and where it came from.
 func priceFor(cfg *parsedConfig, model string) (Price, string) {
+	p, src, _ := priceOf(cfg, model)
+	return p, src
+}
+
+// priceOf is priceFor, plus whether the input, cache-read or cache-write price
+// is the catch-all's guess. An app row that sets only some prices can take the
+// others from the catch-all.
+func priceOf(cfg *parsedConfig, model string) (p Price, src string, guessed bool) {
 	m := strings.ToLower(strings.TrimSpace(model))
 	if cfg != nil {
 		for _, pr := range cfg.prices {
 			if glob(pr.Match, m) {
-				return pr, srcConfig
+				return pr, srcConfig, false
 			}
 		}
 	}
-	p, src := lookupPrice(m)
+	p, src, guessed = lookupPrice(m)
 	// Kick after unlocking book: startPriceSync takes syncer, then book.
 	if src == srcFallback && !unpriced.Swap(true) {
 		kickPriceSync()
 	}
-	return p, src
+	return p, src, guessed
 }
 
-func lookupPrice(m string) (Price, string) {
+func lookupPrice(m string) (p Price, src string, guessed bool) {
 	keys := modelKeys(m)
 	book.RLock()
 	defer book.RUnlock()
-	p, src := Price{}, ""
 	for _, k := range keys {
 		if dp, ok := book.dev[k]; ok {
 			p, src = dp, srcModelsDev
@@ -103,12 +110,13 @@ func lookupPrice(m string) (Price, string) {
 	if src == "" {
 		p, src = builtInPrice(m)
 	}
+	guessed = src == srcFallback
 	for _, k := range keys {
 		if row, ok := book.app[k]; ok {
-			return row.over(p), srcApp
+			return row.over(p), srcApp, guessed && !(row.hasIn && row.hasRead && row.hasWrite)
 		}
 	}
-	return p, src
+	return p, src, guessed
 }
 
 func builtInPrice(m string) (Price, string) {
@@ -494,22 +502,22 @@ type modelPrice struct {
 	Requests7d int     `json:"requests_7d"`
 }
 
-// priceReport needs st locked. It lists the models people used in the last
-// 7 days, busiest first, with the price that applies now.
+// priceReport needs st locked. It lists the models used in the last 7 days, by
+// any key, busiest first, with the price that applies now.
 func priceReport(now time.Time) priceStatus {
 	var out priceStatus
 	syncer.Lock()
 	s := syncer.set
 	syncer.Unlock()
-	used := map[string]int{}
+	used := map[string]modelUse{}
 	if st.led != nil {
-		used = st.led.models(window7d, now)
+		used = st.led.perModel(window7d, now, nil)
 	}
 	out.Models = []modelPrice{}
-	for m, n := range used {
+	for m, u := range used {
 		p, src := priceFor(st.cfg, m)
 		out.Models = append(out.Models, modelPrice{Model: m, Source: src, Input: p.Input, Output: p.Output,
-			CacheRead: p.CacheRead, CacheWrite: p.CacheWrite, Requests7d: n})
+			CacheRead: p.CacheRead, CacheWrite: p.CacheWrite, Requests7d: u.requests})
 	}
 	sort.Slice(out.Models, func(i, j int) bool {
 		a, b := out.Models[i], out.Models[j]
@@ -526,4 +534,53 @@ func priceReport(now time.Time) priceStatus {
 		out.App.ReadAt = book.appReadAt.Format(time.RFC3339)
 	}
 	return out
+}
+
+// cachingSaved is what prompt caching saved at today's prices, in dollars.
+// Cache reads cost less than input. Cache writes can cost more, so the result
+// can be negative.
+func cachingSaved(cfg *parsedConfig, used map[string]modelUse) (dollars float64) {
+	for m, u := range used {
+		p, _ := priceFor(cfg, m)
+		dollars += (float64(u.read)*(p.Input-p.CacheRead) - float64(u.write)*(p.CacheWrite-p.Input)) / 1e6
+	}
+	return dollars
+}
+
+// tokenRates are average list prices per million tokens, at today's prices.
+type tokenRates struct {
+	FromMS     int64   `json:"from_ms"` // when the first request counted finished
+	Requests   int     `json:"requests"`
+	NewPerM    float64 `json:"new_per_m"`    // new tokens are input and cache writes
+	RereadPerM float64 `json:"reread_per_m"` // cache reads
+	Rereads    float64 `json:"rereads"`      // cache-read tokens per new token
+}
+
+// ratesOf leaves out models with a guessed price. It returns nil without new
+// tokens, because then there is nothing to average.
+func ratesOf(cfg *parsedConfig, used map[string]modelUse) *tokenRates {
+	var r tokenRates
+	var fresh, freshCost, reads, readCost float64
+	for m, u := range used {
+		p, _, guessed := priceOf(cfg, m)
+		if guessed {
+			continue
+		}
+		if r.Requests == 0 || u.first < r.FromMS {
+			r.FromMS = u.first
+		}
+		r.Requests += u.requests
+		fresh += float64(u.in + u.write)
+		freshCost += float64(u.in)*p.Input + float64(u.write)*p.CacheWrite
+		reads += float64(u.read)
+		readCost += float64(u.read) * p.CacheRead
+	}
+	if fresh == 0 {
+		return nil
+	}
+	r.NewPerM, r.Rereads = freshCost/fresh, reads/fresh
+	if reads > 0 {
+		r.RereadPerM = readCost / reads
+	}
+	return &r
 }

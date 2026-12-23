@@ -11,7 +11,7 @@ Each person has a name and a key. The plugin enforces these limits per person:
 - A Fable switch and separate Fable dollar limits, so one person can't use up the team's Fable quota. See [Fable](#fable).
 - A disabled switch, which keeps the person in the config but refuses their key.
 
-A request over a limit gets an error in the client's own format (Anthropic, OpenAI or Gemini). Budget errors carry `Retry-After` and `X-Should-Retry: false`. Token counting requests are never blocked. Keys listed in the core's own `access.api-keys` are never limited.
+A request over a limit gets an error in the client's own format (Anthropic, OpenAI or Gemini). Budget errors carry `Retry-After` and `X-Should-Retry: false`. Token counting requests are never blocked. Keys listed in the core's own `access.api-keys` are never limited. Fair Share records their requests without a person, so they count in the team's totals and toward no one's limit.
 
 It also serves a usage page where each person sees their spend, admins manage people, and new teammates get one command that points Claude Code, Codex and the Antigravity CLI at the proxy.
 
@@ -62,9 +62,15 @@ To go straight to one person's 5-hour, 7-day or Fable limit, click the limit in 
 
 Inside the EasyCLIProxyAPI app, the page gets the management key from the app and signs in as admin by itself. In the web Management Center it signs in by itself if you logged in to the panel with "Remember password" on. Without that option the panel keeps the key in memory only and passes nothing to plugin pages, so the page asks for the management key. The panel shows plugin pages in a frame and floats its own buttons over the frame's top corners. Inside a frame, the page leaves 80px at the top for those buttons.
 
-The page opens with a running total of spend over the last 24 hours. A steeper line means faster spending. Bars under it count the requests completed in each local hour. Admins see a chart for each person on the same dollar scale. Hover, tap or use the arrow keys to see how much that person spent in one local hour. The first hour starts at the 24-hour cutoff. The last ends at "now".
+The page opens with the dollars used in the last 5 hours and 7 days, and bars for the dollars used in each local hour of the last 24. Bars under them count the requests completed in each hour. In the people list, admins see a running total for each person on the same dollar scale. Hover, tap or use the arrow keys to read one local hour. The first hour starts at the 24-hour cutoff. The last ends at "now".
 
-Current pace is the dollar cost of requests completed in the last 60 minutes, or $0/hr after 15 minutes without spend. The page estimates when each person will reach their 5-hour limit in local time if they keep spending at that rate. The estimate accounts for older requests leaving the rolling window. It stays neutral because the bar and status colors describe actual spend. One hour of activity tells little about nights and days off, so the 7-day projection in the burn-up chart uses the last 24 hours instead.
+Dollars on the page are what the use would cost at the providers' pay-per-token API prices. The team pays for subscriptions instead, so they aren't money paid. "Caching saved" is what prompt caching took off that price in the last 7 days. The page hides it when writing to the cache cost more than reading from it saved.
+
+Under the totals, admins see the last 7 days split by person and by model. "Keys not on the list" are requests by keys that aren't on the people list and by people you removed. The team totals leave them out and give them a line of their own. One person's view shows the split by model only.
+
+To compare what the team pays with what it uses, set `subscriptions_per_month`, or fill in "Subscriptions ($ a month)" under "Defaults". The page shows how many times over the last 30 days of use would have paid for the subscriptions. That number needs 30 days in which the plugin recorded every key, so until then the panel shows the use so far and the date it counts from.
+
+Current pace is the dollar cost of requests completed in the last 60 minutes, or $0/hr after 15 minutes without spend. The page estimates when each person will reach their 5-hour limit in local time if they keep spending at that rate. The estimate accounts for older requests leaving the rolling window. The status next to a name gives the first limit that person will reach, 5-hour or 7-day, with the time, such as "5h limit at 13:12". It says "OK" when they are on pace to reach neither and are below 80% of both. One hour of activity tells little about nights and days off, so the 7-day projection in the burn-up chart uses the last 24 hours instead.
 
 Choose "5h" to see spend and completed requests per 10 minutes over the rolling 5-hour limit window. "4h" gives a closer look at recent requests. Admins can switch "Whole team" to a name to inspect that person's usage. The charts in the people list stay on 24 hours.
 
@@ -75,7 +81,7 @@ The burn-up chart draws one line per person against their own limit, like Best B
 
 A dashed line that reaches the limit stops there with a red dot, and the person's card gives the time. Someone already at a limit has no projection. Past percentages use today's limit, even if the limit was different then. "%" compares people with different limits and leaves out anyone without one. "$" shows everyone, and is the only view when nobody has a limit. The first four people in the config get colors and the rest are gray, all with their names on the lines.
 
-Hover, tap or use the arrow keys to read every line at one moment. Click or press Enter to pin it. Drag across the chart to zoom in, and double-click or press "Reset zoom" to go back. The cards under the chart scroll sideways when the team doesn't fit. Click one to bring that person's line forward. "Table" shows the same numbers as text. Teammates see their own line only.
+Hover, tap or use the arrow keys to read every line at one moment. Click or press Enter to pin it. Drag across the chart to zoom in, and double-click or press "Reset zoom" to go back. The cards under the chart start with whoever reaches a limit first. On phones they scroll sideways. Click one to bring that person's line forward. "Table" shows the same numbers as text. Teammates see their own line only.
 
 Each person's spending bars are green below 80% of a limit, amber from 80%, and red at the limit. The list fits phones down to 320px wide. The page follows the Management Center's theme and refreshes every minute while visible. It pauses while you edit settings or use an input. The plugin version shows next to the name at the top of the page.
 
@@ -173,6 +179,7 @@ plugins:
       limit_7d: 400         # dollars per person in any 7 days, 0 = no limit
       max_concurrent: 0     # requests running at once, 0 = no limit
       rpm: 0                # requests started per minute, 0 = no limit
+      subscriptions_per_month: 0 # dollars a month for all subscriptions together, 0 = not set
       fable: true           # Fable models allowed, the default
       fable_limit_5h: 10    # Fable dollars per person in any 5 hours, 0 = no limit
       fable_limit_7d: 60    # Fable dollars per person in any 7 days, 0 = no limit
@@ -199,6 +206,8 @@ plugins:
 
 Keys must be at least 20 characters and unique. `data_file` and `app_prices_db` take an absolute path or one starting with `~/`. On Windows, `~/` is `%USERPROFILE%`. The core rejects a bad config and keeps the previous one active.
 
+`subscriptions_per_month` is what the team pays for all its subscriptions together, in dollars a month. It limits nothing. Only the management response has it, so teammates can't read it.
+
 ## Model prices
 
 Limits count dollars at API list prices, in US dollars per million tokens of input, output, cache reads and cache writes. Each model takes its price from the first of these that has it:
@@ -212,7 +221,7 @@ Only the model makers' own prices count from models.dev: Anthropic, OpenAI, Goog
 
 EasyCLIProxyAPI keeps `usage.db` in `~/Library/Application Support/com.cpa.gui/usage-records/` on a Mac, `%APPDATA%\com.cpa.gui\usage-records\` on Windows and `~/.local/share/com.cpa.gui/usage-records/` on Linux. To read it the plugin loads the SQLite library that comes with the system: `/usr/lib/libsqlite3.dylib`, `libsqlite3.so.0` or `winsqlite3.dll`. Without the app or the library, prices come from the other sources.
 
-A price applies to requests from then on. Past requests keep the cost they were charged. The admin page lists the models people used in the last 7 days with their prices and sources, and flags any model on the catch-all price. The list starts closed. Click "Model prices" to open it, and the page remembers your choice in that browser. While it's closed, the heading still names any problem: a model without a price, a failed download or an unreadable app table.
+A price applies to requests from then on. Past requests keep the cost they were charged. The admin page lists the models used in the last 7 days, by any key, with their prices and sources, and flags any model on the catch-all price. The list starts closed. Click "Model prices" to open it, and the page remembers your choice in that browser. While it's closed, the heading still names any problem: a model without a price, a failed download or an unreadable app table.
 
 ## Endpoints
 
@@ -220,7 +229,7 @@ A price applies to requests from then on. Past requests keep the cost they were 
 | --- | --- | --- |
 | `/v0/resource/plugins/fairshare/usage` | none, the page asks for a key | The usage page, the same bytes for every request |
 | `GET /v1/models` with `X-Fairshare-Usage: 1` | the person's key, checked by the core | That person's usage as JSON, plus `setup`: `public_url`, `agy_model` and `agy_models` for a team installer. The response has `X-Fairshare-Usage: 1`. Without the request header, or for a key that isn't a Fair Share key, the core's own model list. |
-| `/v0/management/fairshare/usage` | management key | Everyone's usage, plus `prices`: the price sources' state and each model used in the last 7 days with its price and source |
+| `/v0/management/fairshare/usage` | management key | Everyone's usage, `prices` (the price sources' state and each model used in the last 7 days with its price and source) and the [team-wide fields](#team-wide-fields) |
 
 The usage page is the plugin's only route under `/v0/resource/plugins/`. The core serves those routes without a key, so the CLIProxyAPI plugin store allows only static pages there.
 
@@ -234,6 +243,29 @@ Each report includes `fable`, whether the person may use Fable, with `fable_spen
 
 `projected_5h_ms` is the first Unix millisecond when the rolling 5-hour spend would reach `limit_5h` at that rate. Each real cost drops out exactly 5 hours after the request finished. After 5 hours the window holds only projected spend and stays at five times the hourly rate. The report omits this field if the rate is zero, the person has no 5-hour limit or the projected spend stays below the limit.
 
+Each report includes `by_model`, the person's `cost_7d` and `requests_7d` for each `model` they used in the last 7 days, highest cost first. `caching_saved_7d` is what prompt caching saved them in those 7 days, in dollars at today's prices. It is cache-read tokens times the input price minus the cache-read price, less cache-write tokens times the cache-write price minus the input price. It is negative when writing to the cache cost more than reading from it saved. Neither field is rounded.
+
+### Team-wide fields
+
+The management response has these fields next to `users`. They count requests by every key, including keys that aren't on the people list. A teammate's response never has the team's numbers. Dollar amounts aren't rounded.
+
+| Field | Holds |
+| --- | --- |
+| `by_model`, `caching_saved_7d` | The same as in a person's report, for every key together |
+| `unlisted` | `cost_5h`, `cost_7d`, `requests_7d` and `caching_saved_7d` for requests that belong to nobody in `users`: those by keys that aren't on the people list, and those by people you removed |
+| `rates` | Average token prices over the last 7 days: `from_ms`, `requests`, `new_per_m`, `reread_per_m` and `rereads` |
+| `cost_30d`, `cost_30d_from_ms` | The cost of the last 30 days, and when the first request it counts finished |
+| `subscriptions_per_month` | The setting, 0 when it isn't set |
+| `accounts` | Cost per hour for each account: `complete_since_ms`, `hours_from_ms` and `list` |
+
+`rates` averages today's list prices over the tokens the team used. New tokens are input and cache writes. `new_per_m` is dollars per million new tokens, with the input price for input and the cache-write price for cache writes. `reread_per_m` is dollars per million cache-read tokens. `rereads` is the number of cache-read tokens for each new token. `requests` is how many requests the averages cover, and `from_ms` is when the first of them finished. A model is left out if its input, cache-read or cache-write price is the catch-all's guess. The response omits `rates` when there are no new tokens.
+
+The plugin reads `cost_30d` from the database at most once a minute. The response omits both 30-day fields if the system has no SQLite library or nobody sent a request in 30 days.
+
+Each entry of `accounts.list` has the core's `id` for an account, its `provider` and `costs_1h`, 168 hourly dollar amounts, oldest first. The first hour starts at `hours_from_ms`. The last is the current UTC hour, which is still filling. Each hour excludes its start and includes its end. Best Before's page reads this to put a dollar value on quota.
+
+`complete_since_ms` is when Fair Share started to record every key. Versions up to 0.17.0 recorded only requests by people on the list, so the totals in this section are too low for any time before it. `cost_30d` is complete 30 days after it. Without a SQLite library it is when the plugin last started.
+
 ## How it works
 
 | Hook | What it does |
@@ -242,7 +274,7 @@ Each report includes `fable`, whether the person may use Fable, with `fable_spen
 | `request.intercept_before` | Checks limits before the core picks an account. It receives no request body. |
 | `request.complete` | Frees the running-request slot. |
 | `response.intercept_after` | Answers a model-list request that carries `X-Fairshare-Usage` with the caller's usage. It passes every other response on without decoding it. |
-| `usage.handle` | Prices each finished call (see [Model prices](#model-prices)) and adds it to the usage database. |
+| `usage.handle` | Prices each finished call by any key (see [Model prices](#model-prices)) and adds it to the usage database. |
 
 If the plugin ever errors on a request, the core skips the plugin and lets the request through, so a plugin bug can't block other users.
 
@@ -250,17 +282,19 @@ The plugin uses the Go standard library plus `gopkg.in/yaml.v3`, and the system'
 
 ### Usage history
 
-Fair Share keeps every request in a SQLite database, `usage.db`, and never deletes any. That includes requests by people you later remove. The limits and the page use the last 7 days, which the plugin also holds in memory. The `requests` table has one row per request:
+Fair Share keeps every request in a SQLite database, `usage.db`, and never deletes any. That includes requests by people you later remove and by keys that aren't on the people list. The limits and the page use the last 7 days, which the plugin also holds in memory. Only `cost_30d` reads further back. The `requests` table has one row per request:
 
 | Column | Holds |
 |---|---|
 | `at` | When the request finished, in Unix milliseconds |
-| `person`, `model` | Who sent it and the model that answered |
+| `person`, `model` | Who sent it and the model that answered. `person` is empty for a key that isn't on the people list. Fair Share never stores the key or a hash of it. |
 | `cost` | US dollars, at the price when it finished |
 | `input`, `output`, `cache_read`, `cache_write` | Tokens. `input` leaves out both kinds of cache tokens. |
 | `provider`, `account` | The provider and the core's ID for the account that answered. Both are empty for requests from before 0.17.0. |
 
-You can read it while the core runs. This lists each account's dollars per week, with weeks starting on Monday in UTC:
+The `marks` table has one row, `every_key`. Its `at` is when this database started to get every key's requests, in Unix milliseconds.
+
+You can read the database while the core runs. This lists each account's dollars per week, with weeks starting on Monday in UTC:
 
 ```sh
 sqlite3 -readonly ~/.config/fairshare/usage.db "SELECT date(at / 1000, 'unixepoch', '-6 days', 'weekday 1') AS week, account, round(sum(cost), 2) AS dollars, count(*) AS requests FROM requests GROUP BY week, account ORDER BY week, dollars DESC"

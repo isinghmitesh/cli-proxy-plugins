@@ -19,10 +19,10 @@ const (
 	window7d  = 7 * 24 * time.Hour
 )
 
-// event is one finished model call by a team member. Cost is US dollars.
+// event is one finished model call. Cost is US dollars.
 type event struct {
 	T        int64   `json:"t"` // unix milliseconds
-	User     string  `json:"u"`
+	User     string  `json:"u"` // empty for a key that isn't on the people list
 	Model    string  `json:"m"`
 	Cost     float64 `json:"c"`
 	In       int64   `json:"in,omitempty"`
@@ -47,6 +47,8 @@ type ledger struct {
 	insert *sqliteStmt
 	closed bool
 	events map[string][]event // by user name, oldest first
+	since  int64              // unix milliseconds, when it started to get every key's requests
+	month  monthCost
 }
 
 const ledgerSchema = `
@@ -81,7 +83,7 @@ func ledgerFiles(dataFile string) (db, lines string) {
 
 func loadLedger(path string, now time.Time) (*ledger, error) {
 	dbPath, lines := ledgerFiles(path)
-	l := &ledger{path: path, lines: lines}
+	l := &ledger{path: path, lines: lines, since: now.UnixMilli()}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, fmt.Errorf("fairshare: create data folder: %w", err)
 	}
@@ -120,7 +122,34 @@ func loadLedger(path string, now time.Time) (*ledger, error) {
 		l.db.close()
 		return nil, fmt.Errorf("fairshare: open usage database: %w", err)
 	}
+	// The limits work without this, so a full disk must not stop the plugin.
+	if err := l.keepSince(); err != nil {
+		fmt.Fprintf(os.Stderr, "fairshare: save when recording every key started: %v. The next start tries again\n", err)
+	}
 	return l, nil
+}
+
+// keepSince saves l.since in the database the first time, and reads the saved
+// time on later starts. Versions up to 0.17.0 recorded only people's requests.
+func (l *ledger) keepSince() error {
+	if err := l.db.exec("CREATE TABLE IF NOT EXISTS marks (name TEXT PRIMARY KEY, at INTEGER NOT NULL)"); err != nil {
+		return err
+	}
+	var saved int64
+	read := func() error {
+		return l.db.query("SELECT at FROM marks WHERE name = 'every_key'", func(r sqliteRow) { saved = r.int(0) })
+	}
+	err := read()
+	if err == nil && saved == 0 {
+		err = l.db.query("INSERT OR IGNORE INTO marks (name, at) VALUES ('every_key', ?)", func(sqliteRow) {}, l.since)
+		if err == nil {
+			err = read()
+		}
+	}
+	if err == nil {
+		l.since = saved
+	}
+	return err
 }
 
 const insertRequest = "INSERT INTO requests (" + requestColumns + ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
@@ -150,7 +179,7 @@ func readLines(path string) ([]event, error) {
 	sc.Buffer(make([]byte, 64*1024), 1024*1024)
 	for sc.Scan() {
 		var e event
-		if json.Unmarshal(sc.Bytes(), &e) == nil && e.User != "" {
+		if json.Unmarshal(sc.Bytes(), &e) == nil && e.T > 0 {
 			out = append(out, e)
 		}
 	}
@@ -398,19 +427,108 @@ func (l *ledger) rolling5h(name string, now time.Time) []float64 {
 	return out
 }
 
-// models counts requests per model over the window, for everyone.
-func (l *ledger) models(window time.Duration, now time.Time) map[string]int {
-	since := now.Add(-window).UnixMilli()
-	out := map[string]int{}
-	for _, evs := range l.events {
-		i := sort.Search(len(evs), func(i int) bool { return evs[i].T > since })
-		for _, e := range evs[i:] {
-			if e.T <= now.UnixMilli() {
-				out[e.Model]++
+// modelUse adds up the requests to one model.
+type modelUse struct {
+	cost            float64
+	requests        int
+	in, read, write int64 // tokens: input, cache reads and cache writes
+	first           int64 // when the oldest request finished, in unix milliseconds
+}
+
+// perModel adds up each model's requests over the window, for the people match
+// accepts. A nil match takes every request, with or without a person.
+func (l *ledger) perModel(window time.Duration, now time.Time, match func(person string) bool) map[string]modelUse {
+	out := map[string]modelUse{}
+	for name := range l.events {
+		if match != nil && !match(name) {
+			continue
+		}
+		for _, e := range l.window(name, window, now) {
+			m := out[e.Model]
+			if m.requests == 0 || e.T < m.first {
+				m.first = e.T
 			}
+			m.cost += e.Cost
+			m.requests++
+			m.in += e.In
+			m.read += e.CR
+			m.write += e.CW
+			out[e.Model] = m
 		}
 	}
 	return out
+}
+
+const accountHours = 168
+
+// accountCosts is what one account's requests cost in each of 168 hours,
+// oldest first.
+type accountCosts struct {
+	ID       string    `json:"id"`
+	Provider string    `json:"provider"`
+	Costs1h  []float64 `json:"costs_1h"`
+}
+
+// perAccount splits each account's cost by UTC hour. The first hour starts at
+// from. The last one is the current hour, which is still filling. Like split,
+// each hour excludes its start and includes its end.
+func (l *ledger) perAccount(now time.Time) (from int64, list []accountCosts) {
+	hour := time.Hour.Milliseconds()
+	first := (now.UnixMilli()-1)/hour - accountHours + 1
+	costs, newest := map[string]*accountCosts{}, map[string]int64{}
+	for name := range l.events {
+		for _, e := range l.window(name, window7d, now) {
+			i := (e.T-1)/hour - first
+			if e.Account == "" || i < 0 {
+				continue
+			}
+			a := costs[e.Account]
+			if a == nil {
+				a = &accountCosts{ID: e.Account, Costs1h: make([]float64, accountHours)}
+				costs[e.Account] = a
+			}
+			if e.T >= newest[e.Account] {
+				newest[e.Account], a.Provider = e.T, e.Provider
+			}
+			a.Costs1h[i] += e.Cost
+		}
+	}
+	list = make([]accountCosts, 0, len(costs))
+	for _, a := range costs {
+		list = append(list, *a)
+	}
+	sort.Slice(list, func(i, j int) bool { return list[i].ID < list[j].ID })
+	return first * hour, list
+}
+
+// monthCost is what the requests of the last 30 days cost.
+type monthCost struct {
+	asked time.Time // when the database answered
+	cost  float64
+	from  int64 // when the first of them finished, 0 if there is nothing to report
+}
+
+// sumRequests is served by the requests_at index.
+const sumRequests = "SELECT total(cost), min(at) FROM requests WHERE at > ? AND at <= ?"
+
+// last30d asks the database at most once a minute, because reports hold the
+// lock that requests wait for.
+func (l *ledger) last30d(now time.Time) monthCost {
+	if l.db == nil {
+		return monthCost{}
+	}
+	if age := now.Sub(l.month.asked); age >= 0 && age < time.Minute {
+		return l.month
+	}
+	m := monthCost{asked: now}
+	err := l.db.query(sumRequests, func(r sqliteRow) { m.cost, m.from = r.float(0), r.int(1) },
+		now.Add(-30*window24h).UnixMilli(), now.UnixMilli())
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "fairshare: add up the last 30 days: %v\n", err)
+		m = monthCost{asked: now}
+	}
+	l.month = m
+	return m
 }
 
 // freesUpAt is when enough old usage of the models match accepts leaves the

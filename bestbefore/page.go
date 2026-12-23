@@ -10,8 +10,8 @@ const statusPage = `<!doctype html>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Best Before</title>
 <style>
-:root{color-scheme:light;--bg:#f3f5f9;--wash:#e2ebfa;--panel:#fff;--ink:#0f1b2d;--muted:#53657b;--line:#e2e8f0;--track:#e8edf4;--sh:0 1px 2px rgba(15,27,45,.05),0 14px 34px -18px rgba(15,27,45,.2);--bar:#257de0;--accent:#1757ac;--soft:#ebf3ff;--warn:#8c440c;--notice:#fff3dc;--good:#11644a;--ok:#e4f6ed;--g:#0aac23;--a:#fbb315;--r:#dc3c3d;--g-ink:#0b6b1d;--a-ink:#7a4800;--r-ink:#b0201c;--n-ink:#53657b;--g-bg:#e3f5e6;--a-bg:#fff1d1;--r-bg:#fde4e3;--n-bg:#eef1f5;--c1:#257de0;--c2:#ee7fac;--c3:#6a4ce2;--c4:#00b894;--grid:#e9eef4;--axis:#c9d3df;--tip:rgba(15,27,45,.93);--tip-ink:#fff;--tip-muted:#b8c4d4;--on-accent:#fff}
-:root[data-theme=dark]{color-scheme:dark;--bg:#0b1018;--wash:#15233a;--panel:#131a26;--ink:#f1f5fa;--muted:#a3b3c8;--line:#253043;--track:#293448;--sh:inset 0 1px 0 rgba(255,255,255,.045),0 18px 40px -22px rgba(0,0,0,.8);--bar:#338ced;--accent:#94c7ff;--soft:#213a57;--warn:#ffca88;--notice:#402f21;--good:#92e6bd;--ok:#173c35;--g-ink:#7fe0a0;--a-ink:#ffd27a;--r-ink:#ff9e9b;--n-ink:#aebdd0;--g-bg:#173a26;--a-bg:#3d2f10;--r-bg:#4a1d20;--n-bg:#263142;--c1:#338ced;--c2:#e24d8b;--c3:#9887ef;--c4:#00a888;--grid:#202a3a;--axis:#3a475c;--tip:rgba(238,243,249,.95);--tip-ink:#101620;--tip-muted:#4c5d72;--on-accent:#0b1018}
+:root{color-scheme:light;--bg:#f3f5f9;--wash:#e2ebfa;--panel:#fff;--ink:#0f1b2d;--muted:#53657b;--line:#e2e8f0;--track:#e8edf4;--sh:0 1px 2px rgba(15,27,45,.05),0 14px 34px -18px rgba(15,27,45,.2);--bar:#257de0;--accent:#1757ac;--soft:#ebf3ff;--warn:#8c440c;--notice:#fff3dc;--good:#11644a;--ok:#e4f6ed;--g:#0aac23;--a:#fbb315;--r:#dc3c3d;--g-ink:#0b6b1d;--a-ink:#7a4800;--r-ink:#b0201c;--n-ink:#53657b;--g-bg:#e3f5e6;--a-bg:#fff1d1;--r-bg:#fde4e3;--n-bg:#eef1f5;--x:#7a1583;--x-bg:#f7e6f9;--c1:#257de0;--c2:#ee7fac;--c3:#6a4ce2;--c4:#00b894;--grid:#e9eef4;--axis:#c9d3df;--tip:rgba(15,27,45,.93);--tip-ink:#fff;--tip-muted:#b8c4d4;--on-accent:#fff}
+:root[data-theme=dark]{color-scheme:dark;--bg:#0b1018;--wash:#15233a;--panel:#131a26;--ink:#f1f5fa;--muted:#a3b3c8;--line:#253043;--track:#293448;--sh:inset 0 1px 0 rgba(255,255,255,.045),0 18px 40px -22px rgba(0,0,0,.8);--bar:#338ced;--accent:#94c7ff;--soft:#213a57;--warn:#ffca88;--notice:#402f21;--good:#92e6bd;--ok:#173c35;--g-ink:#7fe0a0;--a-ink:#ffd27a;--r-ink:#ff9e9b;--n-ink:#aebdd0;--g-bg:#173a26;--a-bg:#3d2f10;--r-bg:#4a1d20;--n-bg:#263142;--x:#f0abfc;--x-bg:#46204e;--c1:#338ced;--c2:#e24d8b;--c3:#9887ef;--c4:#00a888;--grid:#202a3a;--axis:#3a475c;--tip:rgba(238,243,249,.95);--tip-ink:#101620;--tip-muted:#4c5d72;--on-accent:#0b1018}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:radial-gradient(1100px 420px at 50% -140px,var(--wash),transparent) no-repeat var(--bg);-webkit-font-smoothing:antialiased;color:var(--ink);font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .wrap{max-width:1560px;margin:auto;padding:24px 32px 48px}
@@ -40,20 +40,20 @@ main>section,main>details{margin-top:18px}
 .pill.on{color:var(--good);background:var(--ok)}.pill.off{color:var(--warn);background:var(--notice)}.tier{background:var(--bg);color:var(--muted)}
 .keys{gap:8px 16px;margin-top:6px}.keys span{display:inline-flex;gap:7px;align-items:center}
 .keys i{display:inline-block;background:var(--bar);height:8px;width:20px;border-radius:0 3px 3px 0}
-.routing{display:grid;grid-template-columns:1fr 1fr;gap:12px 28px}.routing p{margin-top:5px}
-.meter{position:relative;height:8px;border-radius:99px;background:var(--track);margin:9px 0 7px}
-.meter>i{position:absolute;left:0;top:0;bottom:0;border-radius:99px}
+.routing{display:grid;grid-template-columns:1fr 1fr;gap:12px 28px}.routing p{margin-top:5px}.routing .statuskey{margin-bottom:8px}
+.split{display:flex;gap:2px;height:12px;margin:9px 0 10px;border-radius:99px;overflow:hidden}
+.split>i{min-width:4px;background:var(--k)}
 .accounts{margin-top:26px}.accounts>h2{font-size:21px}.accounts .panel{margin-top:14px}.accounts h3{font-size:17px}
 .choice,.otherrow{display:grid;grid-template-columns:100px 100px 1fr 1.35fr;align-items:baseline;gap:14px;padding:12px 0;border-top:1px solid var(--line)}
 .otherrow{grid-template-columns:1fr 2fr 1fr}.choice:last-child,.otherrow:last-child{padding-bottom:0}.choices h2,details[open]>summary{margin-bottom:12px}
 summary{font-size:15px}details details{margin-top:12px}.choices summary{font-size:14px;color:var(--accent)}
 .ic{width:13px;height:13px;flex:none;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
-.pill.st-g{color:var(--g-ink);background:var(--g-bg)}.pill.st-a{color:var(--a-ink);background:var(--a-bg)}.pill.st-r{color:var(--r-ink);background:var(--r-bg)}.pill.st-n{color:var(--n-ink);background:var(--n-bg)}
+.pill.st-g{color:var(--g-ink);background:var(--g-bg)}.pill.st-a{color:var(--a-ink);background:var(--a-bg)}.pill.st-r{color:var(--r-ink);background:var(--r-bg)}.pill.st-n{color:var(--n-ink);background:var(--n-bg)}.pill.st-x{color:var(--x);background:var(--x-bg)}
 .pill.nextp{color:var(--accent);background:var(--soft)}
 .statuskey{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:10px;font-size:13px;color:var(--muted)}
 .statuskey span{display:inline-flex;align-items:center;gap:6px}
-.statuskey .sw{width:10px;height:10px;border-radius:3px;flex:none}
-.sw.g{background:var(--g)}.sw.a{background:var(--a)}.sw.r{background:var(--r)}
+.statuskey .sw{width:10px;height:10px;border-radius:3px;flex:none;background:var(--k)}.statuskey b{color:var(--ink);font-weight:650}
+.statuskey .sw.g{background:var(--g)}.statuskey .sw.a{background:var(--a)}.statuskey .sw.r{background:var(--r)}.statuskey .sw.x{background:var(--x)}
 .name-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .minis{display:flex;flex-wrap:wrap;gap:6px 18px;margin:2px 0 8px;font-size:13px;color:var(--muted)}
 .mini{display:inline-flex;align-items:center;gap:7px}.mini b{color:var(--ink);font-weight:650}
@@ -90,7 +90,7 @@ summary{font-size:15px}details details{margin-top:12px}.choices summary{font-siz
 .tip[hidden]{display:none}
 .tip .tt{color:var(--tip-muted);font-weight:600;margin-bottom:4px;white-space:nowrap}
 .tip .tr{display:grid;grid-template-columns:14px auto 1fr;align-items:center;gap:7px;white-space:nowrap}
-.tip .tr b{font-size:13px}.tip .tr span{color:var(--tip-muted);overflow:hidden;text-overflow:ellipsis}
+.tip .tr b{font-size:13px}.tip .tr span{color:var(--tip-muted);white-space:normal}
 .tip .k{height:2.5px;border-radius:2px;background:var(--tip-muted)}.tip .k.dash{background:repeating-linear-gradient(90deg,var(--tip-muted) 0 4px,transparent 4px 7px)}
 .tip .k.g{background:var(--g)}.tip .k.a{background:var(--a)}.tip .k.r{background:var(--r)}
 .tip .k.dash.g{background:repeating-linear-gradient(90deg,var(--g) 0 4px,transparent 4px 7px)}.tip .k.dash.a{background:repeating-linear-gradient(90deg,var(--a) 0 4px,transparent 4px 7px)}.tip .k.dash.r{background:repeating-linear-gradient(90deg,var(--r) 0 4px,transparent 4px 7px)}
@@ -144,11 +144,11 @@ summary{font-size:15px}details details{margin-top:12px}.choices summary{font-siz
 .sum-prov>.sub{position:sticky;left:0;display:inline-block;font-size:12.5px;margin-bottom:5px}
 .sum-row{display:flex;flex:1;align-self:stretch;gap:10px}
 .sum-more{display:inline-flex;align-items:center;gap:4px;padding:3px 10px;font-size:12.5px;color:var(--muted)}
-.sum-more[hidden]{display:none}.sum-more.lose{color:var(--r-ink);border-color:var(--r)}
+.sum-more[hidden]{display:none}.sum-more.lose{color:var(--x);border-color:var(--x)}
 .sum-more .ic{width:12px;height:12px}.sum-more.end .ic{transform:rotate(180deg)}
 .sum-item{position:relative;flex:1 1 0;min-width:0;max-width:400px;scroll-snap-align:start;border:1px solid var(--line);border-radius:13px;transition:border-color .15s,opacity .15s}
-.sum-item.lose-r{border-color:var(--r);background:color-mix(in srgb,var(--r) 7%,var(--panel))}
-.sum-item.lose-r .pill.expiring{color:#fff;background:#c42b2c}
+.sum-item.lose-r{border-color:var(--x);background:color-mix(in srgb,var(--x) 7%,var(--panel))}
+.sum-item.lose-r .pill.expiring{color:var(--panel);background:var(--x)}
 .sum-pick{display:flex;flex-direction:column;align-items:stretch;gap:4px;width:100%;border:0;background:none;padding:9px 12px;text-align:left;font-weight:400;border-radius:10px;color:var(--ink)}
 .sum-pick:hover{color:var(--ink)}
 .sum-pick .t{display:flex;align-items:center;gap:8px;min-width:0;padding-right:32px}
@@ -182,7 +182,6 @@ summary{font-size:15px}details details{margin-top:12px}.choices summary{font-siz
 .eye .ic{width:16px;height:16px;stroke-width:1.7}
 .about .pop{position:absolute;z-index:30;top:100%;left:-6px;margin-top:6px;width:max-content;max-width:min(360px,82vw);padding:11px 13px;border:1px solid var(--line);border-radius:14px;background:var(--panel);color:var(--ink);box-shadow:0 18px 44px -10px rgba(8,16,28,.35);visibility:hidden;opacity:0;transition:opacity .12s,visibility .12s;text-align:left}
 .about .pop::before{content:"";position:absolute;left:0;right:0;top:-8px;height:8px}
-.about.left .pop{left:auto;right:-6px}
 .about:hover .pop,.eye:focus-visible+.pop,.about.open .pop{visibility:visible;opacity:1}
 .pop p+p,.pop p+div,.pop div+p{margin-top:7px}
 .pop .keys,.pop .statuskey{flex-direction:column;align-items:flex-start;gap:5px;margin-top:9px;font-size:12.5px}
@@ -191,12 +190,12 @@ summary{font-size:15px}details details{margin-top:12px}.choices summary{font-siz
 .lmeter{position:relative;display:block;height:8px;margin:3px 0 1px;border-radius:99px;background:var(--track)}
 .lmeter i{position:absolute;left:0;top:0;bottom:0;border-radius:99px}
 .lmeter i.pj{opacity:.35}
-.lmeter i.lose{border-radius:0;background:repeating-linear-gradient(135deg,var(--lose) 0 3px,transparent 3px 6px)}
+.lmeter i.lose{border-radius:0;background:repeating-linear-gradient(135deg,var(--x) 0 3px,transparent 3px 6px)}
 .lmeter b{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--r);border-radius:1px}
 .sum-pick .n.m{display:flex;justify-content:space-between;gap:8px}
-.lose-r .n.m .left{color:var(--r-ink);font-weight:650}
-.keys .losek{height:8px;width:20px;border-radius:0;background:repeating-linear-gradient(135deg,var(--r) 0 3px,transparent 3px 6px)}
-.tc .loss{fill:none;stroke-width:5;opacity:.45}
+.lose-r .n.m .left{color:var(--x);font-weight:650}
+.keys .losek{height:8px;width:20px;border-radius:0;background:repeating-linear-gradient(135deg,var(--x) 0 3px,transparent 3px 6px)}
+.tc .loss{fill:none;stroke-width:5;opacity:.85}
 .sum .tc-tablewrap{max-height:var(--list,260px)}
 .tc-brush{fill:var(--accent);fill-opacity:.13;stroke:var(--accent);stroke-opacity:.55;stroke-width:1;pointer-events:none}
 .tc-zoom{position:absolute;top:0;right:14px;z-index:5;background:var(--panel)}
@@ -220,15 +219,18 @@ summary{font-size:15px}details details{margin-top:12px}.choices summary{font-siz
 .rs-worth{display:flex;align-items:center;gap:9px;margin-top:6px;font-size:12px;color:var(--muted)}
 .rs-worth .bar{position:relative;flex:none;width:72px;height:6px;border-radius:99px;background:var(--track)}
 .rs-worth .bar i{position:absolute;left:0;top:0;bottom:0;border-radius:99px;background:var(--k)}.rs-worth .bar i.pj{opacity:.32}
+.expired .lmeter{height:12px;margin:0;overflow:hidden}.expired .lmeter i{border-radius:0}
+.expired .sum-head+.rs-row{margin-top:12px}.expired details{margin-top:10px}.expired summary{font-size:14px;color:var(--accent)}
+.ex-say b{font-size:14px;color:var(--x)}.ex-say b.none{color:var(--muted)}.ex-say .sub{font-size:12.5px}
 .pill.act{color:var(--on-accent);background:var(--accent)}
 .card .alert.usenow{color:var(--accent);background:var(--soft)}
 a{color:var(--accent);font-weight:600;text-underline-offset:2px}
 @media(max-width:900px){.rs-row{grid-template-columns:1fr;gap:6px}.rs-axis{grid-template-columns:1fr}.rs-days{grid-column:1}.rs-who .sub{padding-left:0}}
 @media(max-width:800px){.wrap{padding:18px 16px 36px}.panel,.signin{padding:17px 16px}.routing{grid-template-columns:1fr}.choice{grid-template-columns:80px 1fr 2fr;gap:5px}.choice>:last-child{grid-column:2/-1}}
-@media(max-width:600px){h2.lead{font-size:22px}.after-top{margin-top:24px}header{margin-bottom:16px;gap:8px}header .row{gap:6px}.version{display:none}#updated{font-size:11px}.brand{font-size:15px}.brand svg{width:19px}button{padding:6px 10px}.choice{grid-template-columns:1fr 1fr}.choice>:nth-child(n+3){grid-column:1/-1}.otherrow{grid-template-columns:1fr auto;gap:4px}.otherrow>:nth-child(2){grid-row:2;grid-column:1/-1}.keys{font-size:12px}.summary .event{padding:10px}.routing .spread{gap:6px}.card-h .row{width:100%}}
+@media(max-width:600px){h2.lead{font-size:22px}.after-top{margin-top:24px}header{margin-bottom:16px;gap:8px}header .row{gap:6px}.version{display:none}#updated{font-size:11px}.brand{font-size:15px}.brand svg{width:19px}button{padding:6px 10px}.choice{grid-template-columns:1fr 1fr}.choice>:nth-child(n+3){grid-column:1/-1}.otherrow{grid-template-columns:1fr auto;gap:4px}.otherrow>:nth-child(2){grid-row:2;grid-column:1/-1}.keys{font-size:12px}.summary .event{padding:10px}.card-h .row{width:100%}}
 @media(prefers-reduced-motion:no-preference){.pulse{animation:pulse 2.4s ease-out infinite}@keyframes pulse{0%{r:4.5;opacity:.55}70%{r:11;opacity:0}100%{r:11;opacity:0}}}
 @media(prefers-reduced-motion:reduce){.card.flash{animation:none;outline:3px solid var(--accent);outline-offset:3px}}
-@media(forced-colors:active){.meter>i{background:Highlight!important}.tc .ln,.tc .proj{stroke:CanvasText!important}}
+@media(forced-colors:active){.split>i{background:Highlight!important}.tc .ln,.tc .proj{stroke:CanvasText!important}}
 </style>
 </head>
 <body>
@@ -328,12 +330,13 @@ function about(topic, ...body) {
   b.setAttribute("aria-label", "About " + topic);
   b.setAttribute("aria-describedby", "about" + aboutId);
   const w = el("span", "about", b, pop);
-  // The popover opens to the left when it would run past the right edge.
+  // A popover that would run past the right edge moves left, but never past the left one.
   const place = () => {
-    w.classList.remove("left");
+    pop.style.left = "";
     try {
       const r = pop.getBoundingClientRect(), vw = document.documentElement.clientWidth || window.innerWidth;
-      if (vw && r.right > vw - 8) w.classList.add("left");
+      const by = Math.min(r.right - vw + 8, r.left - 8);
+      if (vw && by > 0) pop.style.left = -6 - by + "px";
     } catch (e) {}
   };
   b.addEventListener("pointerenter", place);
@@ -378,8 +381,10 @@ function S(tag, attrs, ...kids) {
   for (const k of kids) if (k != null) e.append(k);
   return e;
 }
-const RANK = { n: 0, g: 1, a: 2, r: 3 };
-const VAR = { g: "var(--g)", a: "var(--a)", r: "var(--r)" };
+// Amber and red mean close to a limit. x is quota that will expire or has
+// expired, which has a color of its own.
+const RANK = { n: 0, g: 1, x: 1.5, a: 2, r: 3 };
+const VAR = { g: "var(--g)", x: "var(--x)", a: "var(--a)", r: "var(--r)" };
 const levelOf = (v, gate) => v == null ? null : v >= gate ? "r" : v >= gate - WARN ? "a" : "g";
 const worst = (...lv) => lv.filter(Boolean).reduce((a, b) => !a || RANK[b] > RANK[a] ? b : a, null);
 function dayTicks(x0, x1) {
@@ -397,6 +402,9 @@ function hourTicks(x0, x1, every) {
   for (let t = d.getTime(); t <= x1; t += H) if (t >= x0 && new Date(t).getHours() % every === 0) out.push(t);
   return out;
 }
+// Readings further apart than this leave a break in a line: a half-hourly
+// sample, or one poll when polls are slower.
+const gapOf = d => Math.max(45 * M, 1500 * (d.rules.refresh_seconds || 30));
 // History as [{t, w, s}] in ms, oldest first.
 const series = x => (x.history || []).map(h => ({ t: h[0] * 1000, w: h[1], s: h[2] }));
 function interp(pts, t) {
@@ -893,11 +901,40 @@ function winStatus(w, gate) {
   if (!w.running && !u) return { lv: "g", label: "Unused", text: "No window running. One starts on the next request." };
   return { lv: "g", label: "On track", text: "At this pace it stays under " + gate + "% until it resets." };
 }
+// What each account's use costs at API prices, hour by hour, from the Fair
+// Share plugin. It's null when Fair Share isn't on this proxy.
+let spend = null;
+// With less use than this to go by, the price of one percent is too rough to show.
+const MIN_GAIN = 5;
+const MONEY = "Dollars are at API prices. One percent of a week is worth what Fair Share counted for the account this week, divided by the percent it used in the same time. Use outside this proxy makes it read low.";
+const dollars = (v, most) => v < 1 ? "under $1" : (most ? "up to about $" : "about $") + Math.round(v).toLocaleString("en-US");
+// The cost of one percent of an account's week, or null when it isn't known.
+// Cost and use both count from the start of the week, its last refill or the
+// start of Fair Share's complete records, whichever is latest. The costs are
+// hourly, so the count starts at the next full hour with readings around it.
+function percentWorth(x, d) {
+  if (!spend || !x || !x.week || ![spend.complete_since_ms, spend.hours_from_ms].every(t => Number.isFinite(t) && t > 0)) return null;
+  const w = x.week, mine = spend.list.find(a => a && a.id === x.id), costs = mine && mine.costs_1h;
+  if (!Array.isArray(costs) || !w.running || w.missing_use || !w.starts_at) return null;
+  const now = ms(d.now), zero = spend.hours_from_ms, gap = gapOf(d);
+  const began = Math.max(ms(w.starts_at), w.refilled_at ? ms(w.refilled_at) : 0);
+  // The history has whole seconds, so the reading that showed a refill can be just before it.
+  const pts = series(x).filter(q => q.w != null && q.t > began - 1000 && q.t <= now).map(q => [q.t, q.w]);
+  pts.push([now, w.used_percent]);
+  for (let i = Math.max(0, Math.ceil((Math.max(began, spend.complete_since_ms) - zero) / H)); i < costs.length && zero + i * H < now; i++) {
+    const t = zero + i * H, k = pts.findIndex(q => q[0] >= t);
+    if (pts[k][0] !== t && (!k || pts[k][0] - pts[k - 1][0] > gap)) continue;
+    const gain = w.used_percent - interp(pts, t), cost = costs.slice(i).reduce((a, b) => a + b, 0);
+    return gain >= MIN_GAIN && cost > 0 ? cost / gain : null;
+  }
+  return null;
+}
 // Quota the week is about to lose. need is the pace that uses the week up to
-// its gate by the reset, and rate the pace now, both in percent per hour. More
-// than LOSS points unused at the reset is amber, or red in the week's last
-// day. The first day of a week, or after a used reset refills it, is too
-// early to call slow.
+// its gate by the reset, and rate the pace now, both in percent per hour. lv
+// ranks the loss beside the window levels: a when more than LOSS points stay
+// unused at the reset, or r in the week's last day. The first day of a week,
+// or after a used reset refills it, is too early to call slow. worth is the
+// price of the unused part, when it's known.
 const LOSS = 10;
 function lossOf(x, d) {
   const w = x.week, now = ms(d.now), gate = d.rules.gate_7d;
@@ -911,6 +948,7 @@ function lossOf(x, d) {
   if (left <= D && slow) out.lv = "r";
   else if (began && now - ms(began) < D) out.lv = "n";
   else if (slow) out.lv = "a";
+  if (out.lv === "a" || out.lv === "r") out.worth = unused * percentWorth(x, d);
   return out;
 }
 // Paces read per hour in a week's last day and per day before that.
@@ -919,9 +957,10 @@ function paceText(loss, v) {
   return (n > 0 && n < 0.1 ? "<0.1" : n < 10 ? String(Math.round(n * 10) / 10) : Math.round(n)) + (perDay ? "%/day" : "%/h");
 }
 const needText = loss => "Use " + paceText(loss, loss.need) + " to finish it" + (loss.rate == null ? "" : ", now " + paceText(loss, loss.rate));
+const lossLabel = loss => loss.unused + "% will expire" + (loss.worth ? ", " + dollars(loss.worth) : "");
 function lossStatus(loss) {
   if (loss.lv === "n") return { lv: "n", label: loss.refilled ? "Just refilled" : "New week", text: "This week " + (loss.refilled ? "was refilled" : "began") + " less than a day ago, so it's too early to call its pace slow. " + needText(loss) + "." };
-  return { lv: loss.lv, icon: "lose", lose: true, label: loss.unused + "% will expire", text: "At this pace " + loss.unused + "% of the week is still unused when it resets in " + duration(loss.left) + ". " + needText(loss) + "." };
+  return { lv: "x", icon: "lose", lose: true, label: lossLabel(loss), text: "At this pace " + loss.unused + "% of the week is still unused when it resets in " + duration(loss.left) + ". " + needText(loss) + "." + (loss.worth ? " The unused part is worth " + dollars(loss.worth) + " at API prices." : "") };
 }
 function statusOf(x, d) {
   if (x.why) return { lv: "n", label: x.why, text: x.why === "Disabled" ? "Turned off in the Management Center." : "The core paused this account for now." };
@@ -954,8 +993,9 @@ const nextPill = () => el("span", "pill nextp", icon("next"), "Next");
 function statusKey() {
   return div("statuskey",
     el("span", "", el("i", "sw g"), "On track"),
-    el("span", "", el("i", "sw a"), "Near a gate, on pace to reach one before it resets, or on pace to leave more than " + LOSS + "% of the week unused"),
-    el("span", "", el("i", "sw r"), "Held back at a gate, or more than " + LOSS + "% of the week expires within a day"));
+    el("span", "", el("i", "sw a"), "Near a gate, or on pace to reach one before it resets"),
+    el("span", "", el("i", "sw r"), "Held back at a gate"),
+    el("span", "", el("i", "sw x"), "On pace to let more than " + LOSS + "% of the week expire"));
 }
 // Projected status from now until end: where the weekly and 5-hour
 // projections cross the amber band and the gate. A window without an
@@ -1086,7 +1126,7 @@ function lineOf(ctx, p, x, color, x0) {
   const endV = pw.est ? Math.min(100, pw.at(pw.end)) : null;
   // Ahead of now, a strip also shows quota on its way to expiring.
   const loss = lossOf(x, d), losing = loss && (loss.lv === "a" || loss.lv === "r") ? loss : null;
-  const ahead = segments(x, d, now, pw.end).map(sg => losing && RANK[losing.lv] > RANK[sg.lv] ? { ...sg, lv: losing.lv, by: "loss" } : sg);
+  const ahead = segments(x, d, now, pw.end).map(sg => losing && RANK[losing.lv] > RANK[sg.lv] ? { ...sg, lv: "x", by: "loss" } : sg);
   const segs = pastSegs(hist, d.rules.gate_7d, d.rules.gate_5h, now, gap).concat(ahead);
   const valueAt = t => t <= now ? (t < first ? null : interp(pts, t)) : pw.est && t <= pw.end ? Math.min(100, pw.at(t)) : null;
   const segAt = t => segs.find(sg => t >= sg.from && t < sg.to) || segs.find(sg => sg.to === t);
@@ -1124,7 +1164,7 @@ function weekUse(ctx) {
     if (l.endV != null) dots.push({ t: l.end, v: l.endV, color: l.color, key: l.id, r: 3.5 });
     if (w.gate_at) dots.push({ t: ms(w.gate_at), v: g7, lv: "r", key: l.id, r: 3.5 });
     // At the reset, a bar from the line's end up to the gate is the quota that expires.
-    if (l.losing) series_.push({ pts: [[l.end, l.endV], [l.end, g7]], color: VAR[l.losing.lv], key: l.id, cls: "loss" });
+    if (l.losing) series_.push({ pts: [[l.end, l.endV], [l.end, g7]], color: VAR.x, key: l.id, cls: "loss" });
     // Each name sits at its line's end: the reset, or now until there is an estimate.
     const lt = l.endV == null ? now : l.end, lv = l.endV == null ? w.used_percent : l.endV, high = lv >= 90;
     texts.push({ t: lt, v: lv, dx: high ? -8 : 8, dy: high ? 22 : 4, anchor: high ? "end" : "start", flip: high ? 0 : 92, avoid: true, cls: "dlab", key: l.id, text: l.name });
@@ -1155,7 +1195,7 @@ function weekUse(ctx) {
         rows: lines.map(l => {
           const v = l.valueAt(t), sg = v == null ? null : l.segAt(t);
           if (v == null) return { color: l.color, v: missing(l, t), l: l.name };
-          const st = !sg || sg.lv === "g" ? "" : sg.by === "loss" ? ", " + l.loss.unused + "% will expire" : sg.lv === "r" ? ", held back" : ", near a gate";
+          const st = !sg || sg.lv === "g" ? "" : sg.by === "loss" ? ", " + lossLabel(l.loss) : sg.lv === "r" ? ", held back" : ", near a gate";
           return { color: l.color, dash: fut, v: fmt.pct(v), l: l.name + st };
         }),
         note: fut ? "Weekly use at the current pace." : "Weekly use.",
@@ -1203,7 +1243,6 @@ function weekUse(ctx) {
     if (loseI) {
       loseI.style.left = l.endV + "%";
       loseI.style.width = Math.max(0, g7 - l.endV) + "%";
-      loseI.style.setProperty("--lose", VAR[l.losing.lv]);
       bar.append(loseI);
     }
     bar.append(endI, nowI, gateB);
@@ -1229,7 +1268,7 @@ function weekUse(ctx) {
   }
 
   // The strip scrolls sideways when the cards don't fit. The button counts the
-  // cards past its right edge, and turns red when one of them is losing quota.
+  // cards past its right edge, and turns purple when one of them loses quota within a day.
   const moreText = el("span"), more = button("sum-more", "more-accounts", moreText, icon("next"));
   const order = div("sum-order", div("sum-bar", el("h3", "", "Order for new sessions"), more), legend);
   const fits = () => legend.scrollWidth <= legend.clientWidth + 2;
@@ -1279,11 +1318,50 @@ function weekUse(ctx) {
   sec.append(
     div("sum-head", titled("h2", "", "Weekly use", about("weekly use",
       "One line per subscription in use, with the last 7 days measured and the next 7 at the current pace. Each line ends at its weekly reset, and the bar above that point is quota that expires unused.",
-      "Pace is use over the last 24 hours. In a week's last day, it's use over as much time as is left, and at least the last hour. An account turns red when more than " + LOSS + "% of its week expires within a day.",
+      "Pace is use over the last 24 hours. In a week's last day, it's use over as much time as is left, and at least the last hour. An account's card turns purple when more than " + LOSS + "% of its week expires within a day.",
+      lines.some(l => l.loss && l.loss.worth) ? MONEY : null,
       "Hover the chart for every account at one moment, click to pin it, and drag across it to zoom in. Double-click or press Reset zoom to see the whole range. Pick an account below the chart to bring its line forward. The numbers are the order in which each provider's accounts get new sessions.",
       keys)), div("row", chip, tableButton(fig, "sum"))),
     fig, order);
   if (idle.length) sec.append(div("sum-idle", "Not in use: " + idle.map(e => brand(e.p.provider) + " " + e.x.label + (e.x.week?.running ? "" : ", no week running")).join("; ") + "."));
+  return sec;
+}
+
+// ---------- quota that expired ----------
+// One bar per account and ended week. Until the first week ends, one line says
+// when to expect it.
+const EXPIRED_ROWS = 8;
+function expiredPanel(ctx) {
+  const { d, now, ids } = ctx, weeks = d.expired.weeks || [], since = d.expired.since && ms(d.expired.since) > 0 ? "Counting since " + shortDay(ms(d.expired.since)) + "." : "";
+  if (!weeks.length && !since) return null;
+  const sec = el("section", "panel expired"), accounts = d.providers.flatMap(p => all(p));
+  if (!weeks.length) {
+    const next = accounts.map(x => x.week).filter(w => w && w.running && ms(w.resets_at) > now).map(w => ms(w.resets_at));
+    sec.append(el("h2", "", "Expired unused"), sub(since + " The first result comes when a weekly limit resets" + (next.length ? " on " + shortDay(Math.min(...next)) : "") + "."));
+    return sec;
+  }
+  const worth = new Map(accounts.map(x => [x.id, percentWorth(x, d)]));
+  const rows = weeks.map(w => {
+    const name = w.label || w.account, use = w.used_percent ?? 0, lost = w.unused_percent ?? 100 - use, money = lost > 0 && worth.get(w.account) ? ", " + dollars(lost * worth.get(w.account), w.stale) : "";
+    const says = lost > 0 ? (w.stale ? "At most " : "") + fmt.pct(lost) + " expired" + money : "Nothing expired";
+    const bar = el("span", "lmeter"), used = el("i"), gone = el("i", "lose"), from = Math.max(0, Math.min(100, use));
+    used.style.width = gone.style.left = from + "%";
+    used.style.background = ids.get(w.account) || "var(--muted)";
+    gone.style.width = Math.max(0, Math.min(100 - from, lost)) + "%";
+    bar.append(gone, used);
+    bar.setAttribute("role", "img");
+    bar.setAttribute("aria-label", name + ", week ended " + shortDay(ms(w.reset_at)) + ": " + fmt.pct(use) + " used. " + says + ".");
+    const row = div("rs-row", div("rs-who", div("nm", el("i", "sw-line"), bold(name)), sub((w.provider ? brand(w.provider) + " · ended " : "Ended ") + shortDay(ms(w.reset_at)))), bar,
+      div("ex-say", el("b", lost > 0 ? "" : "none", says), sub(fmt.pct(use) + " used")));
+    row.style.setProperty("--k", ids.get(w.account) || "var(--muted)");
+    row.title = name + (w.read_at ? ". Last reading " + longWhen(ms(w.read_at)) + ", " + duration(ms(w.reset_at) - ms(w.read_at)) + " before the reset." : "");
+    return row;
+  });
+  sec.append(div("sum-head", titled("h2", "", "Expired unused", about("expired quota",
+    "Each bar is one account's week that has ended, newest first. The solid part was used, and the hatched part expired at the reset." + (since ? " " + since : ""),
+    weeks.some(w => w.stale) ? "\"At most\" means the last reading came more than 6 hours before the reset, so some of that part may have been used after it." : null,
+    weeks.some(w => w.unused_percent > 0 && worth.get(w.account)) ? MONEY : null))), ...rows.slice(0, EXPIRED_ROWS));
+  if (rows.length > EXPIRED_ROWS) sec.append(disclose("expired-more", "Show " + (rows.length - EXPIRED_ROWS) + " more", ...rows.slice(EXPIRED_ROWS)));
   return sec;
 }
 
@@ -1435,7 +1513,7 @@ function shortChart(ctx, x) {
     for (let t = now + 10 * M; t <= p.end; t += 10 * M) fut.push(t);
   }
   const valueAt = t => t <= now ? interp(hist, t) : p && p.est ? Math.min(100, p.at(t)) : null;
-  const first = hist.length ? hist[0][0] : now;
+  const first = hist.length ? hist[0][0] : now, gateAt = s && s.gate_at ? ms(s.gate_at) : null;
   const marks = [{ at: now, label: "Now", cls: "nowlab" }].concat(p ? [{ at: p.end, label: fmt.time(p.end), cls: "rstlab", anchor: "end" }] : []);
   const rows = [];
   for (let t = x0; t <= x1; t += H) { const v = valueAt(t); if (v != null) rows.push([clock(t) + (t > now ? " (projected)" : ""), fmt.pct(v)]); }
@@ -1447,14 +1525,14 @@ function shortChart(ctx, x) {
     refs: [{ y: gate, label: gate + "%", lx: 28, anchor: "end", ly: 3.5 }],
     vrefs: [{ t: now }],
     series: [{ pts: hist, gate, area: true, gap }, { pts: proj, gate, dash: true }],
-    dots: s && s.running && !s.missing_use ? [{ t: now, v: s.used_percent, lv: levelOf(s.used_percent, gate) }] : [],
+    dots: (s && s.running && !s.missing_use ? [{ t: now, v: s.used_percent, lv: levelOf(s.used_percent, gate) }] : []).concat(gateAt ? [{ t: gateAt, v: gate, lv: "r", r: 3.5 }] : []),
     snaps: hist.map(q => q[0]).concat(fut), focusAt: now, tipY: 14,
     tip: t => {
       const past = t <= now, v = valueAt(t), lv = levelOf(v, gate);
       return { title: clock(t) + (past ? "" : " · projected"), rows: [{ k: lv, dash: !past, v: fmt.pct(v), l: past ? "of the 5-hour window used" : "at this pace" }], note: lv === "r" ? "At the " + gate + "% gate, so held back until this window resets." : v === 0 && past ? "No 5-hour window running." : "" };
     },
     hoverDots: t => [{ v: valueAt(t), lv: levelOf(valueAt(t), gate) }],
-    label: x.label + ", 5-hour windows over the last 24 hours" + (s && s.running ? ". Now " + s.used_percent + "%, resets " + clock(s.resets_at) : "") + ".",
+    label: x.label + ", 5-hour windows over the last 24 hours" + (s && s.running ? ". Now " + s.used_percent + "%, " + (gateAt ? "reaches the " + gate + "% gate at " + fmt.time(gateAt) + ", " : "") + "resets " + clock(s.resets_at) : "") + ".",
     table: { cols: ["Time", "Used"], rows },
   });
   return { el: fig, btn: tableButton(fig, name) };
@@ -1479,7 +1557,7 @@ function card(ctx, p, x) {
   c.append(div("card-h",
     div("who", el("span", "nm", sw, bold(x.label), ab), sub(brand(p.provider) + week)),
     div("row", ...statusPills(x, d), next ? nextPill() : null, due ? el("span", "pill " + (due.action === "use" ? "act" : "nextp"), icon("reset"), due.action === "use" ? "Use reset now" : "Reset by " + clock(due.use_by)) : null, tier(x), x.ahead_of_tier ? pill("Ahead of tier " + x.ahead_of_tier) : null)));
-  if (st.lv === "r" && !st.lose) {
+  if (st.lv === "r") {
     const red = segments(x, d, now).find(sg => sg.lv === "r" && sg.from <= now);
     c.append(div("alert held", icon("r"), el("span", "", (x.reason || st.label) + ". New sessions go elsewhere" + (red ? " until " + clock(red.to) : "") + ".")));
   }
@@ -1498,7 +1576,7 @@ function card(ctx, p, x) {
     else if (w) wtxt = w.used_percent || w.blocked ? el("span", "", used(w), " · reset time unknown") : "Starts on the next request";
     let stxt = "No reading";
     if (s && s.missing_use) stxt = "Use unknown";
-    else if (s && s.running) stxt = el("span", "", used(s), " · resets in " + until(s.resets_at, now));
+    else if (s && s.running) stxt = el("span", "", used(s), s.gate_at ? " · reaches " + d.rules.gate_5h + "% at " + fmt.time(ms(s.gate_at)) : " · resets in " + until(s.resets_at, now));
     else if (s) stxt = "No window running";
     c.append(div("chart-h", bold("This week"), div("rt", wtxt, wk.btn)), wk.el);
     c.append(div("chart-h", bold("5-hour windows, last 24 hours"), div("rt", stxt, sh.btn)), sh.el);
@@ -1525,19 +1603,36 @@ function cards(ctx) {
 }
 
 // ---------- routing and history ----------
-function routing(d) {
-  const r = d.routing, picked = d.decisions.filter(x => x.chosen).length, n = d.decisions.length;
+// Where the last new sessions went: one part per account in its line's color,
+// the largest first, then the ones the core placed without telling the plugin.
+function routing(ctx) {
+  const { d, ids } = ctx, r = d.routing, picked = d.decisions.filter(x => x.chosen).length, n = d.decisions.length;
   const strategy = r.strategy ? " with " + r.strategy : "";
   const left = div("", titled("h2", "", "Routing", about("routing", "The core uses its tiers" + strategy + " if the account list is stale or none of the offered accounts has quota data. With only one account, the core skips the plugin.")));
   const right = div("");
   if (n) {
-    const m = div("meter"), f = el("i");
-    f.style.width = (100 * picked / n) + "%";
-    f.style.background = "var(--bar)";
-    m.append(f);
+    const known = new Map(d.providers.flatMap(p => all(p).map(x => [x.id, { p, x }]))), parts = new Map();
+    for (const x of d.decisions.filter(x => x.chosen)) {
+      const at = known.get(x.chosen), part = parts.get(x.chosen) || { n: 0, color: ids.get(x.chosen) || "var(--muted)", full: x.label || x.chosen,
+        name: at ? shortName(at.p, at.x) : x.providers.split(", ").map(brand).join(", ") + " " + String(x.label || x.chosen).split("@")[0] };
+      part.n++;
+      parts.set(x.chosen, part);
+    }
+    const list = [...parts.values()].sort((a, b) => b.n - a.n);
+    if (picked < n) list.push({ n: n - picked, color: "var(--axis)", name: "Left to the core", full: "The core picked by its tiers and doesn't say which account." });
+    const m = div("split"), key = div("statuskey");
+    for (const q of list) {
+      const f = el("i"), k = el("span", "", el("i", "sw"), q.name, bold(String(q.n)));
+      f.style.flex = q.n + " 1 0";
+      f.style.setProperty("--k", q.color);
+      k.style.setProperty("--k", q.color);
+      f.title = k.title = q.full;
+      m.append(f);
+      key.append(k);
+    }
     m.setAttribute("role", "img");
-    m.setAttribute("aria-label", picked + " picked by Best Before, " + (n - picked) + " left to the core");
-    right.append(bold("Last " + n + (n === 1 ? " routing request" : " routing requests")), m, div("spread", el("span", "", "Best Before picked " + picked), el("span", "sub", "Core tiers picked " + (n - picked))));
+    m.setAttribute("aria-label", list.map(q => q.name + " " + q.n).join(", "));
+    right.append(bold("Where the last " + (n === 1 ? "new session" : n + " new sessions") + " went"), m, key, sub("Best Before picked " + picked + ", the core's tiers " + (n - picked) + "."));
   } else right.append(sub("The core hasn't asked Best Before to pick an account yet."));
   return el("section", "routing panel", left, right);
 }
@@ -1558,9 +1653,7 @@ function render(d) {
   const active = document.activeElement, fk = active && active.dataset ? active.dataset.fk : null;
   $("#updated").textContent = d.fetched_at ? "Updated " + ago(d.fetched_at, now) : "No update yet";
   const ranked = d.providers.filter(p => p.quota_supported), other = d.providers.filter(p => !p.quota_supported);
-  // Lines break where readings are further apart than this: a half-hourly
-  // sample, or one poll when polls are slower.
-  const ctx = { d, now, ranked, ids: identities(d), gap: Math.max(45 * M, 1500 * (d.rules.refresh_seconds || 30)) };
+  const ctx = { d, now, ranked, ids: identities(d), gap: gapOf(d) };
   out.replaceChildren();
   if (d.error) out.append(div("alert", "Could not update the account list. " + d.error));
   if (d.history_error) out.append(div("alert", "Could not keep the full usage history on disk. " + d.history_error));
@@ -1570,16 +1663,18 @@ function render(d) {
   if (r.read && !r.session_affinity) out.append(div("alert", "Session affinity is off. The core never asks Best Before. Turn on routing.session-affinity in config.yaml."));
   const top = d.fetched_at && ranked.length ? weekUse(ctx) : null;
   if (top) out.append(top);
+  const gone = d.expired ? expiredPanel(ctx) : null;
+  if (gone) out.append(gone);
   const resets = d.fetched_at ? resetsPanel(ctx) : null;
   if (resets) out.append(resets);
   if (d.fetched_at) {
     const heading = !ranked.length ? "Account routing" : d.stale ? "Last known accounts" : "Next new session";
-    out.append(div("spread" + (top ? " after-top" : ""), titled("h2", "lead", heading, ranked.length ? about("the next session", "Running sessions keep their account. Picks assume the model can use all available accounts.", statusKey()) : null), pill(r.read ? "Session affinity " + (r.session_affinity ? "on" : "off") : "Routing unknown", r.read && r.session_affinity ? "on" : "off")));
+    out.append(div("spread" + (top || gone ? " after-top" : ""), titled("h2", "lead", heading, ranked.length ? about("the next session", "Running sessions keep their account. Picks assume the model can use all available accounts.", statusKey()) : null), pill(r.read ? "Session affinity " + (r.session_affinity ? "on" : "off") : "Routing unknown", r.read && r.session_affinity ? "on" : "off")));
   }
   if (ranked.length) {
     out.append(el("section", "now", ...ranked.map(p => summary(p, d, now))));
   } else if (d.fetched_at && !other.length) out.append(div("alert", "No accounts found. Add a Claude or Codex account under Auth Files."));
-  out.append(routing(d));
+  out.append(routing(ctx));
   if (ranked.length) out.append(cards(ctx));
   if (other.length) out.append(others(other));
   out.append(choices(d, now));
@@ -1625,6 +1720,22 @@ function lock() {
 function stamp() {
   if (last) $("#updated").textContent = last.fetched_at ? "Updated " + ago(last.fetched_at, Date.parse(last.now) + Date.now() - gotAt) : "No update yet";
 }
+// Fair Share may not be on this proxy, so the page draws without it and adds
+// the dollars when they come. Any failure leaves the percents alone.
+async function readSpend() {
+  const k = key, had = !!spend;
+  let got = null;
+  try {
+    const opts = { cache: "no-store", headers: { Authorization: "Bearer " + k } };
+    try { opts.signal = AbortSignal.timeout(30000); } catch (e) {}
+    const r = await fetch("/v0/management/fairshare/usage", opts);
+    const a = r.ok ? (await r.json()).accounts : null;
+    if (a && Array.isArray(a.list)) got = a;
+  } catch (e) {}
+  if (k !== key || !last) return;
+  spend = got;
+  if (got || had) show(last);
+}
 async function refresh() {
   if (!key || busy) return;
   busy = true;
@@ -1636,6 +1747,7 @@ async function refresh() {
     if (r.status === 401 || r.status === 403) {
       key = "";
       last = null;
+      spend = null;
       pending = null;
       try { sessionStorage.removeItem("bestbefore-key"); } catch (e) {}
       $("#out").replaceChildren();
@@ -1653,6 +1765,7 @@ async function refresh() {
     $("#refresh").hidden = false;
     message("");
     show(d);
+    readSpend(); // only once the proxy has accepted the key
   } catch (e) {
     message(last ? "Couldn't refresh the account order: " + e.message + ". This is the last update." : "Couldn't load the account order: " + e.message + ".", true);
   } finally {

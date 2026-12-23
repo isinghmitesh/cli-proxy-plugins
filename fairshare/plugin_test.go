@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"html"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -280,6 +281,9 @@ func TestConfigErrors(t *testing.T) {
 		"users: [{name: 'a b', key: " + aliceKey + "}]",
 		"limit_5h: -1",
 		"fable_limit_5h: -1",
+		"subscriptions_per_month: -1",
+		"subscriptions_per_month: .nan",
+		"subscriptions_per_month: .inf",
 		"users: [{name: a, key: " + aliceKey + ", fable_limit_7d: -1}]",
 		"public_url: mac-mini.example.ts.net",
 		"public_url: 'https://h.example/$(touch x)'",
@@ -712,6 +716,220 @@ func TestSeriesReports(t *testing.T) {
 		}
 		if len(u.Series) != 31 || sum(u.Series) != (bucket{u.Spend5h, u.Requests5h}) || u.Spend5h != map[string]float64{"alice": 0.2, "bob": 0.4}[u.Name] {
 			t.Errorf("incorrect series for %s: %+v", u.Name, u)
+		}
+	}
+}
+
+const nativeKey = "sk-native-cccccccccccccccccccccccc"
+
+// cachedUsage records one finished call with cache tokens, by a person's
+// principal or by a key that isn't on the people list.
+func cachedUsage(t *testing.T, key, id, model string, in, read, write int64) {
+	t.Helper()
+	call(t, "usage.handle", map[string]any{
+		"RequestID": id, "Provider": "claude", "Model": model, "APIKey": key, "AuthID": "claude-a.json",
+		"Detail": map[string]any{"InputTokens": in, "CacheReadTokens": read, "CacheCreationTokens": write, "TotalTokens": in + read + write},
+	})
+}
+
+type adminReport struct {
+	Users []report `json:"users"`
+	teamReport
+}
+
+// admin returns the management response and its top-level fields.
+func admin(t *testing.T) (out adminReport, fields map[string]json.RawMessage) {
+	t.Helper()
+	r := call(t, "management.handle", map[string]any{"Path": "/v0/management/fairshare/usage", "Method": "GET"})
+	raw, err := base64.StdEncoding.DecodeString(r["Body"].(string))
+	if err != nil || json.Unmarshal(raw, &out) != nil || json.Unmarshal(raw, &fields) != nil {
+		t.Fatalf("bad report: %v %s", err, raw)
+	}
+	return out, fields
+}
+
+func near(a, b float64) bool { return math.Abs(a-b) < 1e-9 }
+
+func TestUnlistedKeys(t *testing.T) {
+	setup(t, "")
+	path := st.led.path
+	usage(t, "fairshare:alice", "a1", "claude-sonnet-5-5", 100_000, 0) // $0.20 of alice's $1
+	usage(t, "fairshare:bob", "b1", "claude-sonnet-5-5", 200_000, 0)   // $0.40
+	was, _ := admin(t)
+	cachedUsage(t, nativeKey, "n1", "claude-opus-5-5", 1_000_000, 0, 0) // $4
+	cachedUsage(t, nativeKey, "n1", "claude-opus-5-5", 1_000_000, 0, 0) // delivered twice
+
+	got := stored(t, st.led)
+	if len(got) != 3 || got[2].User != "" || got[2].Cost != 4 || got[2].Account != "claude-a.json" {
+		t.Fatalf("the database holds %+v", got)
+	}
+	for _, principal := range []string{"fairshare:alice", "fairshare:bob", nativeKey} {
+		if r := intercept(t, principal, "next-"+principal, "claude-opus-5-5"); r["Terminate"] == true {
+			t.Errorf("%s is blocked: %v", principal, r)
+		}
+	}
+	now, _ := admin(t)
+	if len(now.Users) != 2 {
+		t.Fatalf("users: %+v", now.Users)
+	}
+	for i, u := range now.Users {
+		old := was.Users[i]
+		if u.Name != old.Name || u.Spend5h != old.Spend5h || u.Spend7d != old.Spend7d || u.Requests7d != old.Requests7d ||
+			u.Blocked != "" || fmt.Sprint(u.ByModel) != fmt.Sprint(old.ByModel) {
+			t.Errorf("%s changed from %+v to %+v", u.Name, old, u)
+		}
+	}
+	if n := now.Unlisted; n.Cost5h != 4 || n.Cost7d != 4 || n.Requests7d != 1 {
+		t.Errorf("unlisted: %+v", n)
+	}
+
+	// A restart keeps them. Bob is off the list now, so his request joins them.
+	call(t, "plugin.shutdown", map[string]any{})
+	files, _ := filepath.Glob(filepath.Join(filepath.Dir(path), "*"))
+	for _, f := range files {
+		raw, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, secret := range []string{nativeKey, fmt.Sprintf("%x", keyHash(nativeKey)), callerScopeFor(nativeKey)} {
+			if strings.Contains(string(raw), secret) {
+				t.Errorf("%s holds the key or a hash of it", f)
+			}
+		}
+	}
+	call(t, "plugin.register", map[string]any{"config_yaml": []byte("price_sync: false\napp_prices_db: off\ndata_file: " + path + "\nusers: [{name: alice, key: " + aliceKey + "}]"), "schema_version": 13})
+	stopPriceSync()
+	after, _ := admin(t)
+	if len(after.Users) != 1 || after.Users[0].Spend7d != 0.2 || len(st.led.events[""]) != 1 {
+		t.Errorf("after a restart: users %+v, unlisted requests %+v", after.Users, st.led.events[""])
+	}
+	if n := after.Unlisted; !near(n.Cost5h, 4.4) || !near(n.Cost7d, 4.4) || n.Requests7d != 2 {
+		t.Errorf("unlisted after a restart: %+v", n)
+	}
+	if since := now.Accounts.CompleteSinceMS; since == 0 || after.Accounts.CompleteSinceMS != since {
+		t.Errorf("complete since %d, and %d after a restart", since, after.Accounts.CompleteSinceMS)
+	}
+}
+
+func TestTeamReport(t *testing.T) {
+	setup(t, "")
+	empty, fields := admin(t)
+	if fields["rates"] != nil || fields["cost_30d"] != nil || fields["cost_30d_from_ms"] != nil || string(fields["by_model"]) != "[]" ||
+		string(fields["subscriptions_per_month"]) != "0" || empty.Accounts.List == nil || empty.Users[0].ByModel == nil {
+		t.Errorf("before any request: %s", fields)
+	}
+
+	// The app prices only input and output for half-priced, so its cache prices
+	// are the catch-all's guess.
+	book.Lock()
+	book.app = map[string]appRow{"half-priced": {Price: Price{Input: 3, Output: 15}, hasIn: true, hasOut: true}}
+	book.Unlock()
+	start := time.Now().UnixMilli()
+	cachedUsage(t, nativeKey, "n1", "mystery-model", 1_000_000, 5_000_000, 0)
+	cachedUsage(t, nativeKey, "n2", "half-priced", 1_000_000, 5_000_000, 0)
+	if _, fields := admin(t); fields["rates"] != nil {
+		t.Errorf("rates from guessed prices: %s", fields["rates"])
+	}
+	cachedUsage(t, "fairshare:alice", "a1", "claude-opus-5-5", 100_000, 800_000, 100_000)
+	cachedUsage(t, nativeKey, "n3", "claude-haiku-5-5", 200_000, 200_000, 0)
+
+	st.led.month = monthCost{} // skip the minute's wait
+	got, fields := admin(t)
+	// New: 100k at $4, 100k at $5 and 200k at $0.10. Reread: 800k at $0.20 and 200k at $0.01.
+	if r := got.Rates; r == nil || r.Requests != 2 || !near(r.NewPerM, 2.3) || !near(r.RereadPerM, 0.162) || !near(r.Rereads, 2.5) ||
+		r.FromMS < start || r.FromMS > time.Now().UnixMilli() {
+		t.Errorf("rates: %s", fields["rates"])
+	}
+	byModel := func(name string, got []modelCost, want ...modelCost) {
+		t.Helper()
+		if len(got) != len(want) {
+			t.Fatalf("%s: got %+v, want %+v", name, got, want)
+		}
+		for i, m := range got {
+			if m.Model != want[i].Model || !near(m.Cost7d, want[i].Cost7d) || m.Requests7d != want[i].Requests7d {
+				t.Errorf("%s: got %+v, want %+v", name, m, want[i])
+			}
+		}
+	}
+	byModel("team", got.ByModel, modelCost{"half-priced", 3.5, 1}, modelCost{"mystery-model", 1.5, 1},
+		modelCost{"claude-opus-5-5", 1.06, 1}, modelCost{"claude-haiku-5-5", 0.022, 1})
+	// Opus: 800k reads save $3.80 per million, 100k writes cost $1 more per million.
+	const alice, native = 2.94, 5*2.9 + 5*0.9 + 0.018
+	if !near(got.CachingSaved7d, alice+native) || !near(got.Unlisted.CachingSaved7d, native) || !near(got.Unlisted.Cost7d, 5.022) || got.Unlisted.Requests7d != 3 {
+		t.Errorf("saved %v, unlisted %+v", got.CachingSaved7d, got.Unlisted)
+	}
+	for _, u := range got.Users {
+		if u.Name == "bob" {
+			byModel("bob", u.ByModel)
+			continue
+		}
+		byModel("alice", u.ByModel, modelCost{"claude-opus-5-5", 1.06, 1})
+		if !near(u.CachingSaved7d, alice) {
+			t.Errorf("alice saved %v", u.CachingSaved7d)
+		}
+	}
+	if a := got.Accounts; len(a.List) != 1 || a.List[0].ID != "claude-a.json" || a.List[0].Provider != "claude" ||
+		!near(sumCosts(a.List[0].Costs1h), 6.082) || a.HoursFromMS%3600000 != 0 || a.CompleteSinceMS != st.led.since {
+		t.Errorf("accounts: %s", fields["accounts"])
+	}
+	if st.led.db != nil && (got.Cost30d == nil || !near(*got.Cost30d, 6.082) || got.Cost30dFromMS < start) {
+		t.Errorf("30 days: %s from %s", fields["cost_30d"], fields["cost_30d_from_ms"])
+	}
+
+	// The teammate's own view has the person's by_model and caching_saved_7d,
+	// and nothing else that the management response has at the top.
+	r := modelList(t, "model_list", "fairshare:alice", true)
+	raw, _ := base64.StdEncoding.DecodeString(fmt.Sprint(r["Body"]))
+	var me teammateReport
+	var mine map[string]json.RawMessage
+	if json.Unmarshal(raw, &me) != nil || json.Unmarshal(raw, &mine) != nil {
+		t.Fatalf("bad report: %s", raw)
+	}
+	byModel("alice's own view", me.ByModel, modelCost{"claude-opus-5-5", 1.06, 1})
+	if !near(me.CachingSaved7d, alice) {
+		t.Errorf("alice's own view: saved %v", me.CachingSaved7d)
+	}
+	for name := range fields {
+		if name != "by_model" && name != "caching_saved_7d" && mine[name] != nil {
+			t.Errorf("a teammate gets the team's %s: %s", name, mine[name])
+		}
+	}
+	for _, model := range []string{"mystery-model", "half-priced", "claude-haiku-5-5"} {
+		if strings.Contains(string(raw), model) {
+			t.Errorf("a teammate sees that someone else used %s", model)
+		}
+	}
+}
+
+func TestNo30DaysWithoutSQLite(t *testing.T) {
+	had := hasSQLite()
+	sqliteAvailable = false
+	defer func() { sqliteAvailable = had }()
+	setup(t, "")
+	cachedUsage(t, nativeKey, "n1", "claude-opus-5-5", 1_000_000, 0, 0)
+	got, fields := admin(t)
+	if fields["cost_30d"] != nil || fields["cost_30d_from_ms"] != nil || got.Unlisted.Cost7d != 4 || got.Accounts.CompleteSinceMS != st.led.since || st.led.since == 0 {
+		t.Errorf("without SQLite: %s", fields)
+	}
+}
+
+func TestSubscriptionsPerMonth(t *testing.T) {
+	setup(t, "")
+	listed := false
+	for _, f := range registration(maxSchema)["metadata"].(map[string]any)["ConfigFields"].([]any) {
+		listed = listed || f.(map[string]any)["Name"] == "subscriptions_per_month"
+	}
+	if !listed {
+		t.Error("the setting is not in ConfigFields")
+	}
+	// The page saves the whole config as JSON.
+	for _, want := range []float64{1200, 1200.5, 0} {
+		cfg, _ := json.Marshal(map[string]any{"subscriptions_per_month": want, "price_sync": false, "app_prices_db": "off", "data_file": st.led.path,
+			"users": []any{map[string]any{"name": "alice", "key": aliceKey}}})
+		call(t, "plugin.reconfigure", map[string]any{"config_yaml": cfg, "schema_version": 13})
+		stopPriceSync()
+		if got, _ := admin(t); got.SubscriptionsPerMonth != want {
+			t.Errorf("got %v, want %v", got.SubscriptionsPerMonth, want)
 		}
 	}
 }

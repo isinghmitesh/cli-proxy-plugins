@@ -26,7 +26,7 @@ class Node_ {
   // Only tag names, which is all the page asks for.
   querySelector(tag) { for (const c of this.children) { const r = c.find?.(n => n.tagName === tag); if (r) return r; } return null; }
 }
-function makeEnv({ stored, usageStatus = 200, putStatus = 200, weakEtag = false, conflict = false, users, me, accepted = true, prices, prefs = {}, framed = false, sized }) {
+function makeEnv({ stored, usageStatus = 200, putStatus = 200, weakEtag = false, conflict = false, users, me, accepted = true, prices, prefs = {}, framed = false, sized, top = {} }) {
   const ids = {};
   for (const id of ["signin", "key", "admin", "msg", "out", "editor", "who", "bar", "updated", "refresh", "signout"]) ids[id] = Object.assign(new Node_(id), { id });
   const calls = [];
@@ -58,7 +58,7 @@ function makeEnv({ stored, usageStatus = 200, putStatus = 200, weakEtag = false,
         if (a === "Bearer sk-core-key") return resp(200, { object: "list", data: [] });
         return resp(401, {});
       }
-      if (path === "/v0/management/fairshare/usage") return usageStatus === 200 ? resp(200, { users: users || cfg.users.map(u => ({ ...history, name: u.name, disabled: u.disabled, spend_5h: 1, limit_5h: 40, spend_7d: 2, limit_7d: 400, requests_7d: 3, running: 0 })), ...(prices ? { prices } : {}) }) : resp(usageStatus, { error: "bad" });
+      if (path === "/v0/management/fairshare/usage") return usageStatus === 200 ? resp(200, { users: users || cfg.users.map(u => ({ ...history, name: u.name, disabled: u.disabled, spend_5h: 1, limit_5h: 40, spend_7d: 2, limit_7d: 400, requests_7d: 3, running: 0 })), ...(prices ? { prices } : {}), ...top }) : resp(usageStatus, { error: "bad" });
       if (path.startsWith("/v8/management/config") && (opts.method || "GET") === "GET") return resp(200, cfg, { ETag: weakEtag ? 'W/"e1"' : '"e1"' });
       if (opts.method === "PUT") {
         // The core compares If-Match strongly: W/"e1" does not match "e1".
@@ -101,6 +101,9 @@ const submit = ids => ids.editor.find(n => n.tagName === "form").onsubmit({ prev
 // A browser fires cancel on Escape and closes the dialog unless a handler stops it.
 const escape = ids => { let stop = false; ids.editor.listeners.cancel({ preventDefault() { stop = true; } }); if (!stop) ids.editor.close(); };
 const puts = calls => calls.filter(c => c.method === "PUT").length;
+// The words on the page, without the explanations behind the eye buttons.
+const shown = n => n.className === "pop" ? "" : (n.textContent || "") + n.children.map(shown).join("");
+const all = (node, pred) => { const out = []; node.find(n => { if (pred(n)) out.push(n); return false; }); return out; };
 
 await run("app key signs in as admin", { stored: MK }, async ({ ids, calls, api, copied }) => {
   assert(calls[0]?.path === "/v0/management/fairshare/usage" && calls[0].auth === "Bearer mgmt-key-123", "first call " + JSON.stringify(calls[0]));
@@ -215,6 +218,7 @@ const slider = ids => ids.out.find(n => n.type === "range");
 
 const day = node => node.find(n => n.className === "day");
 const line = node => day(node).find(n => n.tagName === "polyline").points.split(" ");
+const bars = (node, cls = "trace") => day(node).find(n => n.className === cls).find(n => n.tagName === "svg").children;
 const hours = node => day(node).find(n => n.type === "range");
 const people = ids => ids.out.find(n => n.className === "people").children.slice(1);
 
@@ -228,14 +232,14 @@ await run("admin shows current pace and local projection per person", { stored: 
 ] }, async ({ ids, api }) => {
   const [alice, bob] = people(ids);
   assert(!pace(totals(ids)) && ids.out.text.includes("Current pace"), "team heading");
-  assert(pace(alice).text === "$20.00/hr5h limit around " + localHit, "local hit: " + pace(alice).text);
-  assert(alice.find(n => n.className === "status ok") && bob.find(n => n.className === "status warn"), "forecast changed status");
-  assert(pace(bob).text === "$6.00/hrStays under 5h limit", "safe pace");
+  assert(shown(pace(alice)) === "$20.00/hr5h limit around " + localHit, "local hit: " + shown(pace(alice)));
+  assert(alice.find(n => n.className === "status warn").text === "5h limit at " + localHit && bob.find(n => n.className === "status warn").text === "Near limit", "status disagrees with the pace");
+  assert(shown(pace(bob)) === "$6.00/hrStays under 5h limit", "safe pace");
   const picker = byTag(ids, "select");
   picker.value = "alice"; picker.onchange();
   button(ids, "5h").onclick();
   await api.refresh();
-  assert(pace(totals(ids)).text === pace(alice).text, "selected pace lost on refresh");
+  assert(shown(pace(totals(ids))) === shown(pace(alice)), "selected pace lost on refresh");
 });
 
 await run("idle, unlimited, blocked and disabled people have no warning", { stored: MK, users: [
@@ -245,17 +249,17 @@ await run("idle, unlimited, blocked and disabled people have no warning", { stor
   { ...team[0], disabled: true, dollars_per_hour: 0 }
 ] }, async ({ ids }) => {
   const [idle, unlimited, blocked, disabled] = people(ids);
-  assert(pace(idle).text === "$0.00/hrIdle", "idle");
-  assert(pace(unlimited).text === "<$0.01/hrNo 5h limit", "unlimited or sub-cent rate");
-  assert(blocked.text.includes("At limit until") && pace(blocked).text === "$0.00/hrNo projection", "blocked");
-  assert(disabled.text.includes("Disabled") && pace(disabled).text === "$0.00/hrNo projection", "disabled");
+  assert(shown(pace(idle)) === "$0.00/hrIdle", "idle");
+  assert(shown(pace(unlimited)) === "<$0.01/hrNo 5h limit", "unlimited or sub-cent rate");
+  assert(blocked.text.includes("At limit until") && shown(pace(blocked)) === "$0.00/hrNo projection", "blocked");
+  assert(disabled.text.includes("Disabled") && shown(pace(disabled)) === "$0.00/hrNo projection", "disabled");
 });
 
 await run("teammate sees their own pace in every chart view", { me: fast }, async ({ ids, calls }) => {
   ids.key.value = "sk-team-abc"; ids.signin.listeners.submit({ preventDefault() {} }); await flush();
   for (const period of ["24h", "4h", "5h"]) {
     button(ids, period).onclick();
-    assert(pace(totals(ids)).text === "$20.00/hr5h limit around " + localHit, "personal pace " + period);
+    assert(shown(pace(totals(ids))) === "$20.00/hr5h limit around " + localHit, "personal pace " + period);
   }
   assert(calls.length === 1 && calls[0].path === "/v1/models", "unexpected team request");
 });
@@ -270,14 +274,19 @@ await run("daily totals share a dollar scale and stay visible when filtering", {
   assert(day(ids.out).text.includes("$194.00") && people(ids).length === 2, "filter affected the people list");
 });
 
-await run("the 24-hour chart shows requests per local hour under the running total", { stored: MK, users: team }, async ({ ids }) => {
+await run("the 24-hour chart shows dollars and requests per local hour as bars", { stored: MK, users: team }, async ({ ids }) => {
   const overview = day(ids.out), s = hours(overview), area = s.parent;
-  const bars = overview.find(n => n.className === "trace volume"), rects = bars.find(n => n.tagName === "svg").children;
+  const spend = overview.find(n => n.className === "trace"), costs = bars(ids.out);
+  assert(costs.length === s.max + 1 && costs.every(r => r.tagName === "rect") && !overview.find(n => n.tagName === "polyline"), "one dollar bar per hour, no running total");
+  assert(spend.text === "$0$7.5$15" && Math.abs(Number(costs[1].height) - 80) < 1e-9, "dollar scale: " + spend.text + ", " + costs[1].height);
+  assert(shown(overview).includes("Use at API prices per hourLast 24 hours $291.00"), "heading: " + shown(overview));
+  assert(bars(people(ids)[0]).every(n => n.tagName !== "rect"), "the people rows changed");
+  const requests = overview.find(n => n.className === "trace volume"), rects = bars(ids.out, "trace volume");
   const label = overview.find(n => n.className === "line volume").find(n => n.tagName === "output");
-  const [spendBand, barBand] = [overview, bars].map(node => node.find(n => n.className === "hour"));
-  assert(area.className === "plots" && area.children.includes(bars), "bars share the hover area");
+  const [spendBand, barBand] = [overview, requests].map(node => node.find(n => n.className === "hour"));
+  assert(area.className === "plots" && area.children.includes(requests), "bars share the hover area");
   assert(rects.length === s.max + 1 && rects.every(r => r.tagName === "rect"), "one bar per hour: " + rects.length);
-  assert(bars.text === "0150" && Math.abs(Number(rects[1].height) - 80) < 1e-9, "request scale: " + bars.text + ", " + rects[1].height);
+  assert(requests.text === "0150" && Math.abs(Number(rects[1].height) - 80) < 1e-9, "request scale: " + requests.text + ", " + rects[1].height);
   assert(label.text === "Per hour" && barBand.hidden, "initial state");
   area.onpointermove({ clientX: 130 });
   assert(label.text === "120 requests" && s["aria-valuetext"].endsWith(", $12.00, 120 requests"), "hover: " + s["aria-valuetext"]);
@@ -316,7 +325,7 @@ await run("a day ending on the hour has 24 intervals and no empty lead", { store
   users: [{ ...team[0], as_of_ms: onHour.getTime(), costs_15m: [0, ...Array(96).fill(.001)] }] }, async ({ ids }) => {
   const s = slider(ids);
   assert(s.max === 23 && s["aria-valuetext"].endsWith("to now, <$0.01, 40 requests"), "boundary hour");
-  assert(line(ids.out).length === 25 && day(ids.out).text.includes("$0.10"), "lost sub-cent spend");
+  assert(bars(ids.out).length === 24 && line(people(ids)[0]).length === 25 && day(ids.out).text.includes("$0.10"), "lost sub-cent spend");
 });
 
 await run("the autumn clock change keeps both hours", { stored: MK, users: [
@@ -333,11 +342,12 @@ await run("the autumn clock change keeps both hours", { stored: MK, users: [
 });
 
 await run("empty day draws a flat line", { stored: MK, users: [seriesUser("idle", 0)] }, async ({ ids }) => {
-  for (const [node, end] of [[ids.out, "$0.00, 0 requests"], [people(ids)[0], "$0.00"]]) {
-    assert(line(node).every(p => p.endsWith(",100")) && hours(node)["aria-valuetext"].endsWith(end), "invalid zero history");
+  const row = people(ids)[0];
+  assert(line(row).every(p => p.endsWith(",100")) && hours(row)["aria-valuetext"].endsWith("$0.00"), "invalid zero history");
+  assert(hours(ids.out)["aria-valuetext"].endsWith("$0.00, 0 requests"), "invalid zero hour");
+  for (const [cls, scale] of [["trace", "$0$0.5$1"], ["trace volume", "01"]]) {
+    assert(day(ids.out).find(n => n.className === cls).text === scale && bars(ids.out, cls).every(r => Number(r.height) === 0), "empty bars: " + cls);
   }
-  const bars = day(ids.out).find(n => n.className === "trace volume");
-  assert(bars.text === "01" && bars.find(n => n.tagName === "svg").children.every(r => Number(r.height) === 0), "empty request bars");
 });
 
 await run("admin chart sums the last four hours and inspects aligned intervals", { stored: MK, users: team }, async ({ ids }) => {
@@ -835,4 +845,208 @@ await run("teammates never see model prices", { prices: priceData() }, async ({ 
 });
 await run("older plugin responses without prices still render", { stored: MK }, async ({ ids }) => {
   assert(ids.out.text.includes("People") && !ids.out.text.includes("Model prices"), "prices section without data");
+});
+
+// ---------- what the dollars are ----------
+const eyes = node => all(node, n => n.className === "eye");
+const popOf = eye => eye.parent.find(n => n.className === "pop");
+await run("the dollars read as use at API prices, not as money spent", { stored: MK, users: [burner("alice"), burner("bob")], sized: Sized }, async ({ ids }) => {
+  assert(shown(totals(ids)).startsWith("Use at API pricesLast 5 hours$10.00"), "totals: " + shown(totals(ids)));
+  for (const view of ["24h", "4h", "5h"]) {
+    button(ids, view).onclick();
+    assert(!/spen[dt]/i.test(shown(ids.out)) && shown(ids.out).includes("Use at API prices"), view + " still says spend");
+  }
+  assert(shown(burnOf(ids)).includes("Used since 7 days ago, at API prices"), "burn-up key");
+  burnButton(ids, "5-hour limit").onclick();
+  assert(shown(burnOf(ids)).includes("Used in the 5 hours before, at API prices"), "5h burn-up key");
+});
+await run("an eye button explains API prices on focus, hover and tap", { stored: MK, users: team }, async ({ ids, calls, handlers }) => {
+  const eye = eyes(totals(ids))[0], pop = popOf(eye), box = eye.parent;
+  assert(eye.tagName === "button" && eye.type === "button" && eye.ariaLabel === "About API prices" && eye["aria-describedby"] === pop.id && pop.role === "tooltip", "not reachable by keyboard or screen reader");
+  assert(pop.text === "What this use would cost at the providers' pay-per-token prices. The team pays for subscriptions instead.", "words: " + pop.text);
+  eye.onclick();
+  assert(box.className === "about open", "a tap should open it");
+  const before = calls.length;
+  handlers.tick(); await flush();
+  assert(calls.length === before, "a refresh closed it while someone was reading");
+  eye.onclick();
+  assert(box.className === "about", "a second tap should close it");
+  eye.onclick(); eye.onblur();
+  assert(box.className === "about", "leaving it should close it");
+  const css = src.slice(0, src.indexOf("</style>"));
+  assert(css.includes(".eye:focus-visible + .pop, .about.open .pop { display: block; }") && css.includes(".about:hover .pop { display: block; }"), "focus or hover rule missing");
+  const ids_ = all(ids.out, n => n.className === "pop").map(n => n.id);
+  assert(new Set(ids_).size === ids_.length, "two explanations share an id");
+});
+await run("an explanation near the right edge moves left to fit a phone", { stored: MK, users: team }, async ({ ids, env }) => {
+  env.document.documentElement.clientWidth = 390;
+  const eye = eyes(totals(ids))[0], pop = popOf(eye);
+  pop.getBoundingClientRect = () => ({ left: 200, right: 520 });
+  eye.onfocus();
+  assert(pop.style.cssText === "left:-144px", "placed at " + pop.style.cssText);
+  pop.getBoundingClientRect = () => ({ left: 20, right: 340 });
+  eye.onfocus();
+  assert(pop.style.cssText === "", "moved without a reason");
+});
+await run("the pace explanation is behind an eye, not in a hover title", { stored: MK, users: team }, async ({ ids }) => {
+  const heading = ids.out.find(n => n.className === "columns labels");
+  assert(eyes(heading).length === 1 && popOf(eyes(heading)[0]).text.includes("last 60 minutes") && popOf(eyes(heading)[0]).text.includes("15 minutes"), "no eye in the heading");
+  assert(all(ids.out, n => n.className === "pace").every(n => !n.title && eyes(n).length === 1), "hover title left, or no eye for phones");
+});
+
+// ---------- subscriptions ----------
+const NOW = team[0].as_of_ms, DAYS = 86400000;
+const shortDate = t => new Date(t).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+const paidBox = ids => ids.out.find(n => /^paid( unset)?$/.test(n.className));
+const month = { cost_30d: 1040, cost_30d_from_ms: NOW - 30 * DAYS + 5 * 3600000, subscriptions_per_month: 200, accounts: { complete_since_ms: NOW - 31 * DAYS } };
+await run("admins see how many times over the subscriptions were used", { stored: MK, users: team, top: month }, async ({ ids }) => {
+  const box = paidBox(ids), widths = all(box, n => n.tagName === "i").map(n => n.style);
+  assert(box.find(n => n.tagName === "strong").text === "5.2x", "multiple: " + shown(box));
+  assert(shown(box) === "5.2xwhat the subscriptions costSubscriptions, $200 a monthUsed in the last 30 days, $1040.00 at API prices", shown(box));
+  assert(widths.length === 2 && widths[0].startsWith("--k:var(--volume);width:19.2") && widths[1].endsWith("width:100%"), "bars: " + widths.join(" | "));
+  const picker = byTag(ids, "select");
+  picker.value = "alice"; picker.onchange();
+  assert(!paidBox(ids), "one person compared with the team's subscriptions");
+  picker.value = ""; picker.onchange();
+  assert(paidBox(ids), "comparison did not come back");
+});
+await run("no multiple before there are 30 days of history", { stored: MK, users: team,
+  top: { ...month, cost_30d_from_ms: NOW - 9 * DAYS, accounts: { complete_since_ms: NOW - 6 * DAYS } } }, async ({ ids }) => {
+  const box = paidBox(ids);
+  assert(shown(box).includes("Used since " + shortDate(NOW - 9 * DAYS) + ", $1040.00 at API prices") && !box.find(n => n.tagName === "strong") && !/\dx/.test(shown(box)), shown(box));
+  assert(shown(box).startsWith("From " + shortDate(NOW + 24 * DAYS) + " this shows"), "ready date: " + shown(box));
+  assert(all(box, n => n.tagName === "i").length === 2, "bars missing");
+});
+await run("without the start of the records, the first request decides", { stored: MK, users: team, top: { ...month, accounts: undefined } }, async ({ ids }) => {
+  assert(shown(paidBox(ids)).includes("Used since ") && !paidBox(ids).find(n => n.tagName === "strong"), shown(paidBox(ids)));
+});
+const unset = { ...month, subscriptions_per_month: 0 };
+await run("a missing subscription cost is added in the team defaults", { stored: MK, users: team, top: unset }, async ({ ids, cfg, calls }) => {
+  const add = button(ids, "Add what the subscriptions cost"), box = () => dlgBox(ids, "Subscriptions ($ a month)");
+  assert(add && paidBox(ids).className === "paid unset" && !paidBox(ids).find(n => n.tagName === "strong"), "no button");
+  add.onclick();
+  assert(ids.editor.open && ids.editor.text.includes("Team defaults") && focused === box() && !box().value, "dialog not open at the box");
+  box().value = "-1";
+  await submit(ids);
+  assert(!puts(calls) && dlgError(ids, "Subscriptions ($ a month)") === "Enter an amount, 0 or more.", "negative cost saved");
+  box().value = "199.5";
+  unset.subscriptions_per_month = 199.5;
+  await submit(ids);
+  assert(cfg.subscriptions_per_month === 199.5 && cfg.limit_5h === 40 && !ids.editor.open, "not saved: " + JSON.stringify(cfg));
+  assert(shown(paidBox(ids)).includes("Subscriptions, $199.50 a month") && focused === button(ids, "Defaults"), "comparison missing, or focus lost with the button");
+  button(ids, "Defaults").onclick();
+  assert(box().value === 199.5 && focused === dlgBox(ids, "5-hour limit ($)"), "Defaults should show the saved cost and start at the first box");
+  box().value = "";
+  await submit(ids);
+  assert(!("subscriptions_per_month" in JSON.parse(calls.filter(c => c.method === "PUT").at(-1).body)), "an emptied box should drop the setting");
+});
+
+// ---------- caching ----------
+const savedBox = node => node.find(n => n.className === "saved");
+const parts = bar => bar.find(n => n.className === "split").children;
+const grow = i => Number(i.style.match(/flex-grow:([\d.]+)/)[1]);
+await run("caching savings show for the team and for one person", { stored: MK, users: [{ ...team[0], caching_saved_7d: 150 }, team[1]],
+  top: { caching_saved_7d: 600, unlisted: { cost_5h: 0, cost_7d: 50, requests_7d: 4, caching_saved_7d: 10 } } }, async ({ ids }) => {
+  const box = savedBox(totals(ids));
+  assert(shown(box) === "Caching saved $600.00UsedSaved", shown(box));
+  // The team used $150, and other keys $50, which the savings count too.
+  assert(parts(box).length === 2 && grow(parts(box)[0]) === 25 && grow(parts(box)[1]) === 75, "split: " + parts(box).map(i => i.style));
+  const picker = byTag(ids, "select");
+  picker.value = "alice"; picker.onchange();
+  assert(shown(savedBox(totals(ids))).startsWith("Caching saved $150.00") && grow(parts(savedBox(totals(ids)))[0]) === 25, "alice: " + shown(totals(ids)));
+  picker.value = "bob"; picker.onchange();
+  assert(!savedBox(totals(ids)), "savings without a number");
+});
+await run("a teammate sees their own caching savings and models", { me: { ...burner("zoe"), caching_saved_7d: 84, by_model: [{ model: "opus", cost_7d: 126, requests_7d: 3 }, { model: "haiku", cost_7d: 42, requests_7d: 9 }] } }, async ({ ids }) => {
+  ids.key.value = "sk-team-abc"; ids.signin.listeners.submit({ preventDefault() {} }); await flush(); await flush();
+  const t = shown(ids.out);
+  assert(t.includes("Caching saved $84.00") && t.includes("Last 7 days by modelopus $126.00 75%haiku $42.00 25%"), t.slice(0, 400));
+  assert(!t.includes("by person") && !t.includes("Subscriptions"), "team parts on a teammate's page");
+});
+await run("caching that cost more than it saved is left out", { stored: MK, users: team, top: { caching_saved_7d: -3 } }, async ({ ids }) => {
+  assert(!shown(ids.out).includes("Caching saved"), "negative savings shown");
+});
+
+// ---------- status ----------
+const cardNames = ids => inBurn(ids, n => n.className === "picks").children.map(c => c.title.replace("Bring ", "").replace("'s line forward", ""));
+const rowOf = (ids, name) => people(ids).find(p => p.find(n => n.tagName === "h3").text === name);
+const statusIn = node => node.find(n => /^status /.test(n.className));
+const week = { costs_1h: [0, ...Array(144).fill(1), ...Array(24).fill(4)], spend_7d: 240 };
+const weekHit = new Date(T0 + 32 * HR).toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit" });
+await run("the status names the first limit a person reaches, everywhere", { stored: MK, sized: Sized, users: [
+  burner("calm"), burner("weekly", week), burner("fast", { projected_5h_ms: T0 + 2 * HR }), burner("both", { ...week, projected_5h_ms: T0 + 3 * HR }),
+  burner("stuck", { blocked_until: new Date(T0 + HR).toISOString(), projected_5h_ms: T0 + HR }), burner("off", { disabled: true, projected_5h_ms: T0 + HR }),
+  burner("close", { limit_5h: 6 }),
+] }, async ({ ids }) => {
+  const five = h => "5h limit at " + new Date(T0 + h * HR).toTimeString().slice(0, 5);
+  const want = { calm: ["ok", "OK"], weekly: ["warn", "7d limit " + weekHit], fast: ["warn", five(2)], both: ["warn", five(3)], close: ["warn", "Near limit"] };
+  for (const [name, [cls, text]] of Object.entries(want)) {
+    for (const [where, node] of [["row", rowOf(ids, name)], ["card", pickOf(ids, name)]]) {
+      const s = statusIn(node);
+      assert(s.className === "status " + cls && s.text === text, name + " " + where + ": " + s.className + " " + s.text);
+    }
+  }
+  assert(statusIn(rowOf(ids, "stuck")).text.startsWith("At limit until") && statusIn(rowOf(ids, "off")).text === "Disabled", "blocked or disabled changed");
+  assert(cardNames(ids).join() === "stuck,fast,both,weekly,calm,close", "card order: " + cardNames(ids));
+  const flags = ids.out.find(n => n.className === "flags").text;
+  assert(flags === "1 at limit3 will reach a limit1 near limit", "flags: " + flags);
+  const picker = byTag(ids, "select");
+  picker.value = "weekly"; picker.onchange();
+  assert(statusIn(totals(ids)).text === "7d limit " + weekHit, "person view: " + statusIn(totals(ids)).text);
+  pickOf(ids, "both").onclick();
+  assert(pickOf(ids, "both")["aria-pressed"] === "true" && all(burnOf(ids), n => n["aria-pressed"] === "true" && /^Bring/.test(n.title)).length === 1, "a sorted card picks someone else");
+});
+await run("the 7d limit wins when it comes before the 5h limit", {}, async ({ api }) => {
+  const u = burner("a", { ...week, limit_7d: 241, projected_5h_ms: T0 + 4 * HR });
+  assert(api.stateOf(u).text.startsWith("7d limit "), api.stateOf(u).text);
+  assert(api.stateOf({ ...u, costs_1h: undefined }).text.startsWith("5h limit at "), "no hourly costs");
+  assert(api.stateOf({ ...u, limit_7d: 0, projected_5h_ms: 0 }).text === "OK", "no limit ahead");
+});
+
+// ---------- who and what ----------
+const shareOf = (ids, title) => ids.out.find(n => n.tagName === "h3" && n.text === title)?.parent;
+const labels = bar => bar.find(n => n.className === "parts").children.map(n => n.text);
+await run("the team view splits the last 7 days by person and by model", { stored: MK, sized: Sized, users: [burner("alice", { spend_7d: 60 }), burner("bob", { spend_7d: 120 })], top: {
+  unlisted: { cost_5h: 5, cost_7d: 20, requests_7d: 4, caching_saved_7d: 0 },
+  by_model: [{ model: "small", cost_7d: 1, requests_7d: 90 }, { model: "<img src=x onerror=alert(1)>", cost_7d: 199, requests_7d: 9 }, { model: "free", cost_7d: 0, requests_7d: 2 }] } }, async ({ ids, api }) => {
+  const people_ = shareOf(ids, "Last 7 days by person"), models = shareOf(ids, "Last 7 days by model");
+  assert(labels(people_).join("|") === "bob $120.00 60%|alice $60.00 30%|Keys not on the list $20.00 10%", labels(people_).join("|"));
+  assert(labels(models).join("|") === "<img src=x onerror=alert(1)> $199.00 100%|small $1.00 <1%", labels(models).join("|"));
+  assert(!ids.out.find(n => n.tagName === "img") && !/innerHTML|insertAdjacentHTML|document\.write/.test(js), "server text could become markup");
+  assert(parts(people_).map(grow).join() === "60,30,10", "widths: " + parts(people_).map(grow));
+  // The first person in the config has the first burn-up color. bob isn't in this config.
+  assert(parts(people_)[1].style.startsWith("--k:var(--c1);") && pickOf(ids, "alice").style === "--k:var(--c1)" && parts(people_)[0].style.startsWith("--k:var(--muted);"), "colors differ from the burn-up");
+  assert(shown(totals(ids)).includes("Plus $5.00 by keys not on the list") && shown(totals(ids)).includes("Plus $20.00 by keys not on the list"), "the total and the bar disagree: " + shown(totals(ids)));
+  const picker = byTag(ids, "select");
+  picker.value = "alice"; picker.onchange();
+  assert(!shareOf(ids, "Last 7 days by person") && !shareOf(ids, "Last 7 days by model") && !shown(totals(ids)).includes("not on the list"), "team bars in one person's view");
+});
+await run("the smallest people and models become Others", { stored: MK, users: Array.from({ length: 8 }, (_, i) => ({ ...seriesUser("p" + i, 1), spend_7d: 80 - i * 10 })), top: {
+  by_model: Array.from({ length: 6 }, (_, i) => ({ model: "m" + i, cost_7d: 10, requests_7d: 1 })) } }, async ({ ids }) => {
+  assert(labels(shareOf(ids, "Last 7 days by person")).join("|") === "p0 $80.00 22%|p1 $70.00 19%|p2 $60.00 17%|p3 $50.00 14%|p4 $40.00 11%|Others $60.00 17%", labels(shareOf(ids, "Last 7 days by person")).join("|"));
+  assert(labels(shareOf(ids, "Last 7 days by model")).length === 6 && !shareOf(ids, "Last 7 days by model").text.includes("Others"), "six models all fit");
+  const styles = parts(shareOf(ids, "Last 7 days by model")).map(i => i.style.split(";flex")[0]);
+  assert(new Set(styles).size === 6, "two models look the same: " + styles);
+});
+
+// ---------- older plugins ----------
+await run("an older plugin's answer hides every new part for admins", { stored: MK, users: team }, async ({ ids }) => {
+  const t = shown(ids.out);
+  assert(!/Caching saved|by model|not on the list|Subscriptions|a month|Used since|undefined|NaN/.test(t) && !paidBox(ids), "new part without data: " + t.slice(0, 500));
+  assert(labels(shareOf(ids, "Last 7 days by person")).join("|") === "bob $100.00 67%|alice $50.00 33%", "people need no new field");
+  assert(statusIn(rowOf(ids, "alice")).text === "OK", "status without the hourly costs");
+  button(ids, "Defaults").onclick();
+  assert(!dlgBox(ids, "Subscriptions ($ a month)") && dlgBox(ids, "5-hour limit ($)"), "a box for a setting the plugin doesn't know");
+  await submit(ids);
+});
+await run("an older plugin's answer hides every new part for teammates", {}, async ({ ids }) => {
+  ids.key.value = "sk-team-abc"; ids.signin.listeners.submit({ preventDefault() {} }); await flush();
+  const t = shown(ids.out);
+  assert(ids.who.textContent === "zoe" && t.includes("Last 7 days") && !/Caching saved|by model|by person|not on the list|Subscriptions|undefined|NaN/.test(t), t.slice(0, 400));
+});
+await run("signing out forgets the team's numbers", { stored: MK, users: team, top: { ...month, by_model: [{ model: "opus", cost_7d: 9, requests_7d: 1 }] } }, async ({ ids }) => {
+  assert(paidBox(ids) && shareOf(ids, "Last 7 days by model"), "setup");
+  ids.signout.listeners.click();
+  ids.key.value = "sk-team-abc"; ids.admin.checked = false; ids.signin.listeners.submit({ preventDefault() {} }); await flush(); await flush();
+  assert(ids.who.textContent === "zoe" && !paidBox(ids) && !shareOf(ids, "Last 7 days by model"), "team numbers left for a teammate");
 });

@@ -53,11 +53,15 @@ var st = struct {
 	// history_file, its database, the samples the database doesn't have yet,
 	// and the last error reading or writing it. historyDB is nil when it
 	// couldn't be opened. Only the holder of historyFiles uses or changes it.
-	historyOpen bool
-	historyPath string
-	historyDB   *sqliteDB
-	historyNew  []storedSample
-	historyErr  string
+	historyOpen    bool
+	historyPath    string
+	historyDB      *sqliteDB
+	historyNew     []storedSample
+	historyErr     string
+	historyChanged bool             // saveHistory has something to do
+	decisionsNew   []storedDecision // decisions the database doesn't have yet, oldest first
+	expired        *expiredView     // the ended weeks as last read, without labels; replaced, never changed
+	expiredDue     time.Time        // when the next stored week ends, so expired has to be read again
 }{}
 
 func handleMethod(method string, body []byte) ([]byte, error) {
@@ -135,7 +139,7 @@ func registration() map[string]any {
 				field("gate_5h", "number", defaultGate5h, "Percent of the 5-hour window at which an account takes no new sessions."),
 				field("gate_7d", "number", defaultGate7d, "Percent of the weekly window at which an account takes no new sessions."),
 				field("tie_hours", "number", defaultTieHours, "Weekly resets this close together count as a tie, and the soonest 5-hour reset wins it."),
-				field("history_file", "string", defaultHistoryFile, "The SQLite database that keeps each account's quota use. Nothing is deleted from it. The status page charts the last 7 days."),
+				field("history_file", "string", defaultHistoryFile, "The SQLite database that keeps each account's quota use and each routing decision. Nothing is deleted from it. The status page charts the last 7 days."),
 			},
 		},
 		"capabilities": map[string]any{
@@ -188,6 +192,7 @@ func advise(body []byte, now time.Time) ([]byte, error) {
 	decline := func(reason string) ([]byte, error) {
 		d.Reason = reason
 		record(d)
+		keepDecision(now, cands, "")
 		return okEnvelope(map[string]any{"Handled": false})
 	}
 	switch {
@@ -209,6 +214,7 @@ func advise(body []byte, now time.Time) ([]byte, error) {
 	d.Chosen, d.Label, d.Group, d.Reason = p.ID, p.Label, p.Group, p.Reason
 	d.Tier = tierOf(tierList(st.snap), p.Priority)
 	record(d)
+	keepDecision(now, cands, p.ID)
 	return okEnvelope(map[string]any{"AuthID": p.ID, "Handled": true})
 }
 
@@ -294,6 +300,7 @@ type status struct {
 	Routing       routingView       `json:"routing"`
 	Providers     []providerRanking `json:"providers"`
 	Decisions     []decision        `json:"decisions"`
+	Expired       *expiredView      `json:"expired,omitempty"` // left out without a database
 }
 
 // report ranks every provider's accounts the way a new session would see
@@ -338,6 +345,7 @@ func report(now time.Time) status {
 	out.Stale = now.Sub(st.snap.fetchedAt) > staleAfter(st.cfg)
 	rc := st.snap.routing
 	tiers := tierList(st.snap)
+	out.Expired = viewExpired(now)
 	out.Routing = routingView{Read: rc.read, Error: rc.err, SessionAffinity: rc.sessionAffinity, Strategy: rc.strategy, Tiers: tiers}
 	byProvider := map[string]*providerRanking{}
 	cands := map[string][]candidate{}

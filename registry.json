@@ -515,7 +515,7 @@
       "name": "Pulls Weight",
       "description": "Shows which tools pull their weight across every chat that goes through the proxy, and which are dead weight. Counts calls to built-in tools, MCP servers, Claude Code plugins such as context-mode, skills, slash commands and the programs shell calls run, including inside Codex's code mode, how much each result adds to the model's context, and which calls agents didn't run because nobody approved them. With Fair Share's setup, it also counts what rtk and context-mode saved on each teammate's computer. Keeps counts in SQLite, never prompts or results.",
       "author": "isinghmitesh",
-      "version": "0.1.1",
+      "version": "0.2.0",
       "repository": "https://github.com/isinghmitesh/cli-proxy-plugins",
       "logo": "https://raw.githubusercontent.com/isinghmitesh/cli-proxy-plugins/main/pullsweight/logo.svg",
       "homepage": "https://github.com/isinghmitesh/cli-proxy-plugins/tree/main/pullsweight",
@@ -533,36 +533,74 @@
           {
             "goos": "darwin",
             "goarch": "arm64",
-            "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/pullsweight-v0.1.1/pullsweight_0.1.1_darwin_arm64.zip",
-            "sha256": "200f02794149bacde0303a61dd1fa47ed59347ab308abefa3ff24301bb035652"
+            "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/pullsweight-v0.2.0/pullsweight_0.2.0_darwin_arm64.zip",
+            "sha256": "353541e22961af99e19f18726ae9bba530f0e164035cf3c0a8e748cce6e6763b"
           },
           {
             "goos": "linux",
             "goarch": "amd64",
-            "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/pullsweight-v0.1.1/pullsweight_0.1.1_linux_amd64.zip",
-            "sha256": "263d62d97d94143ce61736b5c47b15cc4390bce256c60f074ebc042528973583"
+            "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/pullsweight-v0.2.0/pullsweight_0.2.0_linux_amd64.zip",
+            "sha256": "84b8a66b5dc00ab10a24c98ae41d74b9667d6c6c8892ef7bb3cacd9a3cd6dfd8"
           },
           {
             "goos": "linux",
             "goarch": "arm64",
-            "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/pullsweight-v0.1.1/pullsweight_0.1.1_linux_arm64.zip",
-            "sha256": "b6ae8f2274a83ee24b207dff367947fb9cbb540de36bba812ecfd1a2d22446f6"
+            "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/pullsweight-v0.2.0/pullsweight_0.2.0_linux_arm64.zip",
+            "sha256": "4fd2a3ca90f682f51c8fd270ea756189154a60ecc74e62bdfc40158844a13d21"
           },
           {
             "goos": "windows",
             "goarch": "amd64",
-            "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/pullsweight-v0.1.1/pullsweight_0.1.1_windows_amd64.zip",
-            "sha256": "12308113e95465186c3330c47aea47559bb2a5f661e97421aea6b165b79f2ecf"
+            "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/pullsweight-v0.2.0/pullsweight_0.2.0_windows_amd64.zip",
+            "sha256": "e6f8286cce2e50576f8baa2a9745127cf47043e39133581c80fb1f0872227112"
           },
           {
             "goos": "windows",
             "goarch": "arm64",
-            "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/pullsweight-v0.1.1/pullsweight_0.1.1_windows_arm64.zip",
-            "sha256": "c363023efc47ec89985854ccc91705f0f50821c25916bfe3e7404e53a7ffb027"
+            "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/pullsweight-v0.2.0/pullsweight_0.2.0_windows_arm64.zip",
+            "sha256": "638478a95c112a30f7b5d327f81e38773fad0c365d4798f6943f1ea9d47974ae"
           }
         ]
       },
       "versions": [
+        {
+          "version": "0.1.1",
+          "install": {
+            "type": "direct",
+            "artifacts": [
+              {
+                "goos": "darwin",
+                "goarch": "arm64",
+                "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/pullsweight-v0.1.1/pullsweight_0.1.1_darwin_arm64.zip",
+                "sha256": "200f02794149bacde0303a61dd1fa47ed59347ab308abefa3ff24301bb035652"
+              },
+              {
+                "goos": "linux",
+                "goarch": "amd64",
+                "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/pullsweight-v0.1.1/pullsweight_0.1.1_linux_amd64.zip",
+                "sha256": "263d62d97d94143ce61736b5c47b15cc4390bce256c60f074ebc042528973583"
+              },
+              {
+                "goos": "linux",
+                "goarch": "arm64",
+                "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/pullsweight-v0.1.1/pullsweight_0.1.1_linux_arm64.zip",
+                "sha256": "b6ae8f2274a83ee24b207dff367947fb9cbb540de36bba812ecfd1a2d22446f6"
+              },
+              {
+                "goos": "windows",
+                "goarch": "amd64",
+                "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/pullsweight-v0.1.1/pullsweight_0.1.1_windows_amd64.zip",
+                "sha256": "12308113e95465186c3330c47aea47559bb2a5f661e97421aea6b165b79f2ecf"
+              },
+              {
+                "goos": "windows",
+                "goarch": "arm64",
+                "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/pullsweight-v0.1.1/pullsweight_0.1.1_windows_arm64.zip",
+                "sha256": "c363023efc47ec89985854ccc91705f0f50821c25916bfe3e7404e53a7ffb027"
+              }
+            ]
+          }
+        },
         {
           "version": "0.1.0",
           "install": {

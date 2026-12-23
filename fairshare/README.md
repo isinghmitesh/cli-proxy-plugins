@@ -49,7 +49,7 @@ The core downloads the zip for its own platform from the release that `registry.
 
 Use one route or the other on a machine, not both. Otherwise the core finds two copies of the plugin.
 
-To remove Fair Share, turn it off in the Management Center or set `plugins.configs.fairshare.enabled: false`, then delete the library. The config block and the usage file stay.
+To remove Fair Share, turn it off in the Management Center or set `plugins.configs.fairshare.enabled: false`, then delete the library. The config block and the usage database stay.
 
 ## Managing people
 
@@ -165,7 +165,7 @@ plugins:
   configs:
     fairshare:
       enabled: true
-      data_file: ~/.config/fairshare/usage.jsonl     # the default
+      data_file: ~/.config/fairshare/usage.db     # the default
       public_url: https://proxy.example.com
       agy_model: Gemini 4 Hydrogen (High)            # agy's default model, by label
       agy_models: [claude-opus-5-5, gpt-6.1-sol]      # extra pool models offered in agy
@@ -242,11 +242,33 @@ Each report includes `fable`, whether the person may use Fable, with `fable_spen
 | `request.intercept_before` | Checks limits before the core picks an account. It receives no request body. |
 | `request.complete` | Frees the running-request slot. |
 | `response.intercept_after` | Answers a model-list request that carries `X-Fairshare-Usage` with the caller's usage. It passes every other response on without decoding it. |
-| `usage.handle` | Prices each finished call (see [Model prices](#model-prices)) and appends it to `data_file`. |
+| `usage.handle` | Prices each finished call (see [Model prices](#model-prices)) and adds it to the usage database. |
 
-The usage file keeps 7 days of events. The plugin rewrites it when it loads and after every 1000 events. If the plugin ever errors on a request, the core skips the plugin and lets the request through, so a plugin bug can't block other users.
+If the plugin ever errors on a request, the core skips the plugin and lets the request through, so a plugin bug can't block other users.
 
 The plugin uses the Go standard library plus `gopkg.in/yaml.v3`, and the system's SQLite library when present. It runs one background loop for prices. Its only network connection is the models.dev download, which `price_sync: false` turns off. Teammates' setup commands download the setup scripts from GitHub on their own machines. The usage page loads no external scripts. The C interface follows CLIProxyAPI's `examples/plugin`, ABI version 1.
+
+### Usage history
+
+Fair Share keeps every request in a SQLite database, `usage.db`, and never deletes any. That includes requests by people you later remove. The limits and the page use the last 7 days, which the plugin also holds in memory. The `requests` table has one row per request:
+
+| Column | Holds |
+|---|---|
+| `at` | When the request finished, in Unix milliseconds |
+| `person`, `model` | Who sent it and the model that answered |
+| `cost` | US dollars, at the price when it finished |
+| `input`, `output`, `cache_read`, `cache_write` | Tokens. `input` leaves out both kinds of cache tokens. |
+| `provider`, `account` | The provider and the core's ID for the account that answered. Both are empty for requests from before 0.17.0. |
+
+You can read it while the core runs. This lists each account's dollars per week, with weeks starting on Monday in UTC:
+
+```sh
+sqlite3 -readonly ~/.config/fairshare/usage.db "SELECT date(at / 1000, 'unixepoch', '-6 days', 'weekday 1') AS week, account, round(sum(cost), 2) AS dollars, count(*) AS requests FROM requests GROUP BY week, account ORDER BY week, dollars DESC"
+```
+
+To back it up while the core runs, use `sqlite3 ~/.config/fairshare/usage.db ".backup usage-copy.db"`. A plain copy can miss the newest requests, which SQLite first writes to `usage.db-wal`.
+
+Versions before 0.17.0 kept 7 days in `usage.jsonl`. The plugin copies that file into the database when it starts and leaves it in place. A `data_file` that ends in `.jsonl` still works, and the database goes beside it with the ending `.db`. If the database can't take a request, or the system has no SQLite library, the request is added to the `.jsonl` file, and the next start that can open the database copies it over. A damaged database is renamed to `usage.db.unreadable-<number>` and a new one started.
 
 ## Building and testing
 

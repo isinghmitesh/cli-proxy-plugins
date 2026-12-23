@@ -32,7 +32,7 @@ const (
 	defaultGate5h       = 90
 	defaultGate7d       = 98
 	defaultTieHours     = 12
-	defaultHistoryFile  = "~/.config/bestbefore/history.json"
+	defaultHistoryFile  = "~/.config/bestbefore/history.db"
 )
 
 // rules are the ranking settings.

@@ -307,7 +307,7 @@ func readAppPrices(path string) (map[string]appRow, error) {
 	}
 	defer db.close()
 	rows := map[string]appRow{}
-	err = db.query(appPriceQuery, func(r sqliteRows) {
+	err = db.query(appPriceQuery, func(r sqliteRow) {
 		m := strings.ToLower(strings.TrimSpace(r.text(0)))
 		if m == "" {
 			return

@@ -500,7 +500,7 @@ await test("a week that began minutes ago has no estimate yet", async () => {
   const fresh = { used_percent: 1, running: true, starts_at: at(-20), resets_at: at(10080 - 20), source: "headers", observed_at: at(-1) };
   const body = { ...ranking, history_error: "open /x/history.json.tmp: permission denied", providers: [{ provider: "claude", quota_supported: true, next: "f", places: [{ id: "f", label: "fresh@example.com", group: "ready", week: fresh, five_hour: win(1, 280) }] }] };
   const { out } = await loaded(body);
-  assert.match(out.textContent, /Could not keep the usage history on disk\. open \/x\/history\.json\.tmp: permission denied/);
+  assert.match(out.textContent, /Could not keep the full usage history on disk\. open \/x\/history\.json\.tmp: permission denied/);
   const sum = out.find("sum");
   assert.equal(lines(sum).length, 1);
   assert.equal(sum.findAll(n => n.has("proj")).length, 0, "no projection before an hour of the week");

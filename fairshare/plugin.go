@@ -85,6 +85,9 @@ func handleMethod(method string, body []byte) ([]byte, error) {
 		return okEnvelope(struct{}{})
 	case "plugin.shutdown":
 		stopPriceSync()
+		st.Lock()
+		st.led.close()
+		st.Unlock()
 		return okEnvelope(struct{}{})
 	case "frontend_auth.identifier":
 		return okEnvelope(map[string]string{"identifier": pluginID})
@@ -133,11 +136,12 @@ func configure(body []byte) ([]byte, error) {
 	now := time.Now()
 	st.Lock()
 	defer st.Unlock()
-	if st.led == nil || st.led.path != cfg.dataFile {
+	if st.led == nil || st.led.closed || st.led.path != cfg.dataFile {
 		led, err := loadLedger(cfg.dataFile, now)
 		if err != nil {
 			return nil, err
 		}
+		st.led.close()
 		st.led = led
 	}
 	st.cfg = cfg
@@ -175,7 +179,7 @@ func registration(schema uint32) map[string]any {
 				field("prices", "array", []any{}, "Your own prices per million tokens: match, input, output, cache_read, cache_write. They win over every other price source."),
 				field("price_sync", "boolean", true, "Download model prices from models.dev when the plugin starts, which happens after every EasyCLIProxyAPI update, and once a day. The download sends no usage data."),
 				field("app_prices_db", "string", "", "EasyCLIProxyAPI's usage.db, read (never written) for prices set or synced in the app. Empty means the app's usual folder. off skips it."),
-				field("data_file", "string", "~/.config/fairshare/usage.jsonl", "Where the last 7 days of team usage are kept."),
+				field("data_file", "string", "~/.config/fairshare/usage.db", "The SQLite database that keeps every request. Nothing is deleted from it."),
 				field("public_url", "string", "", "Address teammates use to reach the proxy, for example https://proxy.example.com. Team installers read it with a person's key."),
 				field("agy_model", "string", "", "Default model label setup.sh gives the Antigravity CLI (agy), for example \"Gemini 4 Hydrogen (High)\". Empty, or a model the proxy doesn't list, picks the first of Gemini 4 Hydrogen, Neon, Carbon or 3.8 Flash (High) that it lists."),
 				field("agy_models", "array", []any{}, "Pool model IDs setup.sh adds to agy as extra models, for example claude-opus-5-5 or gpt-6.1-sol."),
@@ -502,6 +506,7 @@ type usageRecord struct {
 	Alias         string
 	ResponseModel string
 	APIKey        string
+	AuthID        string
 	RequestedAt   time.Time
 	Detail        struct {
 		InputTokens         int64
@@ -544,7 +549,8 @@ func handleUsage(body []byte) ([]byte, error) {
 	}
 	p, _ := priceFor(st.cfg, model)
 	cost := (float64(in)*p.Input + float64(out)*p.Output + float64(cr)*p.CacheRead + float64(cw)*p.CacheWrite) / 1e6
-	e := event{T: now.UnixMilli(), User: u.Name, Model: model, Cost: cost, In: in, Out: out, CR: cr, CW: cw}
+	e := event{T: now.UnixMilli(), User: u.Name, Model: model, Cost: cost, In: in, Out: out, CR: cr, CW: cw,
+		Provider: r.Provider, Account: r.AuthID}
 	if err := st.led.add(e, now); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 	}

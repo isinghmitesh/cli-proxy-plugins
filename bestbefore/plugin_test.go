@@ -37,14 +37,16 @@ func call(t *testing.T, method string, body any) env {
 // reaches a real core, with its history file in a temporary folder.
 func register(t *testing.T, yaml string) env {
 	t.Helper()
+	path := filepath.Join(t.TempDir(), "history.db")
 	t.Cleanup(func() {
 		stopPoller()
+		closeHistory()
 		st.Lock()
 		st.configured, st.snap, st.lastErr, st.decisions = false, nil, "", nil
-		st.history, st.historyOpen, st.historyPath, st.historyErr = nil, false, "", ""
+		st.history, st.historyNew, st.historyOpen, st.historyPath, st.historyErr = nil, nil, false, "", ""
 		st.Unlock()
 	})
-	yaml += fmt.Sprintf("\nhistory_file: %q\n", filepath.Join(t.TempDir(), "history.json"))
+	yaml += fmt.Sprintf("\nhistory_file: %q\n", path)
 	return call(t, "plugin.register", map[string]any{"schema_version": 16, "config_yaml": []byte(yaml)})
 }
 
@@ -82,7 +84,7 @@ func TestConfig(t *testing.T) {
 	if s.url != defaultURL || s.refresh != 30*time.Second || s.rules != (rules{gate5h: 90, gate7d: 98, tie: 12 * time.Hour}) {
 		t.Errorf("defaults: %+v", s)
 	}
-	if !filepath.IsAbs(s.historyFile) || !strings.HasSuffix(s.historyFile, filepath.Join(".config", "bestbefore", "history.json")) {
+	if !filepath.IsAbs(s.historyFile) || !strings.HasSuffix(s.historyFile, filepath.Join(".config", "bestbefore", "history.db")) {
 		t.Errorf("default history file: %q", s.historyFile)
 	}
 	s, err = parseConfig([]byte("management_url: https://proxy.example.com/\nrefresh_seconds: 10\ngate_5h: 80\ngate_7d: 95\ntie_hours: 0\nmanagement_key_file: ~/k\nhistory_file: ~/h.json\n"))

@@ -51,6 +51,9 @@ plugins:
         - {name: smoke-off, key: $OFF, disabled: true}
 EOF
 
+# Usage from a version before 0.17.0, which the plugin copies into its database.
+printf '{"t":%s000,"u":"smoke-on","m":"smoke-imported","c":1.25,"in":7}\n' "$(date +%s)" >"$W/usage.jsonl"
+
 "$CORE" -config "$(native "$W/config.yaml")" >"$W/core.log" 2>&1 &
 PID=$!
 stop() {
@@ -101,6 +104,9 @@ echo "ok: the core loaded and registered fairshare"
 
 REQ_HEADER="X-Fairshare-Usage: 1" req GET /v1/models "$ON"
 expect 200 '"smoke-on"' "a team key reads its own usage from the model list"
+case "$BODY" in *'"spend_7d":1.25'*) ;; *) fail "the old usage file's request is not counted: ${BODY:0:600}" ;; esac
+cat "$W"/usage.db* | grep -aqF smoke-imported || fail "the usage database lacks the old usage file's request: $(ls -l "$W")"
+echo "ok: the plugin copied the old usage file into its database"
 grep -qi '^X-Fairshare-Usage: 1' "$W/headers" || fail "the usage answer lacks its X-Fairshare-Usage header"
 
 REQ_HEADER="X-Fairshare-Usage: 1" req GET /v1/models sk-team-notarealkeynotarealkey

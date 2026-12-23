@@ -85,7 +85,7 @@ Version 0.7.0 changed the plugin's ID from `resetfirst` to `bestbefore`. The cor
 
 1. Copy any settings in `plugins.configs.resetfirst` other than `enabled` and `store`, such as `management_key_file`.
 2. Remove the old plugin first, so only one copy picks accounts: `DELETE /v0/management/plugins/resetfirst` with the management key. The core unloads it and deletes its library and its config block.
-3. Keep the charts' last 7 days by moving the old data folder: `mv ~/.config/resetfirst ~/.config/bestbefore`. If `management_key_file` pointed into that folder, change its path to match.
+3. Keep the history by moving the old data folder: `mv ~/.config/resetfirst ~/.config/bestbefore`. If `management_key_file` pointed into that folder, change its path to match.
 4. Install Best Before from the plugin store, then add the settings from step 1 under `plugins.configs.bestbefore`.
 
 New sessions go to the core's own routing between steps 2 and 4. Running sessions keep their account.
@@ -112,7 +112,7 @@ plugins:
 | `gate_5h` | 90 | Percent of the 5-hour window at which an account takes no new sessions. |
 | `gate_7d` | 98 | The same for the weekly window. |
 | `tie_hours` | 12 | Weekly resets this close together count as a tie. 0 turns ties off. |
-| `history_file` | `~/.config/bestbefore/history.json` | Where the plugin keeps the last 7 days of each account's quota use for the status page's charts, so they survive a restart. An absolute path, or one that starts with `~/`. |
+| `history_file` | `~/.config/bestbefore/history.db` | The SQLite database that keeps each account's quota use for good. See [Quota history](#quota-history). An absolute path, or one that starts with `~/`. |
 
 If the plugin has no key, or the key is refused, it leaves every new session to the core and the status page shows the error.
 
@@ -135,7 +135,7 @@ Drag across any chart to zoom into that stretch of time. Double-click the chart 
 
 The page estimates weekly use at reset from use over the last 24 hours. In a week's last day it looks back over as much time as is left, and at least an hour, so a late push shows up. It doesn't look at the last few minutes alone, because providers report whole percents. When the week is younger than that span or the history covers less than half of it, the estimate uses average use since the week began, as it always does for the 5-hour window. After a used reset, the week counts as beginning at the refill. An estimate needs a reset time and at least an hour of a weekly window or five minutes of a 5-hour window, and until then the charts draw only what was measured. To predict a switch, the plugin ranks the accounts again at each known reset, each banked reset's expiry and each estimated gate crossing. It doesn't predict when a new window will start after a reset.
 
-`GET /v0/management/bestbefore/ranking` requires the management key. Each window can include `source`, `observed_at`, `pace_per_hour`, `gate_at` and `projected_unused_percent`. The provider's `projected_switch` gives the time, cause and destination when the plugin can predict a change. A failed check adds `usage_error` and `retry_at` to that account. An account with banked resets has `resets`, each with `expires_at`, an `action` (`use`, `burn`, `save`, `low` or `scoped`), `use_by`, `worth_percent` and `best_worth_percent`. `use_up_by` is the deadline a reset gives the account in the order. Each account's `history` holds up to 7 days of `[unix seconds, weekly %, 5-hour %]` readings: one per 10 minutes for the last day and one per half hour before that. The plugin keeps them in `history_file`, so a restart keeps them. `history_error` says why the file couldn't be read or written.
+`GET /v0/management/bestbefore/ranking` requires the management key. Each window can include `source`, `observed_at`, `pace_per_hour`, `gate_at` and `projected_unused_percent`. The provider's `projected_switch` gives the time, cause and destination when the plugin can predict a change. A failed check adds `usage_error` and `retry_at` to that account. An account with banked resets has `resets`, each with `expires_at`, an `action` (`use`, `burn`, `save`, `low` or `scoped`), `use_by`, `worth_percent` and `best_worth_percent`. `use_up_by` is the deadline a reset gives the account in the order. Each account's `history` holds up to 7 days of `[unix seconds, weekly %, 5-hour %]` readings: one per 10 minutes for the last day and one per half hour before that. They come from the [history database](#quota-history), which has more. `history_error` says why it couldn't be read or written.
 
 ## Limits
 
@@ -156,9 +156,30 @@ A separate worker asks the core to fetch usage through [the upstream management 
 
 A failed request, including HTTP 404 or an unreadable response, leaves existing readings intact. The worker doubles that account's retry delay after each failure up to an hour, or the configured interval if longer. Header reads continue while the worker waits.
 
-The poller records each account's use at every read. A read in the same 10 minutes as the last sample replaces it, and readings older than a day thin out to the last one in each half hour. When it adds a sample, it rewrites `history_file`: a temporary file in the same folder, renamed over the old one, outside the lock that answers the core. Shutdown writes it once more. At startup the plugin loads the file and drops what is older than 7 days.
+The poller records each account's use at every read. The charts use 7 days of it, held in memory. There a read in the same 10 minutes as the last sample replaces it, and readings older than a day thin out to the last one in each half hour. The [history database](#quota-history) gets the first read in every 10 minutes and every read where the use changed, outside the lock that answers the core. If a write fails, the samples wait in memory for the next one. At startup the plugin loads the last 7 days.
 
 The plugin uses the Go standard library plus `gopkg.in/yaml.v3`. It connects only to `management_url`. The status page loads nothing from other sites. Its design began in [design/mockups](../design/mockups), where `bestbefore-status.html` draws an earlier version from sample data. The C interface follows CLIProxyAPI's `examples/plugin`, ABI version 1.
+
+### Quota history
+
+Best Before keeps every sample in a SQLite database, `history.db`, and never deletes any. That includes accounts you later remove from the core. The `samples` table has these columns:
+
+| Column | Holds |
+|---|---|
+| `account` | The core's ID for the account |
+| `at` | When the plugin read it, in Unix seconds |
+| `week`, `short` | Percent used in the weekly and 5-hour windows, or null when the provider didn't report the window |
+| `week_resets_at`, `short_resets_at` | When each window resets, in Unix seconds. Null when no window is running, and for samples from before 0.10.0. |
+
+You can read it while the core runs. This lists the highest use each account reached before each weekly reset:
+
+```sh
+sqlite3 -readonly ~/.config/bestbefore/history.db "SELECT account, date(week_resets_at, 'unixepoch') AS resets, max(week) AS percent_used FROM samples WHERE week_resets_at IS NOT NULL GROUP BY account, resets ORDER BY resets, account"
+```
+
+To back it up while the core runs, use `sqlite3 ~/.config/bestbefore/history.db ".backup history-copy.db"`. A plain copy can miss the newest samples, which SQLite first writes to `history.db-wal`.
+
+Versions before 0.10.0 kept 7 days in `history.json`. The plugin copies that file into the database when it starts and leaves it in place. A `history_file` that ends in `.json` still works, and the database goes beside it with the ending `.db`. A damaged database is renamed to `history.db.unreadable-<number>` and a new one started. The plugin uses the SQLite library that comes with the system: `/usr/lib/libsqlite3.dylib`, `libsqlite3.so.0` or `winsqlite3.dll`. On a system without one it keeps only the last 7 days, in the `.json` file, and the status page says so.
 
 ## Building and testing
 
@@ -173,7 +194,7 @@ go build -trimpath -buildmode=c-shared -o bestbefore.dylib .   # bestbefore.so o
 bash scripts/smoke.sh /path/to/cli-proxy-api bestbefore.dylib darwin arm64
 ```
 
-The smoke test gives the core three Claude API keys pointed at [scripts/mock](scripts/mock/main.go), which answers with the key that served the request. The mock also plays the management API. It supplies the first winning account's quota only through `api-call`, then sends newer headers that put the account over its gate. It checks that new sessions bind to the account the plugin ranks first, that a running session keeps its account after the ranking changes, that the next new session moves, and that `history_file` holds every account's history. The mock also serves the repository's `registry.json` to the core's plugin store, which checks it the way a real install would. Nothing leaves the machine.
+The smoke test gives the core three Claude API keys pointed at [scripts/mock](scripts/mock/main.go), which answers with the key that served the request. The mock also plays the management API. It supplies the first winning account's quota only through `api-call`, then sends newer headers that put the account over its gate. It checks that new sessions bind to the account the plugin ranks first, that a running session keeps its account after the ranking changes, that the next new session moves, and that the history database holds every account's history and what an old history file had. The mock also serves the repository's `registry.json` to the core's plugin store, which checks it the way a real install would. Nothing leaves the machine.
 
 [The build workflow](../.github/workflows/bestbefore.yml) runs all of this on every platform. Pushing a tag such as `bestbefore-v1.2.3` publishes a release and adds that version to the repository's `registry.json`.
 

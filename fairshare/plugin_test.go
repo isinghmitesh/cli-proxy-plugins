@@ -58,7 +58,10 @@ users:
 	if !strings.Contains(extra, "app_prices_db:") {
 		yml += "\napp_prices_db: off"
 	}
+	st.led.close()
 	st.led = nil
+	// Windows can't delete the folder while the database is open.
+	t.Cleanup(func() { st.led.close() })
 	st.active = map[string]activeRequest{}
 	st.recent = map[string][]time.Time{}
 	st.seenUsage = map[string]time.Time{}
@@ -250,6 +253,7 @@ func TestLedgerSurvivesReload(t *testing.T) {
 	setup(t, "")
 	usage(t, "fairshare:alice", "x1", "claude-sonnet-5-5", 100_000, 0) // $0.20
 	path := st.led.path
+	st.led.close()
 	st.led = nil
 	call(t, "plugin.reconfigure", map[string]any{"config_yaml": []byte("data_file: " + path + "\nusers: [{name: alice, key: " + aliceKey + "}]"), "schema_version": 13})
 	if c, n := st.led.spend("alice", window7d, time.Now()); n != 1 || c < 0.199 || c > 0.201 {

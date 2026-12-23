@@ -75,6 +75,9 @@ plugins:
       history_file: "$(native "$W/history.json")"
 EOF
 
+# History from a version before 0.10.0, which the plugin copies into its database.
+printf '{"accounts":{"smoke-imported":[[%s,12,3]]}}' "$(date +%s)" >"$W/history.json"
+
 "$MOCK_BIN" -listen "127.0.0.1:$MPORT" -key "$MGMT" -registry "$(native "$(cd .. && pwd)/registry.json")" >"$W/mock.log" 2>&1 &
 MOCK_PID=$!
 "$CORE" -config "$(native "$W/config.yaml")" >"$W/core.log" 2>&1 &
@@ -219,14 +222,16 @@ decisions
 [ "$(js 'd.decisions[0].chosen')" = "${IDS[0]}" ] || fail "the plugin should have chosen ${IDS[0]}: ${BODY:0:400}"
 echo "ok: a new session went to the next account ($SERVED)"
 
-# Each account's quota history goes to history_file, so the status page's
-# charts survive a restart. An account's first reading is written at once.
-history_has() { node -e 'const fs = require("fs"); const h = fs.existsSync(process.argv[1]) ? JSON.parse(fs.readFileSync(process.argv[1], "utf8")).accounts || {} : {}; process.stdout.write(String(process.argv.slice(2).every(id => (h[id] || []).length > 0)))' "$(native "$W/history.json")" "$@"; }
+# Each account's quota history goes to the SQLite database beside
+# history_file, and an account's first reading is written at once. SQLite
+# stores text as it is, so the account IDs can be found in its files.
+history_has() { for id in "$@"; do cat "$W"/history.db* 2>/dev/null | grep -aqF "$id" || return 1; done; }
 for _ in $(seq 1 20); do
-  [ "$(history_has "${IDS[@]}")" = true ] && break
+  history_has "${IDS[@]}" && break
   sleep 1
 done
-[ "$(history_has "${IDS[@]}")" = true ] || fail "the history file should hold all three accounts: $(cat "$W/history.json" 2>&1 | head -c 600)"
-echo "ok: the plugin keeps each account's quota history in its history file"
+history_has "${IDS[@]}" || fail "the history database should hold all three accounts: $(ls -l "$W" 2>&1)"
+history_has smoke-imported || fail "the history database lacks the old history file's account"
+echo "ok: the plugin keeps each account's quota history in its database and copied the old history file"
 
 echo "smoke test passed on $OS/$ARCH"

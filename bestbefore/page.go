@@ -1563,7 +1563,7 @@ function render(d) {
   const ctx = { d, now, ranked, ids: identities(d), gap: Math.max(45 * M, 1500 * (d.rules.refresh_seconds || 30)) };
   out.replaceChildren();
   if (d.error) out.append(div("alert", "Could not update the account list. " + d.error));
-  if (d.history_error) out.append(div("alert", "Could not keep the usage history on disk. " + d.history_error));
+  if (d.history_error) out.append(div("alert", "Could not keep the full usage history on disk. " + d.history_error));
   if (!d.fetched_at) out.append(div("alert", "Waiting for the first account list. The core decides for now."));
   else if (d.stale) out.append(div("alert", "The last account list is too old. The core decides until the next successful read."));
   if (d.fetched_at && !r.read) out.append(div("alert", "Could not read the core's routing settings. These picks assume session affinity is on. " + (r.error || "")));

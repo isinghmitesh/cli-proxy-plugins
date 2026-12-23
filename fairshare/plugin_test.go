@@ -901,6 +901,26 @@ func TestTeamReport(t *testing.T) {
 	}
 }
 
+// The page colors people by their place in the config, also when it draws an
+// answer it kept, so the answer has to have that place. A teammate has no use
+// for it.
+func TestOrder(t *testing.T) {
+	setup(t, "")
+	usage(t, "fairshare:bob", "b1", "claude-sonnet-5-5", 100_000, 0)
+	_, fields := admin(t)
+	var users []memberReport
+	if err := json.Unmarshal(fields["users"], &users); err != nil || len(users) != 2 {
+		t.Fatalf("users: %s", fields["users"])
+	}
+	if users[0].Name != "bob" || users[0].Order != 1 || users[1].Name != "alice" || users[1].Order != 0 {
+		t.Errorf("want bob first with order 1, then alice with 0: %s", fields["users"])
+	}
+	raw, _ := base64.StdEncoding.DecodeString(fmt.Sprint(modelList(t, "model_list", "fairshare:bob", true)["Body"]))
+	if !strings.Contains(string(raw), `"name":"bob"`) || strings.Contains(string(raw), `"order"`) {
+		t.Errorf("a teammate's own answer: %s", raw)
+	}
+}
+
 func TestNo30DaysWithoutSQLite(t *testing.T) {
 	had := hasSQLite()
 	sqliteAvailable = false

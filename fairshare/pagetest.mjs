@@ -1,8 +1,8 @@
 import fs from "node:fs";
 const src = fs.readFileSync(process.argv[2], "utf8");
-// The plugin fills in {{scripts}} when it serves the page.
-const SCRIPTS = "https://raw.githubusercontent.com/isinghmitesh/cli-proxy-plugins/fairshare-v9.9.9/fairshare/";
-const js = src.slice(src.indexOf("<script>") + 8, src.indexOf("</script>")).replace("{{scripts}}", SCRIPTS);
+// The plugin fills in {{scripts}} and {{version}} when it serves the page.
+const SCRIPTS = "https://raw.githubusercontent.com/isinghmitesh/cli-proxy-plugins/fairshare-v9.9.9/fairshare/", VERSION = "9.9.9";
+const js = src.slice(src.indexOf("<script>") + 8, src.indexOf("</script>")).replace("{{scripts}}", SCRIPTS).replaceAll("{{version}}", VERSION);
 
 // The element that last took focus.
 let focused = null;
@@ -23,15 +23,25 @@ class Node_ {
   replaceWith(n) { const p = this.parent; if (!p) return; const i = p.children.indexOf(this); p.children[i] = n; n.parent = p; }
   get text() { return (this.textContent || "") + this.children.map(c => c.text).join(""); }
   find(pred) { if (pred(this)) return this; for (const c of this.children) { const r = c.find?.(pred); if (r) return r; } return null; }
-  // Only tag names, which is all the page asks for.
-  querySelector(tag) { for (const c of this.children) { const r = c.find?.(n => n.tagName === tag); if (r) return r; } return null; }
+  // Tag names, classes and :focus-visible, which is all the page asks for.
+  matches(s) { return s.split(", ").some(x => x === ":focus-visible" ? !!this.ring : x[0] === "." ? String(this.className || "").split(" ").includes(x.slice(1)) : this.tagName === x); }
+  closest(s) { for (let n = this; n; n = n.parent) if (n.matches(s)) return n; return null; }
+  querySelectorAll(s) { return all(this, n => n !== this && n.matches(s)); }
+  querySelector(s) { return this.querySelectorAll(s)[0] || null; }
 }
-function makeEnv({ stored, usageStatus = 200, putStatus = 200, weakEtag = false, conflict = false, users, me, accepted = true, prices, prefs = {}, framed = false, sized, top = {} }) {
-  const ids = {};
-  for (const id of ["signin", "key", "admin", "msg", "out", "editor", "who", "bar", "updated", "refresh", "signout"]) ids[id] = Object.assign(new Node_(id), { id });
+function makeEnv({ stored, usageStatus = 200, putStatus = 200, weakEtag = false, conflict = false, users, me, accepted = true, prices, prefs = {}, framed = false, sized, top = {}, last, fullStorage = false, now = Date.now(), hidden = false, faults = {} }) {
+  // The page's clock. Tests move it.
+  const clock = { now };
+  class Clock extends Date { constructor(...a) { super(...(a.length ? a : [clock.now])); } static now() { return clock.now; } }
+  // faults says what requests do, by path: "down", an HTTP status, a promise to
+  // wait for, { body: promise } to answer and send the body later, or "hang" to
+  // never answer.
+  const ids = {}, hanging = [];
+  for (const id of ["signin", "key", "admin", "msg", "out", "editor", "who", "bar", "updated", "next", "ring", "words", "left", "refresh", "signout"]) ids[id] = Object.assign(new Node_(id), { id });
   const calls = [];
   const cfg = { enabled: true, limit_5h: 40, limit_7d: 400, users: [{ name: "alice", key: "k".repeat(30) }] };
-  const store = { ...(stored === undefined ? {} : { "cli-proxy-auth": stored }), ...prefs };
+  ids.bar.hidden = ids.next.hidden = true;
+  const store = { ...(stored === undefined ? {} : { "cli-proxy-auth": stored }), ...(last === undefined ? {} : { "fairshare-last": typeof last === "string" ? last : JSON.stringify(last) }), ...prefs };
   const handlers = {}, copied = [];
   const media = { matches: false, addEventListener: (event, fn) => { handlers[event] = fn; } };
   const history = { as_of_ms: 1700000250000, costs_15m: [...Array(96).fill(0), 1], requests_15m: [...Array(96).fill(0), 1], series_end_ms: 1700000400000, bucket_seconds: 600,
@@ -39,17 +49,24 @@ function makeEnv({ stored, usageStatus = 200, putStatus = 200, weakEtag = false,
   const env = {
     window: Object.assign({ addEventListener: (event, fn) => { handlers[event] = fn; } }, framed ? { top: {} } : {}),
     matchMedia: () => media,
+    Date: Clock,
     document: {
-      documentElement: new Node_("html"),
+      documentElement: new Node_("html"), hidden,
+      addEventListener: (event, fn) => { handlers[event] = fn; },
       querySelector: s => { const id = s.slice(1); if (ids[id]) return ids[id]; return ids.out.find(n => n.id === id); },
       createElement: tag => new Node_(tag),
       createElementNS: (ns, tag) => new Node_(tag),
     },
-    localStorage: { getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } },
+    localStorage: { getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { if (fullStorage) throw new Error("QuotaExceededError"); store[k] = String(v); }, removeItem: k => { delete store[k]; } },
     location: { origin: "http://127.0.0.1:8317", host: "127.0.0.1:8317", pathname: "/v0/resource/plugins/fairshare/usage", href: "http://127.0.0.1:8317/v0/resource/plugins/fairshare/usage" },
     fetch: async (path, opts = {}) => {
       calls.push({ path, method: opts.method || "GET", ifMatch: opts.headers?.["If-Match"], auth: opts.headers?.Authorization, usage: opts.headers?.["X-Fairshare-Usage"], body: opts.body });
-      const resp = (status, body, headers = {}) => ({ ok: status < 300, status, json: async () => body, text: async () => JSON.stringify(body), headers: { get: h => headers[h] || null } });
+      const resp = (status, body, headers = {}) => ({ ok: status < 300, status, json: async () => { await faults[path]?.body; return body; }, text: async () => JSON.stringify(body), headers: { get: h => headers[h] || null } });
+      const fault = faults[path];
+      if (fault === "down") throw new TypeError("Failed to fetch");
+      if (typeof fault === "number") return resp(fault, { error: "bad" });
+      if (fault === "hang") await new Promise((_, stop) => hanging.push({ ends: opts.signal.ends, stop }));
+      await fault;
       // The plugin answers a Fair Share key's model-list request with that
       // person's usage. Other keys the core accepts get the plain model list.
       if (path === "/v1/models") {
@@ -71,14 +88,17 @@ function makeEnv({ stored, usageStatus = 200, putStatus = 200, weakEtag = false,
     },
     navigator: { clipboard: { writeText: async value => copied.push(value) }, userAgent: "TestAgent/1.0" },
     crypto: { getRandomValues: a => a.fill(171) },
+    AbortSignal: { timeout: ms => ({ ends: clock.now + ms }) },
     structuredClone, setTimeout: (f) => f(), setInterval: (fn, ms) => { handlers.tick = fn; handlers.delay = ms; }, confirm: () => accepted, console, ...(sized ? { ResizeObserver: sized } : {}),
   };
-  return { env, ids, calls, handlers, cfg, store, media, copied };
+  // Lets time pass the way a browser does, with a tick each second.
+  const pass = async ms => { for (const end = clock.now + ms; clock.now < end;) { clock.now = Math.min(end, clock.now + 1000); for (const h of hanging) if (h.ends <= clock.now) h.stop(new Error("timed out")); handlers.tick(); await flush(); } };
+  return { env, ids, calls, handlers, cfg, store, media, copied, clock, pass, faults };
 }
 async function run(name, opts, check) {
   focused = null;
   const ctx = makeEnv(opts), { env } = ctx;
-  const fn = new Function(...Object.keys(env), js + "\n;return { addUser, refresh, invalid, stateOf, level, saveDefaults };");
+  const fn = new Function(...Object.keys(env), js + "\n;return { addUser, refresh: load, invalid, stateOf, level, saveDefaults };");
   const api = fn(...Object.values(env));
   await new Promise(r => setImmediate(r)); await new Promise(r => setImmediate(r));
   try { await check({ ...ctx, api }); console.log("PASS", name); }
@@ -88,6 +108,10 @@ const assert = (c, m) => { if (!c) throw new Error(m); };
 const MK = JSON.stringify({ state: { managementKey: "mgmt-key-123" }, version: 0 });
 
 const flush = () => new Promise(r => setImmediate(r));
+const MINUTE = 60000;
+// What the header says about the next refresh. Empty while it's hidden.
+const timer = ids => ids.bar.hidden || ids.next.hidden ? "" : ids.words.textContent + ids.left.textContent;
+const reads = calls => calls.filter(c => c.path === "/v0/management/fairshare/usage" || c.path === "/v1/models").length;
 const button = (ids, label) => ids.out.find(n => n.tagName === "button" && n.text === label);
 // The dialog: what is in it while open, a box by its label, and the ways to close it.
 const inDlg = (ids, pred) => ids.editor.open ? ids.editor.find(pred) : null;
@@ -519,6 +543,22 @@ await run("a conflict keeps the dialog and its edits", { stored: MK, conflict: t
   await submit(ids);
   assert(ids.editor.open && alertText(ids).includes("changed somewhere else") && dlgBox(ids, "5-hour limit ($)").value === "75", "alert: " + alertText(ids));
 });
+// After a conflict the page has the new config, and the dialog still shows the
+// old limits. The next Save must not write those back.
+await run("a save leaves limits that changed somewhere else alone", { stored: MK }, async ({ ids, cfg, calls }) => {
+  button(ids, "Edit").onclick();
+  Object.assign(cfg.users[0], { limit_7d: 500, disabled: true });
+  dlgBox(ids, "5-hour limit ($)").value = "60";
+  await submit(ids);
+  const [alice] = cfg.users;
+  assert(alice.limit_5h === 60 && alice.limit_7d === 500 && alice.disabled, "alice: " + JSON.stringify({ ...alice, key: "" }));
+  button(ids, "Defaults").onclick();
+  Object.assign(cfg, { limit_7d: 800, fable: false });
+  dlgBox(ids, "5-hour limit ($)").value = "50";
+  await submit(ids);
+  const sent = JSON.parse(calls.findLast(c => c.method === "PUT").body);
+  assert(sent.limit_5h === 50 && sent.limit_7d === 800 && sent.fable === false, "defaults: " + JSON.stringify({ ...sent, users: 0 }));
+});
 await run("a second Save or Escape while saving does nothing", { stored: MK }, async ({ ids, calls }) => {
   button(ids, "Edit").onclick();
   dlgBox(ids, "5-hour limit ($)").value = "75";
@@ -529,14 +569,14 @@ await run("a second Save or Escape while saving does nothing", { stored: MK }, a
   await first; await second;
   assert(puts(calls) === 1 && !ids.editor.open, "saved twice, or stayed open");
 });
-await run("minute refresh waits while the dialog is open", { stored: MK }, async ({ ids, calls, handlers }) => {
+await run("a refresh that is due waits while the dialog is open", { stored: MK }, async ({ ids, calls, pass }) => {
   const before = calls.length;
   limitButton(ids, "Change alice's 5h limit").onclick();
-  handlers.tick();
-  assert(calls.length === before && ids.editor.open, "refreshed under the dialog");
+  await pass(25 * MINUTE);
+  assert(calls.length === before && ids.editor.open && timer(ids) === "Refresh due", "refreshed under the dialog, or " + timer(ids));
   dlgButton(ids, "Cancel").onclick();
-  handlers.tick(); await flush();
-  assert(calls.length > before, "refresh did not resume after Cancel");
+  await pass(1000);
+  assert(calls.length === before + 2 && timer(ids) === "Next refresh in 10:00", "refresh did not follow Cancel: " + timer(ids));
 });
 await run("turn Fable off for one person and give them a Fable limit", { stored: MK }, async ({ ids, cfg }) => {
   const fable = () => dlgCheck(ids, "Fable allowed");
@@ -765,18 +805,6 @@ await run("panel theme and system changes", {}, async ({ env, store, handlers, m
   media.matches = true; handlers.change();
   assert(current() === "dark", "OS change ignored");
 });
-await run("minute refresh pauses while hidden, editing, focused or busy", { stored: MK }, async ({ ids, calls, handlers, env }) => {
-  const doc = env.document, before = calls.length;
-  assert(handlers.delay === 60000, "wrong refresh interval");
-  doc.hidden = true; handlers.tick(); doc.hidden = false;
-  doc.activeElement = { tagName: "INPUT" }; handlers.tick(); doc.activeElement = null;
-  button(ids, "Defaults").onclick(); handlers.tick(); dlgButton(ids, "Cancel").onclick();
-  button(ids, "+ Add person").onclick(); handlers.tick(); escape(ids);
-  assert(calls.length === before, "refreshed while paused");
-  handlers.tick(); handlers.tick(); await flush();
-  assert(calls.length === before + 2, "expected one usage and config refresh");
-});
-
 const synced = new Date().toISOString();
 const priceData = (over = {}) => ({
   models_dev: { enabled: true, synced_at: synced, models: 312 }, app: { enabled: true, found: true, models: 0 },
@@ -860,15 +888,12 @@ await run("the dollars read as use at API prices, not as money spent", { stored:
   burnButton(ids, "5-hour limit").onclick();
   assert(shown(burnOf(ids)).includes("Used in the 5 hours before, at API prices"), "5h burn-up key");
 });
-await run("an eye button explains API prices on focus, hover and tap", { stored: MK, users: team }, async ({ ids, calls, handlers }) => {
+await run("an eye button explains API prices on focus, hover and tap", { stored: MK, users: team }, async ({ ids }) => {
   const eye = eyes(totals(ids))[0], pop = popOf(eye), box = eye.parent;
   assert(eye.tagName === "button" && eye.type === "button" && eye.ariaLabel === "About API prices" && eye["aria-describedby"] === pop.id && pop.role === "tooltip", "not reachable by keyboard or screen reader");
   assert(pop.text === "What this use would cost at the providers' pay-per-token prices. The team pays for subscriptions instead.", "words: " + pop.text);
   eye.onclick();
   assert(box.className === "about open", "a tap should open it");
-  const before = calls.length;
-  handlers.tick(); await flush();
-  assert(calls.length === before, "a refresh closed it while someone was reading");
   eye.onclick();
   assert(box.className === "about", "a second tap should close it");
   eye.onclick(); eye.onblur();
@@ -1006,7 +1031,7 @@ await run("the 7d limit wins when it comes before the 5h limit", {}, async ({ ap
 // ---------- who and what ----------
 const shareOf = (ids, title) => ids.out.find(n => n.tagName === "h3" && n.text === title)?.parent;
 const labels = bar => bar.find(n => n.className === "parts").children.map(n => n.text);
-await run("the team view splits the last 7 days by person and by model", { stored: MK, sized: Sized, users: [burner("alice", { spend_7d: 60 }), burner("bob", { spend_7d: 120 })], top: {
+await run("the team view splits the last 7 days by person and by model", { stored: MK, sized: Sized, users: [burner("alice", { spend_7d: 60, order: 0 }), burner("bob", { spend_7d: 120, order: 4 })], top: {
   unlisted: { cost_5h: 5, cost_7d: 20, requests_7d: 4, caching_saved_7d: 0 },
   by_model: [{ model: "small", cost_7d: 1, requests_7d: 90 }, { model: "<img src=x onerror=alert(1)>", cost_7d: 199, requests_7d: 9 }, { model: "free", cost_7d: 0, requests_7d: 2 }] } }, async ({ ids, api }) => {
   const people_ = shareOf(ids, "Last 7 days by person"), models = shareOf(ids, "Last 7 days by model");
@@ -1014,7 +1039,7 @@ await run("the team view splits the last 7 days by person and by model", { store
   assert(labels(models).join("|") === "<img src=x onerror=alert(1)> $199.00 100%|small $1.00 <1%", labels(models).join("|"));
   assert(!ids.out.find(n => n.tagName === "img") && !/innerHTML|insertAdjacentHTML|document\.write/.test(js), "server text could become markup");
   assert(parts(people_).map(grow).join() === "60,30,10", "widths: " + parts(people_).map(grow));
-  // The first person in the config has the first burn-up color. bob isn't in this config.
+  // The first person in the config has the first burn-up color. bob is the fifth, so he is gray.
   assert(parts(people_)[1].style.startsWith("--k:var(--c1);") && pickOf(ids, "alice").style === "--k:var(--c1)" && parts(people_)[0].style.startsWith("--k:var(--muted);"), "colors differ from the burn-up");
   assert(shown(totals(ids)).includes("Plus $5.00 by keys not on the list") && shown(totals(ids)).includes("Plus $20.00 by keys not on the list"), "the total and the bar disagree: " + shown(totals(ids)));
   const picker = byTag(ids, "select");
@@ -1049,4 +1074,271 @@ await run("signing out forgets the team's numbers", { stored: MK, users: team, t
   ids.signout.listeners.click();
   ids.key.value = "sk-team-abc"; ids.admin.checked = false; ids.signin.listeners.submit({ preventDefault() {} }); await flush(); await flush();
   assert(ids.who.textContent === "zoe" && !paidBox(ids) && !shareOf(ids, "Last 7 days by model"), "team numbers left for a teammate");
+});
+
+// ---------- when the page reads ----------
+const USAGE = "/v0/management/fairshare/usage", CONFIG = "/v8/management/config/plugins/configs/fairshare";
+const NOON = new Date(2026, 11, 23, 14, 32).getTime();
+const signIn = async (ids, key, admin) => { ids.key.value = key; ids.admin.checked = admin; ids.signin.listeners.submit({ preventDefault() {} }); await flush(); await flush(); };
+const kept = store => store["fairshare-last"] && JSON.parse(store["fairshare-last"]);
+const answer = (cost = 7) => ({ users: [{ ...seriesUser("alice", 1), order: 1, spend_7d: cost }, { ...seriesUser("bob", 1), order: 0 }] });
+const copy = (age, extra = {}) => ({ version: VERSION, at: NOON - age, data: answer(), ...extra });
+const chartOf = ids => ids.out.find(n => n.className === "plots");
+
+await run("the page reads by itself every 10 minutes and counts down to it", { stored: MK, now: NOON }, async ({ ids, calls, pass, handlers }) => {
+  assert(handlers.delay === 1000 && reads(calls) === 1 && ids.updated.textContent === "Updated 14:32", "start: " + handlers.delay + ", " + ids.updated.textContent);
+  assert(timer(ids) === "Next refresh in 10:00" && ids.ring["stroke-dasharray"] === "100.0 100", "start: " + timer(ids));
+  await pass(139000);
+  assert(timer(ids) === "Next refresh in 7:41" && ids.ring["stroke-dasharray"] === "76.8 100", timer(ids) + ", ring " + ids.ring["stroke-dasharray"]);
+  await pass(10 * MINUTE - 139000 - 1000);
+  assert(reads(calls) === 1 && timer(ids) === "Next refresh in 0:01", "read early: " + reads(calls) + ", " + timer(ids));
+  await pass(1000);
+  assert(reads(calls) === 2 && timer(ids) === "Next refresh in 10:00" && ids.updated.textContent === "Updated 14:42", "at 10 minutes: " + reads(calls) + ", " + timer(ids));
+  await pass(60 * MINUTE);
+  assert(reads(calls) === 8, "in the next hour: " + reads(calls));
+});
+await run("typed keys get the timer and no copy", { now: NOON, last: copy(MINUTE) }, async ({ ids, calls, pass, store }) => {
+  assert(!kept(store) && timer(ids) === "" && ids.bar.hidden, "a load without a key kept the copy, or shows a timer");
+  for (const [key, admin] of [["sk-team-abc", false], ["typed-admin", true]]) {
+    const before = reads(calls);
+    await signIn(ids, key, admin);
+    assert(timer(ids) === "Next refresh in 10:00" && reads(calls) === before + 1, key + ": " + timer(ids));
+    await pass(10 * MINUTE);
+    assert(reads(calls) === before + 2 && !("fairshare-last" in store), key + ": " + reads(calls) + " reads, copy " + store["fairshare-last"]);
+    ids.signout.listeners.click();
+    assert(timer(ids) === "" && ids.next.hidden, "timer on the sign-in form");
+  }
+  await pass(20 * MINUTE);
+  assert(reads(calls) === 4, "read without a key");
+});
+await run("Refresh reads at once and starts the 10 minutes again", { stored: MK, now: NOON }, async ({ ids, calls, pass, faults }) => {
+  await pass(4 * MINUTE);
+  let go;
+  faults[USAGE] = new Promise(r => { go = r; });
+  ids.refresh.listeners.click(); await flush();
+  assert(reads(calls) === 2 && timer(ids) === "Refreshing...", "during the read: " + timer(ids));
+  ids.refresh.listeners.click(); await pass(2000);
+  assert(reads(calls) === 2, "a second click read twice");
+  go(); await flush(); await flush();
+  assert(timer(ids) === "Next refresh in 10:00" && ids.updated.textContent === "Updated 14:36", "after: " + timer(ids) + ", " + ids.updated.textContent);
+  await pass(10 * MINUTE - 1000);
+  assert(reads(calls) === 2, "read before the 10 minutes");
+});
+await run("a hidden tab reads when it's shown again", { stored: MK, now: NOON }, async ({ ids, calls, pass, env, handlers }) => {
+  env.document.hidden = true;
+  await pass(30 * MINUTE);
+  assert(reads(calls) === 1, "read while hidden");
+  env.document.hidden = false;
+  handlers.visibilitychange(); await flush(); await flush();
+  assert(reads(calls) === 2 && ids.updated.textContent === "Updated 15:02", "not on show: " + reads(calls));
+  env.document.hidden = true; await pass(MINUTE); env.document.hidden = false;
+  handlers.visibilitychange(); await flush();
+  assert(reads(calls) === 2 && timer(ids) === "Next refresh in 9:00", "showing the tab read early: " + timer(ids));
+});
+await run("a failed read keeps the numbers and tries again after a minute", { stored: MK, now: NOON }, async ({ ids, calls, pass, faults, store }) => {
+  for (const [fault, why] of [["down", "Check the connection and try again."], [502, "The proxy answered HTTP 502."], [404, "The proxy answered HTTP 404."]]) {
+    const before = reads(calls), at = ids.updated.textContent;
+    faults[USAGE] = fault;
+    ids.refresh.listeners.click(); await flush(); await flush();
+    assert(ids.msg.className === "err" && ids.msg.textContent === "Could not load usage. " + why + " These numbers are from " + at.slice(8) + ".", ids.msg.textContent);
+    assert(ids.out.text.includes("People") && ids.updated.textContent === at && timer(ids) === "Next refresh in 1:00" && kept(store), "lost the page: " + timer(ids));
+    await pass(MINUTE - 1000);
+    assert(reads(calls) === before + 1, fault + ": tried again early");
+    delete faults[USAGE];
+    await pass(1000);
+    assert(reads(calls) === before + 2 && timer(ids) === "Next refresh in 10:00" && !ids.msg.textContent, fault + ": " + timer(ids) + ", " + ids.msg.textContent);
+  }
+});
+await run("a read that hangs ends after 30 seconds", { stored: MK, now: NOON }, async ({ ids, calls, pass, faults }) => {
+  faults[USAGE] = "hang";
+  ids.refresh.listeners.click(); await pass(29000);
+  assert(timer(ids) === "Refreshing...", "after 29 seconds: " + timer(ids));
+  delete faults[USAGE];
+  await pass(1000);
+  assert(timer(ids) === "Next refresh in 1:00" && ids.msg.textContent.startsWith("Could not load usage."), "after 30: " + timer(ids) + ", " + ids.msg.textContent);
+  await pass(MINUTE);
+  assert(reads(calls) === 3 && timer(ids) === "Next refresh in 10:00", "a minute later: " + reads(calls) + " reads, " + timer(ids));
+});
+await run("setting the computer's clock back doesn't stop the timer", { stored: MK, now: NOON }, async ({ ids, calls, pass, clock }) => {
+  await pass(2 * MINUTE);
+  ids.out.listeners.pointermove({ target: chartOf(ids), pointerType: "mouse" }); // and the mouse stays there
+  clock.now -= 60 * MINUTE;
+  await pass(1000);
+  assert(reads(calls) === 2 && timer(ids) === "Next refresh in 10:00" && ids.updated.textContent === "Updated 13:34", reads(calls) + " reads, " + timer(ids) + ", " + ids.updated.textContent);
+});
+await run("a failed first read tries again by itself for the Management Center's key", { stored: MK, now: NOON, faults: { [USAGE]: "down" } }, async ({ ids, calls, pass, faults }) => {
+  assert(ids.signin.hidden && !ids.bar.hidden && timer(ids) === "" && ids.msg.textContent === "Could not load usage. Check the connection and try again.", "after the failure: " + ids.msg.textContent);
+  delete faults[USAGE];
+  await pass(MINUTE - 1000);
+  assert(reads(calls) === 1, "tried again early");
+  await pass(1000);
+  assert(reads(calls) === 2 && ids.out.text.includes("People") && timer(ids) === "Next refresh in 10:00" && !ids.msg.textContent, "no second try: " + timer(ids));
+});
+await run("a failed sign-in with a typed key goes back to the form", { now: NOON, faults: { "/v1/models": "down" } }, async ({ ids, calls, pass }) => {
+  await signIn(ids, "sk-team-abc", false);
+  assert(!ids.signin.hidden && ids.bar.hidden && ids.msg.textContent.startsWith("Could not load usage."), ids.msg.textContent);
+  await pass(5 * MINUTE);
+  assert(reads(calls) === 1, "went on trying with a key that isn't stored");
+});
+
+// ---------- coming back to the page ----------
+await run("coming back within 10 minutes draws the copy and reads only the config", { stored: MK, now: NOON, sized: Sized, last: copy(4 * MINUTE) }, async ({ ids, calls, pass, cfg, store }) => {
+  assert(calls.length === 1 && calls[0].path === CONFIG && calls[0].method === "GET", "requests: " + calls.map(c => c.path));
+  assert(ids.signin.hidden && ids.out.text.includes("$7.00") && !ids.msg.textContent, "the copy isn't on the page");
+  assert(ids.updated.textContent === "Updated 14:28" && timer(ids) === "Next refresh in 6:00", ids.updated.textContent + ", " + timer(ids));
+  button(ids, "Edit").onclick();
+  dlgBox(ids, "5-hour limit ($)").value = "55";
+  escape(ids);
+  await pass(6 * MINUTE - 1000);
+  assert(calls.length === 1, "read early");
+  await pass(1000);
+  assert(reads(calls) === 1 && ids.updated.textContent === "Updated 14:38" && kept(store).at === NOON + 6 * MINUTE && cfg.users.length === 1, "not at 10 minutes: " + ids.updated.textContent);
+});
+await run("a copy is on screen before the config, in the right colors", { stored: MK, now: NOON, sized: Sized, last: copy(MINUTE), faults: { [CONFIG]: new Promise(() => {}) } }, async ({ ids, calls }) => {
+  assert(ids.out.text.includes("People") && timer(ids) === "Next refresh in 9:00" && calls.length === 1, "waits for the config: " + timer(ids));
+  const colors = parts(shareOf(ids, "Last 7 days by person")).map(i => i.style.split(";")[0]);
+  assert(colors.join() === "--k:var(--c1),--k:var(--c2)", "bob is first in the config, so he is blue: " + colors);
+  for (const open of [() => button(ids, "Edit").onclick(), () => button(ids, "Defaults").onclick(), () => button(ids, "+ Add person").onclick(), () => keyLink(ids, "alice").onclick()]) {
+    ids.msg.textContent = "";
+    open();
+    assert(!ids.editor.open && ids.msg.textContent === "The plugin config isn't loaded yet. Try again in a moment.", "without the config: " + ids.msg.textContent);
+  }
+});
+await run("without the config the copy stays and everything is read again a minute later", { stored: MK, now: NOON, last: copy(MINUTE), faults: { [CONFIG]: 500 } }, async ({ ids, calls, pass, faults }) => {
+  assert(ids.out.text.includes("People") && ids.msg.textContent === "Could not read the plugin config. The proxy answered HTTP 500." && timer(ids) === "Next refresh in 1:00", ids.msg.textContent + " " + timer(ids));
+  delete faults[CONFIG];
+  await pass(MINUTE);
+  assert(reads(calls) === 1 && !ids.msg.textContent && timer(ids) === "Next refresh in 10:00", ids.msg.textContent + " " + timer(ids));
+  button(ids, "Defaults").onclick();
+  assert(ids.editor.open, "the config didn't arrive");
+});
+await run("an older copy is on screen while the page reads", { stored: MK, now: NOON, last: copy(3 * 24 * 60 * MINUTE), faults: { [USAGE]: new Promise(r => setTimeout(r, 20)) } }, async ({ ids, calls }) => {
+  assert(ids.out.text.includes("$7.00") && calls.length === 1 && calls[0].path === USAGE, "the copy isn't on screen, or no read started");
+  assert(ids.updated.textContent === "Updated 20 Dec at 14:32" && timer(ids) === "Refreshing...", ids.updated.textContent + ", " + timer(ids));
+  await new Promise(r => setTimeout(r, 40));
+  assert(!ids.out.text.includes("$7.00") && ids.updated.textContent === "Updated 14:32" && timer(ids) === "Next refresh in 10:00", "after the read: " + ids.updated.textContent);
+});
+await run("an older copy that can't be replaced says how old it is", { stored: MK, now: NOON, last: copy(3 * 24 * 60 * MINUTE), faults: { [USAGE]: "down" } }, async ({ ids, store }) => {
+  assert(ids.updated.textContent === "Updated 20 Dec at 14:32" && timer(ids) === "Next refresh in 1:00" && ids.out.text.includes("$7.00") && kept(store), ids.updated.textContent + ", " + timer(ids));
+  assert(ids.msg.textContent === "Could not load usage. Check the connection and try again. These numbers are from 20 Dec at 14:32.", ids.msg.textContent);
+});
+await run("an old copy in a hidden tab waits until the tab is shown", { stored: MK, now: NOON, last: copy(11 * MINUTE), hidden: true }, async ({ ids, calls, env, handlers }) => {
+  assert(calls.length === 0 && ids.out.text.includes("$7.00") && timer(ids) === "Refresh due", "requests: " + calls.map(c => c.path) + ", " + timer(ids));
+  env.document.hidden = false;
+  handlers.visibilitychange(); await flush();
+  assert(reads(calls) === 1 && timer(ids) === "Next refresh in 10:00", timer(ids));
+});
+for (const [what, last] of [["text that isn't JSON", "{nope"], ["null", "null"], ["another version", copy(MINUTE, { version: "9.9.8" })], ["a time in the future", copy(-1000)],
+  ["no time", copy(0, { at: undefined })], ["no data", copy(MINUTE, { data: undefined })], ["data it can't draw", copy(MINUTE, { data: { users: [{ name: "x", series: 5 }] } })]]) {
+  await run("a copy is ignored: " + what, { stored: MK, now: NOON, last }, async ({ ids, calls, store }) => {
+    assert(calls.map(c => c.path).join() === USAGE + "," + CONFIG, "requests: " + calls.map(c => c.path));
+    assert(ids.out.text.includes("People") && !ids.out.text.includes("$7.00") && timer(ids) === "Next refresh in 10:00" && !ids.msg.textContent, "page: " + ids.msg.textContent + " " + timer(ids));
+    assert(kept(store).version === VERSION && kept(store).at === NOON, "not replaced");
+  });
+}
+await run("the copy is the usage answer and holds no key", { stored: MK, now: NOON, users: answer().users, top: { by_model: [] } }, async ({ ids, store, api, cfg }) => {
+  assert(JSON.stringify(kept(store)) === JSON.stringify({ version: VERSION, at: NOON, data: { ...answer(), by_model: [] } }), store["fairshare-last"].slice(0, 200));
+  await api.addUser("carol");
+  const newKey = "sk-team-" + "ab".repeat(24), all = Object.entries(store).filter(([k]) => k !== "cli-proxy-auth").map(([, v]) => v).join();
+  assert(cfg.users[1].key === newKey && ids.out.text.includes(newKey), "setup");
+  for (const secret of ["mgmt-key-123", "k".repeat(30), newKey]) assert(!all.includes(secret), "a key is in the browser's storage");
+});
+await run("signing out removes the copy", { stored: MK, now: NOON }, async ({ ids, calls, store, pass }) => {
+  assert(kept(store), "setup");
+  ids.signout.listeners.click();
+  assert(!("fairshare-last" in store) && ids.next.hidden && !ids.signin.hidden, "copy or timer left");
+  await signIn(ids, "mgmt-key-123", true);
+  await pass(10 * MINUTE);
+  assert(reads(calls) === 3 && !("fairshare-last" in store), "a key typed after signing out left a copy");
+});
+for (const status of [401, 403]) for (const path of [USAGE, CONFIG]) {
+  await run("a key refused with " + status + " by " + (path === USAGE ? "the usage route" : "the config route") + " removes the copy", { stored: MK, now: NOON, last: copy(path === USAGE ? 11 * MINUTE : MINUTE), faults: { [path]: status } }, async ({ ids, calls, store, pass }) => {
+    assert(!("fairshare-last" in store) && !ids.signin.hidden && ids.bar.hidden && !ids.out.text && ids.msg.textContent.startsWith("That management key was not accepted."), ids.msg.textContent);
+    await pass(20 * MINUTE);
+    assert(calls.length === 1, "tried a refused key again");
+  });
+}
+for (const [what, fault] of [["a read", p => p], ["an answer", body => ({ body })]]) for (const stored of [MK, undefined]) {
+  await run(what + " that ends after " + (stored ? "an admin" : "a teammate") + " signs out brings nothing back", { stored, now: NOON }, async ({ ids, store, faults }) => {
+    let go;
+    if (!stored) await signIn(ids, "sk-team-abc", false);
+    faults[stored ? USAGE : "/v1/models"] = fault(new Promise(r => { go = r; }));
+    ids.refresh.listeners.click(); await flush();
+    ids.signout.listeners.click();
+    go(); await flush(); await flush();
+    assert(!("fairshare-last" in store) && !ids.out.text && ids.next.hidden && !ids.msg.textContent, "signed out, but the page or the copy came back");
+  });
+}
+await run("a copy that can't be drawn leaves no time behind", { stored: MK, now: NOON, last: copy(MINUTE, { data: { users: [{ name: "x", series: 5 }] } }), faults: { [USAGE]: "down" } }, async ({ ids }) => {
+  assert(timer(ids) === "" && !ids.updated.textContent && ids.msg.textContent === "Could not load usage. Check the connection and try again.", timer(ids) + " " + ids.updated.textContent + " " + ids.msg.textContent);
+});
+await run("full storage only costs the copy", { stored: MK, now: NOON, last: copy(11 * MINUTE), fullStorage: true }, async ({ ids, calls, store, pass }) => {
+  assert(!("fairshare-last" in store) && ids.out.text.includes("People") && !ids.msg.textContent && timer(ids) === "Next refresh in 10:00", "page: " + ids.msg.textContent + " " + timer(ids));
+  await pass(10 * MINUTE);
+  assert(reads(calls) === 2, "stopped refreshing");
+});
+await run("numbers from a copy don't claim to be from now", { stored: MK, now: NOON, last: { version: VERSION, at: NOON - 30 * 24 * 60 * MINUTE, data: { ...answer(), users: [], ...{ subscriptions_per_month: 200, cost_30d: 100, cost_30d_from_ms: NOON - 40 * 24 * 60 * MINUTE } } }, faults: { [USAGE]: "down" } }, async ({ ids }) => {
+  // Ten days of history when it was read. By today's clock it would be 40.
+  assert(shown(paidBox(ids)).includes("Used since ") && !shown(ids.out).includes("running now"), shown(ids.out).slice(0, 300));
+});
+
+// ---------- saving and waiting ----------
+await run("a save reads at once, starts the 10 minutes again and is the new copy", { stored: MK, now: NOON }, async ({ ids, calls, pass, store, cfg }) => {
+  await pass(4 * MINUTE);
+  button(ids, "Edit").onclick();
+  dlgBox(ids, "5-hour limit ($)").value = "55";
+  await submit(ids);
+  assert(cfg.users[0].limit_5h === 55 && reads(calls) === 2 && kept(store).at === NOON + 4 * MINUTE && timer(ids) === "Next refresh in 10:00", "after the save: " + timer(ids));
+  await pass(10 * MINUTE - 1000);
+  assert(reads(calls) === 2, "read before the 10 minutes");
+});
+await run("a new person's key stays on screen through refreshes and a conflict", { stored: MK, now: NOON }, async ({ ids, calls, pass, api, copied, faults }) => {
+  await api.addUser("carol");
+  const box = () => ids.out.find(n => n.ariaLabel === "Copy carol's API key"), old = box();
+  await pass(10 * MINUTE);
+  assert(reads(calls) === 3 && box() === old, "the automatic refresh dropped the key");
+  let go;
+  faults[CONFIG] = new Promise(r => { go = r; });
+  ids.refresh.listeners.click(); await flush();
+  assert(box() === old, "the key is gone while the config is read");
+  go(); await flush();
+  await box().onclick();
+  assert(copied.at(-1) === "sk-team-" + "ab".repeat(24), "copied " + copied.at(-1));
+});
+for (const [what, target] of [["a chart", chartOf], ["the burn-up chart", ids => inBurn(ids, n => n.className === "tc-box")], ["an explanation", ids => eyes(totals(ids))[0]], ["the person picker", ids => byTag(ids, "select")]]) {
+  await run("a refresh that is due waits while someone uses " + what, { stored: MK, now: NOON, sized: Sized, users: [burner("alice"), burner("bob")] }, async ({ ids, calls, pass }) => {
+    const send = (type, node, pointerType = "mouse") => ids.out.listeners[type]({ target: node, pointerType });
+    await pass(9 * MINUTE);
+    for (let i = 0; i < 6; i++) { send("pointermove", target(ids)); await pass(30000); }
+    assert(reads(calls) === 1 && timer(ids) === "Refresh due" && ids.ring["stroke-dasharray"] === "0.0 100", "while the mouse moves: " + reads(calls) + " reads, " + timer(ids));
+    send("pointermove", ids.out.find(n => n.tagName === "h1")); await pass(1000);
+    assert(reads(calls) === 2, "not once they pointed elsewhere");
+    await pass(9 * MINUTE + 50000); send("pointermove", target(ids)); await pass(30000);
+    assert(reads(calls) === 2, "second wait");
+    send("pointerleave", ids.out); await pass(1000);
+    assert(reads(calls) === 3, "not once the mouse left the page");
+    await pass(9 * MINUTE + 50000); send("pointerdown", target(ids), "touch"); send("pointerleave", ids.out, "touch"); await pass(30000);
+    assert(reads(calls) === 3, "a lifted finger ended the reading");
+    await pass(31000);
+    assert(reads(calls) === 4, "a minute without input still holds the refresh back");
+  });
+}
+await run("a refresh that is due waits for the keyboard, and then keeps its place", { stored: MK, now: NOON, sized: Sized, users: [burner("alice"), burner("bob")] }, async ({ ids, calls, pass, env }) => {
+  const box = ids => inBurn(ids, n => n.className === "tc-box"), charts = [ids => hours(ids.out), ids => hours(people(ids)[1])];
+  for (const [i, node] of [ids => byTag(ids, "select"), box, ...charts].entries()) {
+    const old = env.document.activeElement = Object.assign(node(ids), { ring: true });
+    if (charts.includes(node)) old.value = "7";
+    await pass(9 * MINUTE + 30000);
+    ids.out.listeners.keydown({ target: old });
+    await pass(59000);
+    assert(reads(calls) === i + 1 && timer(ids) === "Refresh due", old.tagName + ": " + reads(calls) + ", " + timer(ids));
+    focused = null;
+    await pass(1000);
+    assert(reads(calls) === i + 2 && focused === node(ids) && focused !== old, old.tagName + ": the new copy didn't get the focus");
+    assert(!charts.includes(node) || focused.value === "7", "the chart went to another hour: " + focused.value);
+  }
+  env.document.activeElement = Object.assign(byTag(ids, "select"), { ring: false });
+  focused = null;
+  await pass(10 * MINUTE);
+  assert(!focused, "a picker used with the mouse got a focus ring");
 });

@@ -82,6 +82,12 @@ func handleMethod(method string, body []byte) ([]byte, error) {
 	case "plugin.register", "plugin.reconfigure":
 		return configure(body)
 	case "plugin.quiesce":
+		// The core loads a new version next and never unloads this one, so the
+		// price loop has to stop here. The ledger stays open. This version checks
+		// keys and limits until the new one has registered, and goes on after
+		// another plugin.register if the new one fails. Nothing waits to be
+		// saved, because each request is written as it arrives.
+		stopPriceSync()
 		return okEnvelope(struct{}{})
 	case "plugin.shutdown":
 		stopPriceSync()
@@ -133,13 +139,24 @@ func configure(body []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	now := time.Now()
+	schema := min(req.SchemaVersion, maxSchema)
+	if err := use(cfg, schema); err != nil {
+		return nil, err
+	}
+	// Without the lock: after a failed update this version still checks keys, and
+	// reading the app's prices takes 2 seconds while its database is locked.
+	startPriceSync(cfg.pricing)
+	return okEnvelope(registration(schema))
+}
+
+// use switches the plugin to a config and opens its ledger.
+func use(cfg *parsedConfig, schema uint32) error {
 	st.Lock()
 	defer st.Unlock()
 	if st.led == nil || st.led.closed || st.led.path != cfg.dataFile {
-		led, err := loadLedger(cfg.dataFile, now)
+		led, err := loadLedger(cfg.dataFile, time.Now())
 		if err != nil {
-			return nil, err
+			return err
 		}
 		st.led.close()
 		st.led = led
@@ -151,9 +168,8 @@ func configure(body []byte) ([]byte, error) {
 		st.byScope[u.callerScope] = u
 		st.byPrincipl[u.principal] = u
 	}
-	st.schema = min(req.SchemaVersion, maxSchema)
-	startPriceSync(cfg.pricing)
-	return okEnvelope(registration(st.schema))
+	st.schema = schema
+	return nil
 }
 
 func registration(schema uint32) map[string]any {
@@ -659,6 +675,14 @@ func costsByModel(used map[string]modelUse) []modelCost {
 	return out
 }
 
+// memberReport is one person in the management response. Order is their place in
+// the config, which decides their color on the page. The page can't take it from
+// the config itself when it draws an answer it kept.
+type memberReport struct {
+	report
+	Order int `json:"order"`
+}
+
 // reportFor needs st locked.
 func reportFor(u *user, now time.Time) report {
 	r := report{Name: u.Name, Disabled: u.Disabled, Limit5h: u.Limit5h, Limit7d: u.Limit7d,
@@ -810,13 +834,13 @@ func handleManagement(body []byte) ([]byte, error) {
 		// The core checked the management key before calling us.
 		st.Lock()
 		out := struct {
-			Users  []report    `json:"users"`
-			Prices priceStatus `json:"prices"`
+			Users  []memberReport `json:"users"`
+			Prices priceStatus    `json:"prices"`
 			teamReport
-		}{Users: []report{}, teamReport: teamReportFor(now)}
+		}{Users: []memberReport{}, teamReport: teamReportFor(now)}
 		if st.cfg != nil {
-			for _, u := range st.cfg.users {
-				out.Users = append(out.Users, reportFor(u, now))
+			for i, u := range st.cfg.users {
+				out.Users = append(out.Users, memberReport{reportFor(u, now), i})
 			}
 		}
 		out.Prices = priceReport(now)

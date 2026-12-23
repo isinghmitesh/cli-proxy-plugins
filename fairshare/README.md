@@ -83,7 +83,15 @@ A dashed line that reaches the limit stops there with a red dot, and the person'
 
 Hover, tap or use the arrow keys to read every line at one moment. Click or press Enter to pin it. Drag across the chart to zoom in, and double-click or press "Reset zoom" to go back. The cards under the chart start with whoever reaches a limit first. On phones they scroll sideways. Click one to bring that person's line forward. "Table" shows the same numbers as text. Teammates see their own line only.
 
-Each person's spending bars are green below 80% of a limit, amber from 80%, and red at the limit. The list fits phones down to 320px wide. The page follows the Management Center's theme and refreshes every minute while visible. It pauses while you edit settings or use an input. The plugin version shows next to the name at the top of the page.
+Each person's spending bars are green below 80% of a limit, amber from 80%, and red at the limit. The list fits phones down to 320px wide. The page follows the Management Center's theme. The plugin version shows next to the name at the top of the page.
+
+The page reads usage by itself every 10 minutes. The timer at the top counts down to the next read, and "Updated 14:32" says when the numbers were read. Signing in, "Refresh" and saving a change read at once and start the 10 minutes again. A read that fails is tried again after a minute, and the last numbers stay on the page. The timer says "Refresh due" while a read has to wait:
+
+- The dialog is open.
+- Someone uses a chart, an explanation or the person picker. They are done when they point somewhere else, or after a minute without moving the mouse or pressing a key there.
+- The tab is hidden. The page reads when you show it again.
+
+If the page got the management key from the app or the panel, it keeps the last answer in the browser's local storage, next to that key. Switch to another page and come back within the 10 minutes, and it shows those numbers without reading them again. Older numbers show until the new ones arrive. The stored answer has names, account IDs, limits and use, but no keys. The plugin's config does have keys, so the page never stores it and reads it again each time it opens. "Sign out" on the page removes the stored answer. Logging out of the Management Center doesn't: the page removes it when it next opens and finds no key. With a key you typed, the page stores neither the key nor the numbers.
 
 Set `public_url` to the address teammates use to reach the proxy. The usage page doesn't show it. A team installer can read it with a person's key, as described under [Setting up a teammate's agents](#setting-up-a-teammates-agents).
 
@@ -213,7 +221,7 @@ Keys must be at least 20 characters and unique. `data_file` and `app_prices_db` 
 Limits count dollars at API list prices, in US dollars per million tokens of input, output, cache reads and cache writes. Each model takes its price from the first of these that has it:
 
 1. `prices` in the plugin's config.
-2. EasyCLIProxyAPI's own price table, the `model_prices` table in the app's `usage.db`. The plugin opens it read-only and rereads it every 5 minutes. A row can set some prices and leave the rest to the next source.
+2. EasyCLIProxyAPI's own price table, the `model_prices` table in the app's `usage.db`. The plugin opens it read-only when it starts and rereads it every 5 minutes. A row can set some prices and leave the rest to the next source.
 3. [models.dev](https://models.dev)'s public price list. The plugin downloads it each time it starts, so after every EasyCLIProxyAPI update, and again once a day. A request for a model with no price brings the next download forward, at most once an hour. The download sends no usage data. The plugin keeps the last download in `models-dev-prices.json` next to `data_file`, so prices survive a restart without a network.
 4. The plugin's built-in table, which ends with a catch-all of $1 input and $5 output per million tokens.
 
@@ -242,6 +250,8 @@ Each report includes `dollars_per_hour`, the current pace in US dollars before r
 Each report includes `fable`, whether the person may use Fable, with `fable_spend_5h`, `fable_limit_5h`, `fable_spend_7d`, `fable_limit_7d`, `fable_requests_5h` and `fable_requests_7d`. Fable spend is in US dollars, rounded to cents, and is part of `spend_5h` and `spend_7d` too. `fable_blocked_until` is the RFC 3339 time when a Fable limit stops blocking the person. The report omits it when neither Fable limit blocks them or Fable is off.
 
 `projected_5h_ms` is the first Unix millisecond when the rolling 5-hour spend would reach `limit_5h` at that rate. Each real cost drops out exactly 5 hours after the request finished. After 5 hours the window holds only projected spend and stays at five times the hourly rate. The report omits this field if the rate is zero, the person has no 5-hour limit or the projected spend stays below the limit.
+
+In the management response, `order` is the person's place in the config, starting at 0. The page picks each person's color by it.
 
 Each report includes `by_model`, the person's `cost_7d` and `requests_7d` for each `model` they used in the last 7 days, highest cost first. `caching_saved_7d` is what prompt caching saved them in those 7 days, in dollars at today's prices. It is cache-read tokens times the input price minus the cache-read price, less cache-write tokens times the cache-write price minus the input price. It is negative when writing to the cache cost more than reading from it saved. Neither field is rounded.
 
@@ -277,6 +287,8 @@ Each entry of `accounts.list` has the core's `id` for an account, its `provider`
 | `usage.handle` | Prices each finished call by any key (see [Model prices](#model-prices)) and adds it to the usage database. |
 
 If the plugin ever errors on a request, the core skips the plugin and lets the request through, so a plugin bug can't block other users.
+
+When the plugin store installs a new version without a restart, the core keeps the old one loaded until it exits. The old version stops reading and downloading prices. It checks keys and limits until the new one has started, and takes over again if the new one fails. In the meantime the core holds back the usage of finished requests and then hands it to the version that runs, so no request is lost. Versions up to 0.18.0 don't stop. After an update from one of them, the old version goes on reading and downloading prices until the core restarts, which does no harm.
 
 The plugin uses the Go standard library plus `gopkg.in/yaml.v3`, and the system's SQLite library when present. It runs one background loop for prices. Its only network connection is the models.dev download, which `price_sync: false` turns off. Teammates' setup commands download the setup scripts from GitHub on their own machines. The usage page loads no external scripts. The C interface follows CLIProxyAPI's `examples/plugin`, ABI version 1.
 

@@ -352,9 +352,9 @@ var syncer struct {
 	done    chan struct{}
 }
 
-// startPriceSync is called on every configure. The first call in a process
-// loads the cached prices and starts the refresh loop, which downloads
-// models.dev right away.
+// startPriceSync is called on every configure. The first call in a process, and
+// the first after a stop, loads the prices that are on this computer and starts
+// the refresh loop, which downloads models.dev right away.
 func startPriceSync(s priceSettings) {
 	syncer.Lock()
 	defer syncer.Unlock()
@@ -366,6 +366,9 @@ func startPriceSync(s priceSettings) {
 			book.dev, book.devAt = prices, at
 			book.Unlock()
 		}
+		// Not left to the loop: when this version replaces another, the core
+		// hands over the usage it held back as soon as the plugin is registered.
+		refreshAppPrices(s, time.Now())
 		ctx, cancel := context.WithCancel(context.Background())
 		syncer.running, syncer.stop = true, cancel
 		syncer.kick, syncer.done = make(chan struct{}, 1), make(chan struct{})
@@ -423,11 +426,7 @@ func priceLoop(ctx context.Context, kick <-chan struct{}, done chan<- struct{}) 
 	}
 }
 
-func refreshPrices(ctx context.Context, now time.Time) {
-	syncer.Lock()
-	s := syncer.set
-	syncer.Unlock()
-
+func refreshAppPrices(s priceSettings, now time.Time) {
 	var rows map[string]appRow
 	var appErr string
 	found := false
@@ -441,10 +440,20 @@ func refreshPrices(ctx context.Context, now time.Time) {
 		}
 	}
 	book.Lock()
+	defer book.Unlock()
 	if appErr == "" {
 		book.app = rows
 	}
 	book.appFound, book.appErr, book.appReadAt = found, appErr, now
+}
+
+func refreshPrices(ctx context.Context, now time.Time) {
+	syncer.Lock()
+	s := syncer.set
+	syncer.Unlock()
+	refreshAppPrices(s, now)
+
+	book.Lock()
 	due := s.sync && (book.devTried.IsZero() ||
 		now.Sub(book.devTried) >= devSyncEvery ||
 		(book.devErr != "" || unpriced.Load()) && now.Sub(book.devTried) >= devRetryAfter)
@@ -458,6 +467,12 @@ func refreshPrices(ctx context.Context, now time.Time) {
 	unpriced.Store(false)
 	prices, err := fetchModelsDev(ctx)
 	book.Lock()
+	if err != nil && ctx.Err() != nil {
+		// Stopped, not failed. The next start downloads right away.
+		book.devTried = time.Time{}
+		book.Unlock()
+		return
+	}
 	if err != nil {
 		book.devErr = err.Error()
 	} else {

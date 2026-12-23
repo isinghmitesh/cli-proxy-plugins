@@ -35,6 +35,8 @@ Each plugin's README covers its config and how to install it by hand.
 
 After a release, the Management Center's Local plugins tab offers the new version through "Check updates" and "Update all". The core keeps the registry in memory for a few minutes, so a new version can take about 5 minutes to show. Updates keep each plugin's settings and data folder.
 
+The core installs an update without a restart and keeps the old version loaded. Best Before up to 0.11.0 doesn't stop then. It goes on checking quota with the providers beside the new version, which can bring rate limits. After you update from one of those versions, turn Best Before off and on again once on the Plugins page, or restart the core. That stops every old version that is still loaded. Later versions stop by themselves. Old versions of Fair Share and Pulls Weight can stay loaded until the next restart, because they send nothing to the providers.
+
 An update only reaches a plugin with the same ID. Best Before's ID changed from `resetfirst` to `bestbefore` in 0.7.0, so a core that still runs `resetfirst` needs the steps in [Moving from resetfirst](bestbefore/README.md#moving-from-resetfirst).
 
 ## Layout

@@ -9,6 +9,10 @@
 // upstream, so this is how the test gives the plugin quota for accounts the
 // core really routes to.
 //
+// It logs each management request. A management_url with a path, such as
+// /second, gets the same answers, and the log shows the path. That is how the
+// test tells two versions of the plugin in one core apart.
+//
 //	go run ./scripts/mock -listen 127.0.0.1:18418 -key <management key>
 //
 // POST /accounts takes a JSON list of
@@ -121,7 +125,7 @@ func main() {
 				return
 			}
 			raw, _ := json.Marshal(body)
-			json.NewEncoder(w).Encode(map[string]any{"status_code": 200, "body": string(raw)})
+			json.NewEncoder(w).Encode(map[string]any{"status_code": 200, "header": http.Header{"Content-Type": {"application/json"}}, "body": string(raw)})
 			return
 		}
 		w.WriteHeader(404)
@@ -165,5 +169,11 @@ func main() {
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]any{"files": files})
 	})
-	log.Fatal(http.ListenAndServe(*listen, nil))
+	log.Fatal(http.ListenAndServe(*listen, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if i := strings.Index(r.URL.Path, "/v0/management/"); i >= 0 {
+			log.Printf("%s %s", r.Method, r.URL.Path)
+			r.URL.Path = r.URL.Path[i:]
+		}
+		http.DefaultServeMux.ServeHTTP(w, r)
+	})))
 }

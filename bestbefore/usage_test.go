@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unsafe"
 )
 
 func TestUsageFetch(t *testing.T) {
@@ -130,6 +132,294 @@ func TestUsageMergeAndBackoff(t *testing.T) {
 	if a.sameCredential(account{id: "a", provider: "claude", authIndex: "replacement"}) {
 		t.Fatal("credential replacement kept quota")
 	}
+	// Some plans have no 5-hour window. The missing reading is no reason to
+	// ask again before the interval is over.
+	reading, err = parseUsage("claude", []byte(`{"seven_day":{"utilization":57}}`), now)
+	b := account{id: "b", provider: "claude"}
+	b.applyUsage(reading, err, now, interval)
+	if err != nil || b.usageDue(now.Add(interval-time.Second), interval) || !b.usageDue(now.Add(interval), interval) {
+		t.Fatal("an account without a 5-hour window")
+	}
+}
+
+func TestRetryAfter(t *testing.T) {
+	now := at("Dec 19 20:00")
+	for v, want := range map[string]time.Duration{
+		"7200": 2 * time.Hour, " 90 ": 90 * time.Second, "259200": 24 * time.Hour, "1e300": 24 * time.Hour,
+		now.Add(3 * time.Hour).UTC().Format(http.TimeFormat):  3 * time.Hour,
+		now.Add(72 * time.Hour).UTC().Format(http.TimeFormat): 24 * time.Hour,
+	} {
+		if got := retryAfter(v, now).Sub(now); got != want {
+			t.Errorf("%q: %v, want %v", v, got, want)
+		}
+	}
+	for _, v := range []string{"", "soon", "-5", "NaN"} {
+		if got := retryAfter(v, now); !got.IsZero() {
+			t.Errorf("%q: %v", v, got)
+		}
+	}
+}
+
+// An account waits as long as its provider said, but at least as long as after
+// any other failure: 20 minutes after the first one, up to an hour.
+func TestUsageHonorsRetryAfter(t *testing.T) {
+	interval := 10 * time.Minute
+	for _, tc := range []struct {
+		status int
+		header string
+		fails  int
+		want   time.Duration
+	}{
+		{429, `{"Retry-After":["7200"]}`, 1, 2 * time.Hour},
+		{429, `{"Retry-After":["30"]}`, 1, 20 * time.Minute},
+		{429, `{"Retry-After":["30"]}`, 4, time.Hour},
+		{429, `{"Retry-After":["7200"]}`, 4, 2 * time.Hour},
+		{429, `{"Retry-After":["1000000"]}`, 1, 24 * time.Hour},
+		{429, `{}`, 1, 20 * time.Minute},
+		{429, `null`, 1, 20 * time.Minute},
+		{500, `{"Retry-After":["7200"]}`, 1, 20 * time.Minute},
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			fmt.Fprintf(w, `{"status_code":%d,"header":%s,"body":"slow down"}`, tc.status, tc.header)
+		}))
+		a := account{id: "a", provider: "claude", authIndex: "i"}
+		var now time.Time
+		for range tc.fails {
+			reading, err := fetchUsage(context.Background(), settings{key: "management", url: srv.URL}, a)
+			now = time.Now()
+			a.applyUsage(reading, err, now, interval)
+		}
+		srv.Close()
+		if wait := a.usage.next.Sub(now); (wait-tc.want).Abs() > time.Second || a.usageDue(a.usage.next.Add(-time.Second), interval) || !a.usageDue(a.usage.next, interval) {
+			t.Errorf("%d %s, failure %d: waits %v, want %v", tc.status, tc.header, tc.fails, wait, tc.want)
+		}
+		if a.clickDue(a.usage.next.Add(-time.Second)) || !a.clickDue(a.usage.next) {
+			t.Errorf("%d %s: a click changed the retry time", tc.status, tc.header)
+		}
+	}
+}
+
+// Codex can refuse the second request, for the resets, after it answered the
+// first one. The quota counts, and the account still waits.
+func TestUsageHonorsRetryAfterOnResets(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct{ URL string }
+		json.NewDecoder(r.Body).Decode(&req)
+		if req.URL == codexResetsURL {
+			fmt.Fprint(w, `{"status_code":429,"header":{"Retry-After":["7200"]},"body":""}`)
+			return
+		}
+		fmt.Fprint(w, `{"status_code":200,"body":"{\"rate_limit\":{\"secondary_window\":{\"used_percent\":25}},\"rate_limit_reset_credits\":{\"available_count\":1}}"}`)
+	}))
+	defer srv.Close()
+	a := account{id: "a", provider: "codex", authIndex: "i"}
+	reading, err := fetchUsage(context.Background(), settings{key: "management", url: srv.URL}, a)
+	now := time.Now()
+	a.applyUsage(reading, err, now, 10*time.Minute)
+	if err != nil || a.week.used != 25 || a.usage.err != "" || a.resets.err != "The provider returned HTTP 429" {
+		t.Fatalf("reading: %+v %v", a, err)
+	}
+	if wait := a.usage.next.Sub(now); (wait-2*time.Hour).Abs() > time.Second || a.clickDue(now.Add(119*time.Minute)) || !a.clickDue(now.Add(121*time.Minute)) {
+		t.Errorf("waits %v, want 2 hours, also after a click", wait)
+	}
+}
+
+// slept is the time after a computer slept for d. Its wall clock went on, and
+// the clock Go compares times by stood still. A negative d sets the clock back.
+func slept(now time.Time, d time.Duration) time.Time {
+	*(*uint64)(unsafe.Pointer(&now)) += uint64(d/time.Second) << 30 // the seconds in the field time.Time calls wall
+	return now
+}
+
+// A click checks an account that was read just before the computer went to
+// sleep. It checks it once, also when the clock is set back right after it.
+func TestRefreshAfterSleep(t *testing.T) {
+	read := time.Now()
+	seen := func(at time.Time) account {
+		w := window{known: true, used: 10, observedAt: at, source: "provider"}
+		return account{id: "a", provider: "claude", short: w, week: w, usage: usageState{last: at}}
+	}
+	clicked := slept(read.Add(30*time.Second), 8*time.Hour)
+	if a := seen(read); !a.clickDue(clicked) || a.clickDue(read.Add(30*time.Second)) {
+		t.Errorf("after 8 hours of sleep: %v, without sleep: %v", a.clickDue(clicked), a.clickDue(read.Add(30*time.Second)))
+	}
+	if seen(slept(clicked.Add(2*time.Second), -time.Hour)).clickDue(clicked) {
+		t.Error("the click has the account checked again and again until the clock catches up")
+	}
+	a := seen(read)
+	a.usage.next = read.Add(time.Hour)
+	if !a.clickDue(clicked) {
+		t.Error("a retry time from before the sleep still counts")
+	}
+}
+
+// TestRefreshChecksNow clicks Refresh and does the worker's part by hand: the
+// accounts it picks and the count the page follows have to agree.
+func TestRefreshChecksNow(t *testing.T) {
+	register(t, testConfig)
+	stopPoller()
+	now := time.Now()
+	seen := func(ago time.Duration) window {
+		return window{known: true, used: 10, observedAt: now.Add(-ago), source: "headers"}
+	}
+	resets := resetState{readAt: now}
+	failed := func(retry time.Duration) usageState {
+		return usageState{last: now.Add(-time.Hour), err: "HTTP 500", failures: 1, next: now.Add(retry)}
+	}
+	setSnapshot(now,
+		account{id: "old", provider: "claude", week: seen(5 * time.Minute), short: seen(4 * time.Minute), resets: resets},
+		account{id: "checked", provider: "codex", week: seen(2 * time.Minute), short: seen(2 * time.Minute), usage: usageState{last: now.Add(-2 * time.Minute)}, resets: resets},
+		account{id: "retry over", provider: "claude", week: seen(time.Hour), short: seen(time.Hour), usage: failed(-time.Second), resets: resets},
+		account{id: "new", provider: "claude", week: seen(30 * time.Second), short: seen(5 * time.Minute), resets: resets},
+		account{id: "waits to retry", provider: "claude", week: seen(time.Hour), short: seen(time.Hour), usage: failed(time.Minute), resets: resets},
+		account{id: "told to wait", provider: "codex", week: seen(5 * time.Minute), short: seen(5 * time.Minute), usage: usageState{last: now.Add(-5 * time.Minute), next: now.Add(time.Hour)}, resets: resets},
+		account{id: "disabled", provider: "claude", disabled: true},
+		account{id: "api key", provider: "claude", apiKey: true},
+		account{id: "no quota", provider: "xai"},
+	)
+	st.Lock()
+	st.stopped, st.lastErr = false, ""
+	st.Unlock()
+	// worker checks accounts until none is due, with 2 seconds between them.
+	worker := func(from time.Time, answer func(id string) error) (checked []string) {
+		t.Helper()
+		for at := from; ; at = at.Add(2 * time.Second) {
+			st.Lock()
+			a, waiting := nextUsage(at)
+			st.Unlock()
+			if shown := manage(t, "GET", "ranking", at).Checking; shown != waiting {
+				t.Errorf("the page is told %d accounts, the worker has %d", shown, waiting)
+			}
+			if a.id == "" {
+				if waiting != 0 {
+					t.Errorf("the page waits for %d accounts, and the worker has nothing to do", waiting)
+				}
+				return checked
+			}
+			checked = append(checked, fmt.Sprintf("%d %s", waiting, a.id))
+			reading := account{short: window{known: true, used: 20, observedAt: at, source: "provider"}, week: window{known: true, used: 20, observedAt: at, source: "provider"}, resets: resetState{readAt: at}}
+			st.Lock()
+			a.applyUsage(reading, answer(a.id), at, st.cfg.usageRefresh)
+			st.snap.accounts[a.id] = a
+			st.Unlock()
+		}
+	}
+	works := func(string) error { return nil }
+	expect := func(what string, got []string, want string) {
+		t.Helper()
+		if s := strings.Join(got, ", "); s != want {
+			t.Errorf("%s: checked %q, want %q", what, s, want)
+		}
+	}
+
+	// Without a click only the account whose retry time is over is due.
+	if s := manage(t, "GET", "ranking", now); s.Checking != 0 {
+		t.Errorf("reading the page asked for %d checks", s.Checking)
+	}
+	if s := manage(t, "POST", "refresh", now); s.Checking != 3 || len(s.Providers) != 3 {
+		t.Errorf("after the click: checking %d, %d providers", s.Checking, len(s.Providers))
+	}
+	expect("the click", worker(now, func(id string) error {
+		if id == "checked" {
+			return errors.New("HTTP 503")
+		}
+		return nil
+	}), "3 old, 2 retry over, 1 checked")
+
+	// However often someone clicks, an account is checked once a minute, and
+	// one that failed keeps its retry time.
+	for ago := time.Second; ago < 30*time.Second; ago += 5 * time.Second {
+		manage(t, "POST", "refresh", now.Add(ago))
+		expect(fmt.Sprintf("a click %v later", ago), worker(now.Add(ago), works), "")
+	}
+	setSnapshot(now.Add(90*time.Second), st.snap.accounts["old"], st.snap.accounts["checked"])
+	manage(t, "POST", "refresh", now.Add(90*time.Second))
+	expect("a click after a minute", worker(now.Add(90*time.Second), works), "1 old")
+
+	// Whenever the worker would check nothing, the page has nothing to wait for.
+	cold := account{id: "cold", provider: "claude"}
+	click := func(at time.Time) int {
+		t.Helper()
+		n := manage(t, "POST", "refresh", at).Checking
+		st.Lock()
+		defer st.Unlock()
+		a, waiting := nextUsage(at)
+		if n != waiting || n == 0 != (a.id == "") {
+			t.Errorf("the page is told %d accounts, the worker has %d and picks %q", n, waiting, a.id)
+		}
+		return n
+	}
+	setSnapshot(now, cold)
+	if n := click(now); n != 1 {
+		t.Errorf("an account without a reading: checking %d, want 1", n)
+	}
+	setSnapshot(now.Add(-3*time.Minute), cold)
+	if n := click(now); n != 0 {
+		t.Errorf("a stale account list: checking %d", n)
+	}
+	setSnapshot(now, cold)
+	for what, set := range map[string]func(on bool){
+		"a failing account list": func(on bool) {
+			st.lastErr = map[bool]string{true: "HTTP 500"}[on]
+		},
+		"provider checks off": func(on bool) {
+			st.cfg.usageRefresh = map[bool]time.Duration{false: 10 * time.Minute}[on]
+		},
+		"a stopped plugin": func(on bool) { st.stopped = on },
+		"no account list yet": func(on bool) {
+			st.snap = map[bool]*snapshot{false: historySnap(now, cold)}[on]
+			if st.snap != nil {
+				st.snap.order = []string{"cold"}
+			}
+		},
+	} {
+		for _, on := range []bool{true, false} {
+			st.Lock()
+			set(on)
+			st.Unlock()
+			if n := click(now); n == 0 != on {
+				t.Errorf("%s, %v: checking %d", what, on, n)
+			}
+		}
+	}
+
+	// Checks that a click asked for are dropped after 2 minutes.
+	setSnapshot(now.Add(2*time.Minute), account{id: "old", provider: "claude", week: seen(5 * time.Minute), short: seen(5 * time.Minute), resets: resets})
+	manage(t, "POST", "refresh", now)
+	for wait, want := range map[time.Duration]int{119 * time.Second: 1, 2 * time.Minute: 0} {
+		if n := manage(t, "GET", "ranking", now.Add(wait)).Checking; n != want {
+			t.Errorf("%v after the click: checking %d, want %d", wait, n, want)
+		}
+	}
+}
+
+// The running worker picks a click up within its 2 seconds between requests.
+func TestRefreshReachesTheWorker(t *testing.T) {
+	seen := time.Now().Add(-5 * time.Minute)
+	core := startFakeCore(t, quotaFile("a", seen), func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"status_code":200,"body":"{\"five_hour\":{\"utilization\":30},\"seven_day\":{\"utilization\":40}}"}`)
+	})
+	register(t, core.config())
+	// The first check is for the resets, which headers don't have. Make its
+	// reading 5 minutes old, too new for the worker to check again by itself.
+	waitFor(t, "the first check", func() bool {
+		st.Lock()
+		defer st.Unlock()
+		if st.snap == nil || st.snap.accounts["a"].usage.last.IsZero() {
+			return false
+		}
+		a := st.snap.accounts["a"]
+		a.week.observedAt, a.short.observedAt, a.usage.last = seen, seen, seen
+		st.snap.accounts["a"] = a
+		return true
+	})
+	if s := manage(t, "POST", "refresh", time.Now()); s.Checking != 1 {
+		t.Fatalf("checking %d, want 1", s.Checking)
+	}
+	waitFor(t, "the check", func() bool { return manage(t, "GET", "ranking", time.Now()).Checking == 0 })
+	if s := manage(t, "GET", "ranking", time.Now()); core.checks.Load() != 2 || s.Providers[0].Places[0].Week.UsedPercent != 40 {
+		t.Errorf("%d checks, week %+v", core.checks.Load(), s.Providers[0].Places[0].Week)
+	}
 }
 
 func TestUsageDoesNotLiftClaudeRefusal(t *testing.T) {
@@ -177,7 +467,7 @@ func TestUsageMergeKeepsGates(t *testing.T) {
 }
 
 func TestUsageConfig(t *testing.T) {
-	for raw, want := range map[string]time.Duration{"": 5 * time.Minute, "usage_refresh_seconds: 0": 0, "usage_refresh_seconds: 600": 10 * time.Minute} {
+	for raw, want := range map[string]time.Duration{"": 10 * time.Minute, "usage_refresh_seconds: 0": 0, "usage_refresh_seconds: 60": time.Minute, "usage_refresh_seconds: 86400": 24 * time.Hour} {
 		s, err := parseConfig([]byte(raw))
 		if err != nil || s.usageRefresh != want {
 			t.Errorf("%q: %v %v", raw, s.usageRefresh, err)

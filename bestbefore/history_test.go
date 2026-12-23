@@ -521,6 +521,7 @@ func TestExpiredReads(t *testing.T) {
 	// A restart reads the list again. An account the core no longer lists
 	// keeps its weeks, under its ID.
 	closeHistory()
+	check("closed, but still asked", when, "2 68/32 read 1.5")
 	openHistory(path, when)
 	check("after a restart, before the first read", when, "left out")
 	setSnapshot(when, account{id: "b", provider: "claude"})

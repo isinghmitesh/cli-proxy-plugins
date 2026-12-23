@@ -28,7 +28,7 @@ type Config struct {
 const (
 	defaultURL          = "http://127.0.0.1:8317"
 	defaultRefresh      = 30
-	defaultUsageRefresh = 300
+	defaultUsageRefresh = 600
 	defaultGate5h       = 90
 	defaultGate7d       = 98
 	defaultTieHours     = 12

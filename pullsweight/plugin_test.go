@@ -60,8 +60,8 @@ func TestRegistration(t *testing.T) {
 	if _, err := safeHandle("plugin.register", []byte(`{"schema_version": 12}`)); err == nil || !strings.Contains(err.Error(), "schema version 13") {
 		t.Errorf("schema 12 should be refused: %v", err)
 	}
-	if _, err := safeHandle("plugin.register", []byte(`{"schema_version": 16, "config_yaml": "cmV0ZW50aW9uX2RheXM6IDA="}`)); err == nil || !strings.Contains(err.Error(), "retention_days") {
-		t.Errorf("retention_days 0 should be refused: %v", err)
+	if _, err := safeHandle("plugin.register", []byte(`{"schema_version": 16, "config_yaml": "ZGF0YV9maWxlOiBbMV0="}`)); err == nil || !strings.Contains(err.Error(), "pullsweight config") {
+		t.Errorf("a list as data_file should be refused: %v", err)
 	}
 	register(t, "")
 	e := invoke(t, "plugin.register", map[string]any{"schema_version": 20})
@@ -169,13 +169,25 @@ func mustJSON(t *testing.T, v any) []byte {
 }
 
 // persist writes what changed, the way the worker does once a minute.
-func persist(t *testing.T, d *db, now time.Time, keep time.Duration) {
+func persist(t *testing.T, d *db, now time.Time) {
 	t.Helper()
-	if b := d.takeBatch(now, keep); b != nil {
-		if err := writeBatch(d.store, b); err != nil {
+	if b := d.takeBatch(now); b != nil {
+		err := writeBatch(d.store, b)
+		d.finish(b, err, now)
+		if err != nil {
 			t.Fatal(err)
 		}
 	}
+}
+
+// count runs a query that returns one number.
+func count(t *testing.T, d *db, q string) int64 {
+	t.Helper()
+	var n int64
+	if err := d.store.query(q, func(r sqliteRow) { n = r.int(0) }); err != nil {
+		t.Fatal(err)
+	}
+	return n
 }
 
 func reopen(t *testing.T, path string, now time.Time) *db {
@@ -191,12 +203,12 @@ func reopen(t *testing.T, path string, now time.Time) *db {
 	return d
 }
 
-func TestDatabaseRoundTripAndPrune(t *testing.T) {
+func TestDatabaseRoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "usage.db")
 	now := time.Date(2026, 12, 20, 12, 30, 0, 0, time.UTC)
 	d := reopen(t, path, now)
-	d.record(now.Add(-40*24*time.Hour), "p1", "Claude Code", mustScan(t, claudeBody, http.Header{"X-Claude-Code-Session-Id": {"s1"}}))
+	d.record(now.Add(-20*24*time.Hour), "p1", "Claude Code", mustScan(t, claudeBody, http.Header{"X-Claude-Code-Session-Id": {"s1"}}))
 	d.record(now, "p1", "Claude Code", mustScan(t, strings.ReplaceAll(claudeBody, "toolu_", "new_"), http.Header{"X-Claude-Code-Session-Id": {"s2"}}))
 	hour := now.Unix() / 3600 * 3600
 	if err := d.recordReport(now, "p1", localReport{V: 1,
@@ -206,7 +218,7 @@ func TestDatabaseRoundTripAndPrune(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	persist(t, d, now, 60*24*time.Hour)
+	persist(t, d, now)
 
 	back := reopen(t, path, now)
 	same := func(what string, a, b any) {
@@ -248,16 +260,156 @@ func TestDatabaseRoundTripAndPrune(t *testing.T) {
 		t.Errorf("plugin_usage: %v", byPlugin)
 	}
 
-	// The next write drops rows older than the retention window.
-	persist(t, back, now, 30*24*time.Hour)
-	again := reopen(t, path, now)
-	if len(again.chats) != 1 || len(again.seen) != 2 || again.since != now.Add(-30*24*time.Hour).Unix() {
-		t.Errorf("prune kept %d chats, %d seen, since %d", len(again.chats), len(again.seen), again.since)
-	}
-	for k := range again.hours {
-		if k.Hour < now.Add(-30*24*time.Hour).Unix()/3600 {
-			t.Errorf("kept an old hour: %+v", k)
+	// Two weeks on, the older chat is past memorySpan. It leaves memory, now
+	// and after a restart, and every table still has its rows.
+	tables := []string{"tool_calls", "plugin_usage", "denials", "rtk_commands", "rtk_savings", "ctx_savings", "chats", "chat_tools", "toolsets", "rtk_seen", "reporters"}
+	rows := func(d *db) (out []int64) {
+		for _, name := range tables {
+			out = append(out, count(t, d, "SELECT count(*) FROM "+name))
 		}
+		return out
+	}
+	before := rows(back)
+	later := now.Add(14 * 24 * time.Hour)
+	persist(t, back, later)
+	for _, d := range []*db{back, reopen(t, path, later)} {
+		if len(d.chats) != 1 || len(d.seen) != 0 || d.since != now.Add(-20*24*time.Hour).Unix() {
+			t.Errorf("memory has %d chats, %d seen, since %d", len(d.chats), len(d.seen), d.since)
+		}
+		for k := range d.hours {
+			if k.Hour < d.from {
+				t.Errorf("memory has an old hour: %+v", k)
+			}
+		}
+		same("rows of "+strings.Join(tables, ", "), before, rows(d))
+	}
+	// Years later memory is empty and the database is not.
+	last := reopen(t, path, now.Add(3*365*24*time.Hour))
+	persist(t, last, now.Add(3*365*24*time.Hour))
+	if len(last.chats)+len(last.hours)+len(last.rtk)+len(last.toolsets) != 0 {
+		t.Errorf("memory still has %d chats and %d hours", len(last.chats), len(last.hours))
+	}
+	same("rows after three years", before, rows(last))
+}
+
+// A chat that comes back after its first part left memory keeps both parts,
+// and writing it again adds nothing.
+func TestChatResumedAfterMonths(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "usage.db")
+	now := time.Date(2026, 12, 20, 12, 30, 0, 0, time.UTC)
+	h := http.Header{"X-Claude-Code-Session-Id": {"s1"}}
+	key := chatKey("p1", "s1")
+	d := reopen(t, path, now)
+	d.record(now, "p1", "Claude Code", mustScan(t, claudeBody, h))
+	d.chats[key].Used["OldTool\x00"] = use{4, now.Unix()}
+	d.chats[key].RTK = use{2, now.Unix()}
+	persist(t, d, now)
+	first := *d.chats[key]
+	calls := count(t, d, "SELECT sum(calls) FROM tool_calls")
+
+	later := now.Add(90 * 24 * time.Hour)
+	persist(t, d, later)
+	if d.chats[key] != nil {
+		t.Fatal("the chat should have left memory")
+	}
+	d.record(later, "p1", "Claude Code", mustScan(t, strings.ReplaceAll(claudeBody, "toolu_", "new_"), h))
+	if err := d.store.exec("ALTER TABLE chat_tools RENAME TO gone"); err != nil {
+		t.Fatal(err)
+	}
+	b := d.takeBatch(later)
+	err := writeBatch(d.store, b)
+	d.finish(b, err, later)
+	if err == nil || d.chats[key].Stored {
+		t.Fatalf("the write should have failed: %v", err)
+	}
+	if err := d.store.exec("ALTER TABLE gone RENAME TO chat_tools"); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		d.dirty.chats[key] = true
+		persist(t, d, later)
+	}
+	for _, d := range []*db{d, reopen(t, path, later)} {
+		c := d.chats[key]
+		if c.First != now.Unix() || c.Last != later.Unix() || c.Requests != 2 || c.RTK != first.RTK || c.Used["OldTool\x00"] != (use{4, now.Unix()}) {
+			t.Errorf("resumed chat: %+v", *c)
+		}
+		for k, u := range first.Used {
+			if k != "OldTool\x00" && c.Used[k] != (use{2 * u[0], later.Unix()}) {
+				t.Errorf("%q: %v, want twice %v", k, c.Used[k], u)
+			}
+		}
+		if len(d.toolsets[c.Toolset]) != c.Tools {
+			t.Errorf("the chat's %d tools: %v", c.Tools, d.toolsets[c.Toolset])
+		}
+	}
+	if n := count(t, d, "SELECT sum(calls) FROM tool_calls"); n != 2*calls {
+		t.Errorf("%d calls in the database, want %d", n, 2*calls)
+	}
+}
+
+// Commands from a local report that are older than memory add to the totals
+// in the database, and count once however often they are sent.
+func TestLateReport(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "usage.db")
+	now := time.Date(2026, 12, 20, 12, 30, 0, 0, time.UTC)
+	d := reopen(t, path, now)
+	d.record(now, "p1", "Claude Code", mustScan(t, claudeBody, http.Header{"X-Claude-Code-Session-Id": {"s1"}}))
+	send := func(d *db, when time.Time, ids ...string) {
+		t.Helper()
+		r := localReport{V: 1, S: []json.RawMessage{json.RawMessage(fmt.Sprintf(`[%d, 900, 2]`, now.Unix()/3600*3600))}}
+		for _, id := range ids {
+			r.D = append(r.D, json.RawMessage(fmt.Sprintf(`[%d, "s1", 1, "git status", %q]`, now.Unix(), id)))
+		}
+		if err := d.recordReport(when, "p1", r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(d *db, want int64) {
+		t.Helper()
+		if n := count(t, d, "SELECT sum(rewritten) FROM rtk_commands"); n != want {
+			t.Errorf("%d commands in rtk_commands, want %d", n, want)
+		}
+		if n := count(t, d, "SELECT rtk_rewritten FROM chats"); n != want {
+			t.Errorf("%d commands in the chat, want %d", n, want)
+		}
+		if n := count(t, d, "SELECT tokens FROM rtk_savings"); n != 900 {
+			t.Errorf("%d tokens saved, want 900", n)
+		}
+	}
+	send(d, now, "a", "b")
+	persist(t, d, now)
+	check(d, 2)
+
+	later := now.Add(60 * 24 * time.Hour)
+	persist(t, d, later)
+	send(d, later, "a", "b", "c", "c")
+	persist(t, d, later)
+	check(d, 3)
+	d = reopen(t, path, later)
+	send(d, later, "a", "c", "d")
+	persist(t, d, later)
+	check(d, 4)
+	if len(d.rtk)+len(d.rtkSeen)+len(d.saved)+len(d.late) != 0 {
+		t.Errorf("memory has old rows: %v %v %v %v", d.rtk, d.rtkSeen, d.saved, d.late)
+	}
+}
+
+// A database from before version 2 is read, and marked so that a plugin that
+// deletes old rows moves it aside instead of opening it.
+func TestOldDatabaseVersion(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "usage.db")
+	now := time.Date(2026, 12, 20, 12, 30, 0, 0, time.UTC)
+	d := reopen(t, path, now)
+	d.record(now, "p1", "Claude Code", mustScan(t, claudeBody, http.Header{"X-Claude-Code-Session-Id": {"s1"}}))
+	persist(t, d, now)
+	if err := d.store.exec("UPDATE meta SET value = '1' WHERE key = 'schema'; DROP INDEX chats_last"); err != nil {
+		t.Fatal(err)
+	}
+	d.store.close()
+	d = reopen(t, path, now)
+	if len(d.chats) != 1 || count(t, d, "SELECT value FROM meta WHERE key = 'schema'") != schemaVersion {
+		t.Errorf("%d chats after the update", len(d.chats))
 	}
 }
 
@@ -268,7 +420,7 @@ func TestUnreadableDatabaseIsMovedAside(t *testing.T) {
 	// A file that isn't a database, and one from a newer version.
 	newer := filepath.Join(dir, "newer.db")
 	d := reopen(t, newer, now)
-	if err := d.store.exec("UPDATE meta SET value = '2' WHERE key = 'schema'"); err != nil {
+	if err := d.store.exec("UPDATE meta SET value = '99' WHERE key = 'schema'"); err != nil {
 		t.Fatal(err)
 	}
 	d.store.close()
@@ -482,7 +634,7 @@ func TestManagement(t *testing.T) {
 	}
 	get("/v0/management/pullsweight/report", url.Values{"range": {"7d"}})
 	var r report
-	if err := json.Unmarshal(resp.Body, &r); err != nil || resp.StatusCode != 200 || r.Range != "7d" || r.Groups == nil || r.Health.Retention != 30 {
+	if err := json.Unmarshal(resp.Body, &r); err != nil || resp.StatusCode != 200 || r.Range != "7d" || r.Groups == nil {
 		t.Errorf("report: %d %v %s", resp.StatusCode, err, resp.Body)
 	}
 	get("/v0/resource/plugins/pullsweight/usage", nil)
@@ -504,6 +656,7 @@ func TestReconfigureMovesDataFile(t *testing.T) {
 	st.db.record(time.Now(), "p", "Claude Code", s)
 	st.Unlock()
 	second := filepath.Join(t.TempDir(), "other.db")
+	// Versions that deleted old data had retention_days. It has no effect now.
 	if e := invoke(t, "plugin.reconfigure", map[string]any{"schema_version": 16, "config_yaml": []byte("data_file: " + second + "\nretention_days: 7\n")}); !e.OK {
 		t.Fatal(e.Error)
 	}
@@ -511,7 +664,7 @@ func TestReconfigureMovesDataFile(t *testing.T) {
 		t.Errorf("moving to a new file saves the old one first: %v", err)
 	}
 	r := buildReport(nil, time.Now())
-	if r.Totals.Calls != 0 || r.Health.DataFile != second || r.Health.Retention != 7 {
+	if r.Totals.Calls != 0 || r.Health.DataFile != second {
 		t.Errorf("after the move: %+v %+v", r.Totals, r.Health)
 	}
 }

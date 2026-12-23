@@ -78,7 +78,7 @@ const report = {
            { id: scope.bob, name: "Key b2b2b2b2", known: false, calls: 3, chats: 1, rtk_share: 0 },
            { id: "c3".repeat(32), name: "carol", known: true, calls: 0, chats: 0, rtk_share: 0 }],
   clients: [{ name: "Claude Code", chats: 2 }, { name: "Codex", chats: 1 }],
-  health: { scanned: 40, dropped: 2, failed: 1, last_error: "unexpected end of JSON input", data_file: "/home/me/.config/pullsweight/usage.json", retention_days: 30 },
+  health: { scanned: 40, dropped: 2, failed: 1, last_error: "unexpected end of JSON input", data_file: "/home/me/.config/pullsweight/usage.db" },
 };
 const fairshare = { status: 200, body: { users: [{ name: "alice" }, { name: "carol" }] } };
 const panel = (out, title) => out.findAll(n => n.has("panel")).find(p => p.tag("h2")[0] && p.tag("h2")[0].textContent === title);
@@ -158,7 +158,7 @@ await test("shell commands explain why rtk hook rewrites are invisible, and the 
   assert.match(people.textContent, /alice 6 2 75%/);
   assert.match(people.textContent, /Key b2b2b2b2 3 1 no reports/);
   assert.match(people.find("note").textContent, /no Fair Share person/);
-  assert.match(p.out.find("foot").textContent, /Read 40 requests.*2 went uncounted.*1 couldn't be read, most recently: unexpected end of JSON input.*Keeps 30 days/);
+  assert.match(p.out.find("foot").textContent, /Read 40 requests.*2 went uncounted.*1 couldn't be read, most recently: unexpected end of JSON input.*Keeps everything in \/home\/me\/.config\/pullsweight\/usage.db/);
 });
 
 await test("not approved lists each tool, agent and reason, and rtk says who reports", async () => {

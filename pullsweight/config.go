@@ -5,26 +5,19 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"gopkg.in/yaml.v3"
 )
 
 // Config is the plugin's block under plugins.configs.pullsweight.
 type Config struct {
-	DataFile      string `yaml:"data_file"`
-	RetentionDays *int   `yaml:"retention_days"`
+	DataFile string `yaml:"data_file"`
 }
 
-const (
-	defaultDataFile  = "~/.config/pullsweight/usage.db"
-	defaultRetention = 30
-	maxRetention     = 365
-)
+const defaultDataFile = "~/.config/pullsweight/usage.db"
 
 type settings struct {
 	dataFile string // ~ expanded
-	keep     time.Duration
 }
 
 func parseConfig(raw []byte) (settings, error) {
@@ -34,13 +27,6 @@ func parseConfig(raw []byte) (settings, error) {
 			return settings{}, fmt.Errorf("pullsweight config: %w", err)
 		}
 	}
-	days := defaultRetention
-	if c.RetentionDays != nil {
-		days = *c.RetentionDays
-	}
-	if days < 1 || days > maxRetention {
-		return settings{}, fmt.Errorf("pullsweight config: retention_days is %d, and it must be 1 to %d", days, maxRetention)
-	}
 	path := strings.TrimSpace(c.DataFile)
 	if path == "" {
 		path = defaultDataFile
@@ -49,7 +35,7 @@ func parseConfig(raw []byte) (settings, error) {
 	if err != nil {
 		return settings{}, fmt.Errorf("pullsweight config: data_file: %w", err)
 	}
-	return settings{dataFile: path, keep: time.Duration(days) * 24 * time.Hour}, nil
+	return settings{dataFile: path}, nil
 }
 
 func expandHome(p string) (string, error) {

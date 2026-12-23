@@ -108,17 +108,9 @@ func configure(body []byte) ([]byte, error) {
 	st.Unlock()
 	if moving {
 		now := time.Now()
-		// Save what the old database is owed and let it go before opening
-		// the new one.
-		if old != nil {
-			flush(now)
-			storeMu.Lock()
-			old.store.close()
-			storeMu.Unlock()
-		}
 		d, note, err := openDB(cfg.dataFile, now)
 		if err != nil {
-			return nil, err
+			return nil, err // the old database stays in use
 		}
 		st.Lock()
 		st.db = d
@@ -126,6 +118,7 @@ func configure(body []byte) ([]byte, error) {
 			st.lastErr, st.lastErrAt = note, now
 		}
 		st.Unlock()
+		old.saveAndClose(now)
 	}
 	st.Lock()
 	st.cfg = cfg
@@ -148,8 +141,7 @@ func registration(schema uint32) map[string]any {
 			"Logo":             logoURL,
 			"GitHubRepository": repoURL,
 			"ConfigFields": []any{
-				field("data_file", "string", defaultDataFile, "Where the plugin keeps its counts. It holds tool names and shell program names, never prompts, commands or results."),
-				field("retention_days", "integer", defaultRetention, "Days of usage to keep, 1 to 365."),
+				field("data_file", "string", defaultDataFile, "The SQLite database that keeps the plugin's counts for good. It holds tool names and shell program names, never prompts, commands or results."),
 			},
 		},
 		"capabilities": map[string]any{
@@ -329,21 +321,27 @@ func process(j job) {
 // storeMu guards the SQLite connection, which flush uses without st.
 var storeMu sync.Mutex
 
-// flush prunes old data and writes what changed to the database. It copies
+// flushing lets one flush run at a time, because a write can add rows from the
+// database to memory.
+var flushing sync.Mutex
+
+// flush writes what changed to the database and prunes memory. It copies
 // the changes under st and writes after letting go, so the request path and
 // the page never wait on the disk.
 func flush(now time.Time) {
 	st.Lock()
-	if st.db == nil {
-		st.Unlock()
-		return
-	}
 	d := st.db
-	keep := st.cfg.keep
-	if keep == 0 {
-		keep = defaultRetention * 24 * time.Hour
+	st.Unlock()
+	if d != nil {
+		d.save(now)
 	}
-	b := d.takeBatch(now, keep)
+}
+
+func (d *db) save(now time.Time) {
+	flushing.Lock()
+	defer flushing.Unlock()
+	st.Lock()
+	b := d.takeBatch(now)
 	st.Unlock()
 	if b == nil {
 		return
@@ -356,8 +354,8 @@ func flush(now time.Time) {
 	storeMu.Unlock()
 	st.Lock()
 	defer st.Unlock()
+	d.finish(b, err, now)
 	if err != nil {
-		d.dirty = d.dirty.merge(b.keys)
 		st.saveErr = err.Error()
 	} else {
 		st.saveErr = ""
@@ -370,11 +368,18 @@ func closeStore() {
 	d := st.db
 	st.db = nil
 	st.Unlock()
-	if d != nil {
-		storeMu.Lock()
-		d.store.close()
-		storeMu.Unlock()
+	d.saveAndClose(time.Now())
+}
+
+// saveAndClose writes what the database is owed, once nothing records to it.
+func (d *db) saveAndClose(now time.Time) {
+	if d == nil {
+		return
 	}
+	d.save(now)
+	storeMu.Lock()
+	defer storeMu.Unlock()
+	d.store.close()
 }
 
 // ---------- local reports ----------

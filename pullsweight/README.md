@@ -52,7 +52,7 @@ The plugin sees what the agent sends to the model, plus what the local reporter 
 
 ## What it keeps
 
-The plugin keeps its counts in a SQLite database, `~/.config/pullsweight/usage.db` by default, and in memory for the page. It writes the rows that changed once a minute and when the core stops. It uses the SQLite library that comes with the operating system, so it adds nothing to install. Without one, as on some minimal Linux systems, it keeps counts in memory only and says so on the page.
+The plugin keeps its counts for good in a SQLite database, `~/.config/pullsweight/usage.db` by default. The last 30 days are also in memory for the page. It writes the rows that changed once a minute and when the core stops. It uses the SQLite library that comes with the operating system, so it adds nothing to install. Without one, as on some minimal Linux systems, it keeps the last 30 days in memory only and says so on the page.
 
 | Table | One row per |
 | --- | --- |
@@ -64,7 +64,17 @@ The plugin keeps its counts in a SQLite database, `~/.config/pullsweight/usage.d
 | `chats`, `chat_tools`, `toolsets` | chat: when, which agent, the tools it called, and the tool definitions it was offered |
 | `seen`, `rtk_seen`, `reporters` | hashes of call IDs already counted, and each person's last local report |
 
-`hour` is the Unix time of the hour's start, so `datetime(hour, 'unixepoch')` reads it. A person is the core's caller scope, a SHA-256 hash of the key's owner, and a chat is a hash of the agent's session ID. The database never stores prompts, commands, file contents or results. Hashes of call IDs are kept for 24 hours so that a retried request doesn't count twice. Everything else is kept for `retention_days`.
+`hour` is the Unix time of the hour's start, so `datetime(hour, 'unixepoch')` reads it. A person is the core's caller scope, a SHA-256 hash of the key's owner, and a chat is a hash of the agent's session ID. The database never stores prompts, commands, file contents or results. The plugin deletes only the `seen` rows, after 24 hours. They are hashes of call IDs that keep a retried request from counting twice.
+
+Versions before 0.2.0 deleted counts older than `retention_days`, 30 by default. That setting now does nothing. If you go back to such a version, it can't open the database. It renames the file to `usage.db.unreadable-<time>` and starts a new one, so the old counts stay on disk.
+
+You can read the database while the core runs. This lists each plugin's calls per month:
+
+```sh
+sqlite3 -readonly ~/.config/pullsweight/usage.db "SELECT strftime('%Y-%m', hour, 'unixepoch') AS month, kind, name, sum(calls) AS calls FROM plugin_usage GROUP BY month, kind, name ORDER BY month, calls DESC"
+```
+
+To back it up while the core runs, use `sqlite3 ~/.config/pullsweight/usage.db ".backup usage-copy.db"`. A plain copy can miss the newest counts, which SQLite first writes to `usage.db-wal`.
 
 ## Install
 
@@ -102,7 +112,6 @@ plugins:
 | Field | Default | Meaning |
 | --- | --- | --- |
 | `data_file` | `~/.config/pullsweight/usage.db` | The SQLite database where the plugin keeps its counts. If it can't be read, for example because it isn't a database or a newer version wrote it, the plugin renames it to `usage.db.unreadable-<time>`, starts a new one and says so on the page. |
-| `retention_days` | 30 | Days of usage to keep, 1 to 365. |
 
 ## Usage page
 

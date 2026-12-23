@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"strings"
 	"time"
 )
@@ -12,6 +13,10 @@ import (
 // the call once. The IDs are kept as short hashes, since a busy team makes
 // thousands of calls an hour.
 const seenTTL = 24 * time.Hour
+
+// memorySpan is how much the plugin holds in memory: the page's longest range.
+// The database keeps everything.
+const memorySpan = 30 * 24 * time.Hour
 
 // aggKey is one hour of one person's calls to one tool from one agent.
 type aggKey struct {
@@ -80,19 +85,52 @@ type chat struct {
 	Tools    int            // how many tools that set has
 	Used     map[string]use // by tool + "\x00" + detail
 	RTK      use            // commands rtk rewrote in it, and when it last did
+	// Stored says these counts include what the database has. A chat that
+	// isn't in memory may still have a row there from more than memorySpan
+	// ago, and the next write adds the two up.
+	Stored bool
+}
+
+// absorb adds the counts of an earlier part of the same chat.
+func (c *chat) absorb(o *chat) {
+	c.First, c.Last = min(c.First, o.First), max(c.Last, o.Last)
+	c.Requests += o.Requests
+	if o.Tools > c.Tools {
+		c.Toolset, c.Tools = o.Toolset, o.Tools
+	}
+	c.RTK = c.RTK.plus(o.RTK)
+	if c.Used == nil && len(o.Used) > 0 {
+		c.Used = map[string]use{}
+	}
+	for k, u := range o.Used {
+		c.Used[k] = c.Used[k].plus(u)
+	}
 }
 
 // use is how often a chat did something, and when it last did, as
 // [count, Unix time].
 type use [2]int64
 
-// db is everything the plugin keeps, in memory for the page, and in SQLite
-// for restarts and for anyone who wants to chart it another way. The caller
-// holds st.
+func (u use) plus(o use) use { return use{u[0] + o[0], max(u[1], o[1])} }
+
+// lateRow is a command from a local report that is older than what memory
+// holds. Only the database knows whether it was counted before.
+type lateRow struct {
+	seen      string
+	at        int64
+	key       rtkKey
+	rewritten bool
+	chat      string
+}
+
+// db is the last memorySpan in memory, for the page, and everything the plugin
+// ever counted in SQLite, for restarts and for anyone who wants to chart it
+// another way. The caller holds st.
 type db struct {
 	path     string
 	store    *sqliteDB // nil when the system has no SQLite library
-	since    int64     // Unix time of the oldest data kept
+	since    int64     // Unix time the plugin started counting
+	from     int64     // the first hour (Unix time / 3600) memory holds in full
 	hours    map[aggKey]*agg
 	plugins  map[pluginKey]*agg
 	denials  map[denyKey]int64
@@ -102,8 +140,9 @@ type db struct {
 	rtk      map[rtkKey]*rtkCount
 	saved    map[savedKey]rtkCount // [tokens saved, commands]
 	ctx      map[ctxKey]ctxCount
-	rtkSeen  map[string]int64 // rtk's tool call IDs, kept as long as the data
+	rtkSeen  map[string]int64 // rtk's tool call IDs
 	reported map[string]int64 // each person's last local report
+	late     []lateRow
 	dirty    dirtySet
 }
 
@@ -272,13 +311,17 @@ func (d *db) recordReport(now time.Time, person string, r localReport) error {
 		if _, dup := d.rtkSeen[seen]; dup {
 			continue
 		}
-		d.rtkSeen[seen] = at
-		d.dirty.rtkSeen[seen] = true
 		p := program(cmd)
 		if p == "" {
 			p = "other"
 		}
 		k := rtkKey{Hour: at / 3600, Person: person, Program: strings.TrimPrefix(p, "rtk ")}
+		if k.Hour < d.from && d.store != nil {
+			d.late = append(d.late, lateRow{seen, at, k, rewritten == 1, chatKey(person, session)})
+			continue
+		}
+		d.rtkSeen[seen] = at
+		d.dirty.rtkSeen[seen] = true
 		n := d.rtk[k]
 		if n == nil {
 			n = &rtkCount{}
@@ -289,7 +332,7 @@ func (d *db) recordReport(now time.Time, person string, r localReport) error {
 			n[0]++
 			key := chatKey(person, session)
 			if c := d.chats[key]; c != nil {
-				c.RTK = use{c.RTK[0] + 1, max(c.RTK[1], at)}
+				c.RTK = c.RTK.plus(use{1, at})
 				d.dirty.chats[key] = true
 			}
 		} else {
@@ -332,72 +375,28 @@ func toolsetHash(tools []offered) string {
 	return shortHash([]byte(b.String()))
 }
 
-// prune drops data older than the retention window and call IDs older than
-// seenTTL. The database drops the same rows when the next batch is written.
-func (d *db) prune(now time.Time, keep time.Duration) {
-	cut := now.Add(-keep).Unix()
-	old := func(hour int64) bool { return hour*3600+3599 < cut }
-	for k := range d.hours {
-		if old(k.Hour) {
-			delete(d.hours, k)
-		}
-	}
-	for k := range d.plugins {
-		if old(k.Hour) {
-			delete(d.plugins, k)
-		}
-	}
-	for k := range d.denials {
-		if old(k.Hour) {
-			delete(d.denials, k)
-		}
-	}
-	for k := range d.rtk {
-		if old(k.Hour) {
-			delete(d.rtk, k)
-		}
-	}
-	for k := range d.saved {
-		if old(k.Hour) {
-			delete(d.saved, k)
-		}
-	}
-	for k := range d.ctx {
-		if old(k.Hour) {
-			delete(d.ctx, k)
-		}
-	}
-	for id, t := range d.rtkSeen {
-		if t < cut {
-			delete(d.rtkSeen, id)
-		}
-	}
-	for p, t := range d.reported {
-		if t < cut {
-			delete(d.reported, p)
-		}
-	}
+// prune drops what is older than memorySpan, and call IDs older than seenTTL,
+// from memory. What the database doesn't have yet stays until it does.
+func (d *db) prune(now time.Time) {
+	d.from = max(d.from, now.Add(-memorySpan).Unix()/3600)
+	start := d.from * 3600
+	maps.DeleteFunc(d.hours, func(k aggKey, _ *agg) bool { return k.Hour < d.from && !d.dirty.hours[k] })
+	maps.DeleteFunc(d.plugins, func(k pluginKey, _ *agg) bool { return k.Hour < d.from && !d.dirty.plugins[k] })
+	maps.DeleteFunc(d.denials, func(k denyKey, _ int64) bool { return k.Hour < d.from && !d.dirty.denials[k] })
+	maps.DeleteFunc(d.rtk, func(k rtkKey, _ *rtkCount) bool { return k.Hour < d.from && !d.dirty.rtk[k] })
+	maps.DeleteFunc(d.saved, func(k savedKey, _ rtkCount) bool { return k.Hour < d.from && !d.dirty.saved[k] })
+	maps.DeleteFunc(d.ctx, func(k ctxKey, _ ctxCount) bool { return k.Hour < d.from && !d.dirty.ctx[k] })
+	maps.DeleteFunc(d.rtkSeen, func(id string, t int64) bool { return t < start && !d.dirty.rtkSeen[id] })
+	maps.DeleteFunc(d.reported, func(p string, t int64) bool { return t < start && !d.dirty.reported[p] })
+	maps.DeleteFunc(d.chats, func(id string, c *chat) bool { return c.Last < start && !d.dirty.chats[id] })
 	used := map[string]bool{}
-	for k, c := range d.chats {
-		if c.Last < cut {
-			delete(d.chats, k)
-			continue
-		}
+	for _, c := range d.chats {
 		used[c.Toolset] = true
 	}
-	for h := range d.toolsets {
-		if !used[h] {
-			delete(d.toolsets, h)
-		}
-	}
+	maps.DeleteFunc(d.toolsets, func(h string, _ []offered) bool { return !used[h] && !d.dirty.toolsets[h] })
 	seenCut := now.Add(-seenTTL).Unix()
-	for id, t := range d.seen {
-		if t < seenCut {
-			delete(d.seen, id)
-		}
-	}
-	if d.since != 0 && d.since < cut {
-		d.since = cut
-		d.dirty.meta = true
+	maps.DeleteFunc(d.seen, func(id string, t int64) bool { return t < seenCut && !d.dirty.seen[id] })
+	if d.store == nil && d.since != 0 {
+		d.since = max(d.since, start)
 	}
 }

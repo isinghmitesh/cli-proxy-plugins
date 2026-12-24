@@ -63,6 +63,7 @@ var st = struct {
 	historyErr     string
 	historySince   int64            // the database's first sample, in unix seconds; 0 when it has none
 	historyChanged bool             // saveHistory has something to do
+	historyMissing []string         // accounts that came without history in memory; see readMissing
 	decisionsNew   []storedDecision // decisions the database doesn't have yet, oldest first
 	expired        *expiredView     // the ended weeks as last read, without labels; replaced, never changed
 	expiredDue     time.Time        // when the next stored week ends, so expired has to be read again

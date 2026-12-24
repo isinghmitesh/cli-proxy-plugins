@@ -111,6 +111,9 @@ func recordHistory(snap *snapshot) bool {
 		s := sample{at: now, week: usedAt(a.week, now), short: usedAt(a.short, now)}
 		h := st.history[id]
 		n := len(h)
+		if n == 0 && !slices.Contains(st.historyMissing, id) {
+			st.historyMissing = append(st.historyMissing, id)
+		}
 		if n == 0 || !sameStep(h[n-1], s) || h[n-1].week != s.week || h[n-1].short != s.short {
 			st.historyNew = append(st.historyNew, storedSample{id, s, resetOf(a.week, now), resetOf(a.short, now), a.week.observedAt})
 			changed = true
@@ -264,10 +267,7 @@ func readHistory(path string, now time.Time) {
 				return err
 			}
 			saved = map[string][]sample{}
-			return db.query("SELECT account, at, COALESCE(week, -1), COALESCE(short, -1) FROM samples WHERE at >= ? ORDER BY account, at", func(r sqliteRow) {
-				id := r.text(0)
-				saved[id] = addSample(saved[id], sample{at: time.Unix(r.int(1), 0), week: r.float(2), short: r.float(3)})
-			}, now.Add(-historySpan).Unix())
+			return loadSamples(db, saved, "at >= ?", now.Add(-historySpan).Unix())
 		})
 		if db == nil {
 			saved = old
@@ -293,7 +293,7 @@ func readHistory(path string, now time.Time) {
 	st.Lock()
 	defer st.Unlock()
 	st.historyOpen, st.historyPath, st.historyDB, st.historyErr = true, path, db, ""
-	st.historySince, st.expired, st.expiredDue = since, nil, time.Time{}
+	st.historySince, st.historyMissing, st.expired, st.expiredDue = since, nil, nil, time.Time{}
 	addDecisions(decisions)
 	if err != nil {
 		st.historyErr = err.Error()
@@ -301,6 +301,20 @@ func readHistory(path string, now time.Time) {
 	if st.history == nil {
 		st.history = map[string][]sample{}
 	}
+	addHistory(saved, now)
+}
+
+// loadSamples adds the samples that where picks to saved, oldest first.
+func loadSamples(db *sqliteDB, saved map[string][]sample, where string, args ...any) error {
+	return db.query("SELECT account, at, COALESCE(week, -1), COALESCE(short, -1) FROM samples WHERE "+where+" ORDER BY account, at", func(r sqliteRow) {
+		id := r.text(0)
+		saved[id] = addSample(saved[id], sample{at: time.Unix(r.int(1), 0), week: r.float(2), short: r.float(3)})
+	}, args...)
+}
+
+// addHistory puts saved samples before the ones in memory. The caller holds
+// st.
+func addHistory(saved map[string][]sample, now time.Time) {
 	for id, old := range saved {
 		h := st.history[id]
 		if len(h) > 0 {
@@ -311,6 +325,35 @@ func readHistory(path string, now time.Time) {
 			st.history[id] = h
 		}
 	}
+}
+
+// readMissing loads the last 7 days of accounts that came without history in
+// memory. Such an account is new, or it left the core's list, which made
+// recordHistory forget it, and is back.
+func readMissing(now time.Time) {
+	historyFiles.Lock()
+	defer historyFiles.Unlock()
+	st.Lock()
+	db, missing := st.historyDB, st.historyMissing
+	st.Unlock()
+	if db == nil {
+		return
+	}
+	saved := map[string][]sample{}
+	var err error
+	for _, id := range missing {
+		if err = loadSamples(db, saved, "account = ? AND at >= ?", id, now.Add(-historySpan).Unix()); err != nil {
+			break
+		}
+	}
+	st.Lock()
+	defer st.Unlock()
+	if err != nil {
+		historyFailed(err)
+		return
+	}
+	st.historyMissing = st.historyMissing[len(missing):]
+	addHistory(saved, now)
 }
 
 func noDatabase(js string) error {
@@ -415,6 +458,7 @@ func saveAll(now time.Time) {
 	if changed {
 		saveHistory()
 	}
+	readMissing(now)
 	saveDecisions()
 	readExpired(now)
 }

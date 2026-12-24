@@ -688,6 +688,59 @@ func TestDecisionsAreStored(t *testing.T) {
 	}
 }
 
+// An account that leaves the core's list for a while gets its charts back.
+func TestHistoryComesBack(t *testing.T) {
+	now := at("Dec 19 20:00")
+	openTestHistory(t, filepath.Join(t.TempDir(), "history.db"), now)
+	acct := func(id string, week float64) account {
+		return account{id: id, provider: "claude", week: window{known: true, used: week, resetAt: now.Add(48 * time.Hour), length: weekLength}}
+	}
+	poll := func(ago time.Duration, as ...account) {
+		setSnapshot(now.Add(-ago), as...)
+		st.Lock()
+		st.historyChanged = recordHistory(st.snap) || st.historyChanged
+		st.Unlock()
+		saveAll(now.Add(-ago))
+	}
+	samples := func(id string) string {
+		st.Lock()
+		defer st.Unlock()
+		var out []string
+		for _, s := range st.history[id] {
+			out = append(out, fmt.Sprintf("%v=%v", now.Sub(s.at), s.week))
+		}
+		return strings.Join(out, " ")
+	}
+	poll(200*time.Hour, acct("a", 1), acct("b", 1)) // too old for the charts
+	poll(50*time.Minute, acct("a", 10), acct("b", 1))
+	poll(40*time.Minute, acct("a", 11), acct("b", 1))
+	poll(30*time.Minute, acct("b", 1))
+	if got := samples("a"); got != "" {
+		t.Errorf("a left the list, but is in memory: %s", got)
+	}
+
+	// The database fails when a is back. The next save tries again.
+	execHistory(t, "ALTER TABLE samples RENAME TO gone")
+	poll(20*time.Minute, acct("a", 12), acct("b", 1), acct("new", 5))
+	if got := samples("a"); got != "20m0s=12" || report(now).HistoryError == "" {
+		t.Errorf("while the database fails: %s, error %q", got, report(now).HistoryError)
+	}
+	execHistory(t, "ALTER TABLE gone RENAME TO samples")
+	poll(10*time.Minute, acct("a", 13), acct("b", 1), acct("new", 6))
+	for id, want := range map[string]string{
+		"a":   "50m0s=10 40m0s=11 20m0s=12 10m0s=13",
+		"b":   "50m0s=1 40m0s=1 30m0s=1 20m0s=1 10m0s=1",
+		"new": "20m0s=5 10m0s=6",
+	} {
+		if got := samples(id); got != want {
+			t.Errorf("%s has %s, want %s", id, got, want)
+		}
+	}
+	if e := report(now).HistoryError; e != "" || len(st.historyMissing) != 0 {
+		t.Errorf("error %q, still missing %v", e, st.historyMissing)
+	}
+}
+
 // After a start the page still has the last 40 new sessions, and it knows how
 // far back the history goes.
 func TestHistoryKeepsDecisions(t *testing.T) {

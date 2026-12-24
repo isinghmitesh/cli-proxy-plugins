@@ -594,10 +594,18 @@ function readings(x, d, older) {
   if ((w || s) && !(last && last.t >= now)) add({ t: now, w: w && !w.missing_use ? w.used_percent : null, s: s && !s.missing_use ? s.used_percent : null });
   return out;
 }
+// A line falls at its reset, and not on the way to the next reading, which can be an
+// hour later.
+function fallAt(pts, resets) {
+  return pts.flatMap((q, i) => {
+    const next = pts[i + 1], fell = next && q[1] != null && next[1] != null && next[1] < q[1] - 1;
+    const reset = fell && resets.find(r => r > q[0] && r < next[0]);
+    return reset ? [q, [reset, q[1]], [reset + 1, next[1]]] : [q];
+  });
+}
 // The use at a moment, between the readings around it. It's unknown beside a
-// missing one. Where it falls, it's the old week's up to the reset and the new one's
-// after it, or the nearer reading's when no reset is known.
-function interp(pts, t, resets = []) {
+// missing one, and where it falls at an unknown moment it's the nearer one's.
+function interp(pts, t) {
   if (!pts.length || t < pts[0][0] || t > pts[pts.length - 1][0]) return null;
   let lo = 0, hi = pts.length - 1;
   while (hi - lo > 1) { const m = (lo + hi) >> 1; if (pts[m][0] <= t) lo = m; else hi = m; }
@@ -605,10 +613,7 @@ function interp(pts, t, resets = []) {
   if (t === tb) return vb;
   if (t === ta) return va;
   if (va == null || vb == null) return null;
-  if (vb < va - 1) {
-    const reset = resets.find(r => r > ta && r <= tb);
-    return (reset ? t <= reset : t - ta < tb - t) ? va : vb;
-  }
+  if (vb < va - 1) return t - ta < tb - t ? va : vb;
   return va + (vb - va) * (t - ta) / (tb - ta);
 }
 // What stands out in a line: the highest use before each reset, and where it reaches
@@ -1453,7 +1458,7 @@ const saysOf = (segs, shorts, until, loss) => t => {
 function lineOf(ctx, p, x) {
   const { d, now } = ctx, w = x.week || {}, run = pace(x.week, now), name = ctx.names.get(x.id), g7 = d.rules.gate_7d;
   const old = ctx.older && ctx.older.get(x.id), resets = (old ? old.week_resets.map(t => t * 1000) : []).concat(w.starts_at ? ms(w.starts_at) : []);
-  const hist = readings(x, d, old && old.samples).filter(q => q.t >= ctx.from), pts = hist.map(q => [q.t, q.w]), shorts = hist.map(q => [q.t, q.s]), known = pts.filter(q => q[1] != null);
+  const hist = readings(x, d, old && old.samples).filter(q => q.t >= ctx.from), pts = hist.map(q => [q.t, q.w]), shorts = hist.map(q => [q.t, q.s]), known = pts.filter(q => q[1] != null), line = fallAt(pts, resets);
   if (!run && !known.some(q => q[1] > 0)) return null;
   const proj = [], endV = run && run.est ? Math.min(100, run.at(run.end)) : null;
   if (endV != null) {
@@ -1464,14 +1469,14 @@ function lineOf(ctx, p, x) {
   const loss = lossOf(x, d), losing = loss && (loss.lv === "a" || loss.lv === "r") ? loss : null;
   const ahead = !run ? [] : segments(x, d, now, run.end).map(sg => losing && RANK[losing.lv] > RANK[sg.lv] ? { ...sg, lv: "x", by: "loss" } : sg);
   const segs = pastSegs(hist, g7, d.rules.gate_5h, now).concat(ahead);
-  const valueAt = t => t <= now ? interp(pts, t, resets) : endV != null && t <= run.end ? Math.min(100, run.at(t)) : null;
+  const valueAt = t => t <= now ? interp(line, t) : endV != null && t <= run.end ? Math.min(100, run.at(t)) : null;
   const says = saysOf(segs, shorts, now, loss);
   const gems = (x.resets || []).filter(q => q.expires_at && q.action !== "scoped").map(q => ms(q.expires_at));
   const coming = [...(w.gate_at ? [{ t: ms(w.gate_at), text: name + " reaches " + g7 + "%" }] : []), ...(run ? [{ t: run.end, text: name + " resets" }] : []), ...gems.map(t => ({ t, text: name + "'s banked reset expires" }))];
   const missing = t => t < (known[0] || [now])[0] ? "No data" : t <= now ? "No reading" : !run ? "No week running" : t > run.end ? "New week" : "No estimate";
   // Its name goes to the end of the line: the reset or the chart's edge, or the last reading.
   const at = endV == null ? (known[known.length - 1] || [now])[0] : Math.min(run.end, ctx.to);
-  return { p, x, w, run, id: x.id, group: brand(p.provider), label: x.label, color: ctx.ids.get(x.id) || "var(--muted)", alt: ctx.ids.alt.has(x.id), name, pts, proj, first: (known[0] || [now])[0], endV, loss, losing, segs, gems, coming, ended: [],
+  return { p, x, w, run, id: x.id, group: brand(p.provider), label: x.label, color: ctx.ids.get(x.id) || "var(--muted)", alt: ctx.ids.alt.has(x.id), name, pts: line, proj, first: (known[0] || [now])[0], endV, loss, losing, segs, gems, coming, ended: [],
     past: peaks(pts, g7, name), used: w.missing_use || w.used_percent == null ? null : w.used_percent, tag: { t: at, v: valueAt(at) ?? 0 }, valueAt, says, missing };
 }
 // A chart's table from x0 to x1: a row for each of some round moments, and for each event
@@ -1512,11 +1517,11 @@ const gapsIn = (pts, x0, now) => silences(pts, x0, now, 0).filter(q => q.from > 
 function pastLine(ctx, a) {
   const g7 = ctx.d.rules.gate_7d, name = ctx.names.get(a.id), hist = rowsAsPoints(a.samples), pts = hist.map(q => [q.t, q.w]), shorts = hist.map(q => [q.t, q.s]), known = pts.filter(q => q[1] != null);
   if (!known.length) return null;
-  const segs = pastSegs(hist, g7, ctx.d.rules.gate_5h, known[known.length - 1][0]), since = a.since * 1000, resets = a.week_resets.map(t => t * 1000);
+  const segs = pastSegs(hist, g7, ctx.d.rules.gate_5h, known[known.length - 1][0]), since = a.since * 1000, resets = a.week_resets.map(t => t * 1000), line = fallAt(pts, resets);
   const [t, v] = known[known.length - 1], weeks = weeksOf(ctx.h, a);
-  return { id: a.id, group: groupOf(a), label: a.label, w: {}, color: ctx.ids.get(a.id) || "var(--muted)", alt: ctx.ids.alt.has(a.id), name, pts, proj: [], first: known[0][0], endV: null, segs, gems: [], weeks,
+  return { id: a.id, group: groupOf(a), label: a.label, w: {}, color: ctx.ids.get(a.id) || "var(--muted)", alt: ctx.ids.alt.has(a.id), name, pts: line, proj: [], first: known[0][0], endV: null, segs, gems: [], weeks,
     coming: resets.map(t => ({ t, text: name + (atEnd(weeks, t) ? " resets" : " starts a new week") })), past: peaks(pts, g7, name), used: null, tag: { t, v }, top: Math.max(...known.map(q => q[1])), quiet: silences(pts, ctx.from, ctx.to, since),
-    ended: weeks.map(w => ({ t: ms(w.reset_at), v: w.used_percent ?? 0, lost: lostOf(w) })), valueAt: t => interp(pts, t, resets), says: saysOf(segs, shorts, Infinity), missing: t => t < since ? "No data yet" : "No reading" };
+    ended: weeks.map(w => ({ t: ms(w.reset_at), v: w.used_percent ?? 0, lost: lostOf(w) })), valueAt: t => interp(line, t), says: saysOf(segs, shorts, Infinity), missing: t => t < since ? "No data yet" : "No reading" };
 }
 // Before its first account list the plugin knows nobody, so then no account is called gone.
 const groupOf = a => a.listed ? brand(a.provider) : a.early ? "Waiting for the account list" : "No longer in the pool";
@@ -2084,15 +2089,15 @@ function pastChart(ctx, a, week) {
   const steps = !week && x1 - x0 > 15 * D, pts = steps ? sixHours(all, x0, x1) : all, top = Math.max(...known.map(q => q[1])), held = heldFor(all, gate);
   // An even pace starts over at each reset, and is known for the weeks that ended here.
   const weeks = week ? weeksOf(ctx.h, a) : [], ended = weeks.map(w => ({ t: ms(w.reset_at), v: w.used_percent ?? 0 }));
-  const falls = (week ? a.week_resets : a.short_resets).map(t => t * 1000), resets = week ? falls : [], paces = resets.map((t, i) => ({ from: Math.max(x0, t - 7 * D, resets[i - 1] || 0), to: t, at: s => 100 - (t - s) / (7 * D) * 100 })).filter(p => atEnd(weeks, p.to));
+  const falls = (week ? a.week_resets : a.short_resets).map(t => t * 1000), resets = week ? falls : [], line = fallAt(pts, falls), paces = resets.map((t, i) => ({ from: Math.max(x0, t - 7 * D, resets[i - 1] || 0), to: t, at: s => 100 - (t - s) / (7 * D) * 100 })).filter(p => atEnd(weeks, p.to));
   const events = [...resets.map(t => ({ t, text: atEnd(weeks, t) ? "the week resets" : "a new week starts" })), ...(steps ? [] : peaks(pts, gate))].filter(e => e.t >= x0 && e.t <= x1);
-  const valueAt = t => interp(pts, t, falls), missing = t => t < a.since * 1000 ? "No data yet" : "No reading";
+  const valueAt = t => interp(line, t), missing = t => t < a.since * 1000 ? "No data yet" : "No reading";
   const cells = (t, event) => { const v = valueAt(t); return v == null && !event ? null : [v == null ? missing(t) : fmt.pct(v)]; };
   const fig = timeChart({
     name, zoomKey: "past", group: ctx.group, height: week ? 176 : 118, pad: { l: 34, r: 14, t: week ? 18 : 10, b: 22 }, x: [x0, x1], y: [0, 100], yTicks: [0, 50],
     bands: gateBands(gate), xbands: hatched(silences(all, x0, x1, a.since * 1000)),
     refs: [{ y: gate, label: gate + "%", lx: 28, anchor: "end", ly: 3.5 }, ...paces.map(p => ({ cls: "pace", from: p.from, to: p.to, y0: p.at(p.from), y1: 100 }))],
-    series: [{ pts, gate, area: true }],
+    series: [{ pts: line, gate, area: true }],
     dots: ended.map(e => ({ t: e.t, v: e.v, lv: levelOf(e.v, gate), r: 3.5, label: fmt.pct(e.v) })),
     snaps: pts.map(q => q[0]), events: resets, focusAt: known[known.length - 1][0], tipY: week ? 22 : 14,
     tip: t => {

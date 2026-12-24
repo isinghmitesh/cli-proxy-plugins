@@ -136,7 +136,7 @@ Day, Week and Month at the top set how much time the page shows. At now, Week ha
 
 The arrows beside them go back and forward by a day, a week or a month, and by one day with Shift held. Shift with the left or right arrow key does the same anywhere on the page. Click the name of the time to pick a date, which becomes the last day shown. "Back to now" returns to the live page. You can go back to the first reading in the [history database](#quota-history).
 
-A time in the past covers whole days in your time zone, and everything on the page is about that time. Weekly use draws what was measured, with a purple bar at each reset for the quota that expired. The cards under it say how high each account went and how much of its weeks expired. Below are the weeks that ended in that time, where new sessions went, and a card for each account with its weekly use and 5-hour windows. All charts on the page share one crosshair and one zoom. For a month, the 5-hour chart shows the highest use in each 6 hours. An account you removed from the core is listed under its ID, as no longer in the pool. A stretch without readings is a gap, and hatched. The gates drawn are today's, because the plugin doesn't record earlier settings.
+A time in the past covers whole days in your time zone, and everything on the page is about that time. Weekly use draws what was measured, with a purple bar at each reset for the quota that expired. In a month these bars are faint until you pick an account or point at its card. The cards under it say how high each account went and how much of its weeks expired. Below are the weeks that ended in that time, where new sessions went, and a card for each account with its weekly use and 5-hour windows. All charts on the page share one crosshair and one zoom. For a month, the 5-hour chart shows the highest use in each 6 hours. An account you removed from the core is listed under its ID, as no longer in the pool. A stretch without readings is a gap, and hatched. The gates drawn are today's, because the plugin doesn't record earlier settings.
 
 The page keeps its explanations behind eye buttons beside each heading, account and projected switch. Hover, focus or tap one to read what that part means.
 
@@ -163,7 +163,7 @@ The page estimates weekly use at reset from use over the last 24 hours. In a wee
 
 - `from` and `to` repeat the question. `since` is the first reading ever, and `rules` has today's gates.
 - `accounts` lists everyone with a reading in that time, with `listed` false for an account the core no longer has. Each has `samples` of `[unix seconds, weekly %, 5-hour %]`, `since` for its first reading, and the resets in that time in `week_resets` and `short_resets`. A row of two nulls marks a stretch without readings.
-- `step` is how far apart samples can be, in seconds: 0 for every sample up to two days, 1800 up to 8 days and 3600 beyond. Thinning keeps both sides of every reset and every gap, so no peak is lost.
+- `step` is how far apart samples can be, in seconds: 0 for every sample up to two days, 1800 up to 8 days and 3600 beyond. Thinning keeps both sides of every reset, every gap and every arrival at a gate, so no peak and no time at a gate is lost.
 - `weeks` has the weeks that ended in that time, with the fields of [`expired`](#expired-quota).
 - `sessions` counts the stored choices: `total`, `core` for the ones left to the core, and `accounts` with a `count` each.
 

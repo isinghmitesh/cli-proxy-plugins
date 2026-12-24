@@ -1468,6 +1468,8 @@ await test("a past card's weeks: what they lost on average, and the even pace of
 
 await test("where use falls, the reset decides which week a number is from, and tables end with the last reading", async () => {
   const say = (p, t) => { byFk(p.out, "chart:sum").parent._hover.at(t * 1000); return tipOf(p.out, "sum").match(/(\d+)% Claude m/)[1] + "%"; };
+  // Whether a line falls straight down, and not from one reading to the next.
+  const plumb = (p, c) => { const at = [...lines(svgOf(p.out, c))[0].attrs.d.matchAll(/[ML]([\d.]+) ([\d.]+)/g)]; return at.some((q, i) => i && q[1] === at[i - 1][1] && q[2] - at[i - 1][2] > 50); };
   // Two readings around 6 AM on the window's second day, and the reset beside the one that is
   // nearer to 6 AM. Going by the nearer reading would give the other week's number.
   for (const [before, behind, off, week, short] of [[2400, 600, 300, "60%", "80%"], [600, 2400, -300, "1%", "3%"]]) for (const span of ["week", "month"]) {
@@ -1483,8 +1485,10 @@ await test("where use falls, the reset decides which week a number is from, and 
     // A past week, and the older days of a month at now.
     if (span === "week") await move(p, "back"); else await tick(25);
     assert.equal(say(p, six), week, span);
+    assert(plumb(p, "sum"), span);
     if (span === "month") continue;
     assert.equal(say(p, six + off), "60%", "the week ends with what it used");
+    assert(plumb(p, "week:m") && plumb(p, "short:m"));
     const rows = ["week:m", "short:m"].map(c => tableRows(p, c));
     assert.deepEqual(rows.map(t => t.filter(r => /\b0?6:00 AM$/.test(r[0]))[1][1]), [week, short]);
     assert.deepEqual([tableRows(p, "sum"), ...rows].map(t => t.at(-1)[1]), ["42%", "42%", "9%"]);

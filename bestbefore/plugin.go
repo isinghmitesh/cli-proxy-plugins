@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"html"
 	"net/http"
+	"net/url"
 	"slices"
 	"sort"
 	"strings"
@@ -60,7 +61,9 @@ var st = struct {
 	historyDB      *sqliteDB
 	historyNew     []storedSample
 	historyErr     string
+	historySince   int64            // the database's first sample, in unix seconds; 0 when it has none
 	historyChanged bool             // saveHistory has something to do
+	historyMissing []string         // accounts that came without history in memory; see readMissing
 	decisionsNew   []storedDecision // decisions the database doesn't have yet, oldest first
 	expired        *expiredView     // the ended weeks as last read, without labels; replaced, never changed
 	expiredDue     time.Time        // when the next stored week ends, so expired has to be read again
@@ -219,7 +222,7 @@ func advise(body []byte, now time.Time) ([]byte, error) {
 		}
 		return decline(why)
 	case now.Sub(st.snap.fetchedAt) > staleAfter(st.cfg):
-		return decline(fmt.Sprintf("The last quota read is %s old", now.Sub(st.snap.fetchedAt).Round(time.Second)))
+		return decline(fmt.Sprintf("The last quota read is %s old", span(now.Sub(st.snap.fetchedAt))))
 	}
 	p, ok := choose(rank(cands, st.snap.accounts, now, st.cfg.rules))
 	if !ok {
@@ -230,6 +233,20 @@ func advise(body []byte, now time.Time) ([]byte, error) {
 	record(d)
 	keepDecision(now, cands, p.ID)
 	return okEnvelope(map[string]any{"AuthID": p.ID, "Handled": true})
+}
+
+// span writes a duration the way the status page does, such as "3m" or "2h 5m".
+func span(d time.Duration) string {
+	m := int(d.Round(time.Minute) / time.Minute)
+	switch {
+	case m >= 24*60:
+		return fmt.Sprintf("%dd %dh", m/(24*60), m%(24*60)/60)
+	case m >= 60:
+		return fmt.Sprintf("%dh %dm", m/60, m%60)
+	case m > 0:
+		return fmt.Sprintf("%dm", m)
+	}
+	return "under 1m"
 }
 
 // record keeps a decision for the status page. The caller holds st.
@@ -256,6 +273,7 @@ func registerManagement() ([]byte, error) {
 		"routes": []map[string]string{
 			{"Method": "GET", "Path": "bestbefore/ranking", "Description": "Each provider's accounts in the order new sessions get them, with the reasons."},
 			{"Method": "POST", "Path": "bestbefore/refresh", "Description": "The same answer. Also has the plugin check quota with the providers now, for each account without a reading from the last minute."},
+			{"Method": "GET", "Path": "bestbefore/history", "Description": "What each account used and where new sessions went between from and to, in Unix seconds and at most 32 days apart. Read from the history database."},
 		},
 		"resources": []map[string]string{
 			{"Path": "status", "Menu": "Best Before", "Description": "Account order page. Signs in with the management key."},
@@ -266,6 +284,7 @@ func registerManagement() ([]byte, error) {
 type mgmtRequest struct {
 	Method string
 	Path   string
+	Query  url.Values
 }
 
 type notOffered struct {
@@ -310,6 +329,7 @@ type status struct {
 	ErrorAt       time.Time         `json:"error_at,omitzero"`
 	Checking      int               `json:"checking,omitempty"`      // accounts that still wait for a check, see nextUsage
 	HistoryError  string            `json:"history_error,omitempty"` // history_file couldn't be read or written
+	HistorySince  int64             `json:"history_since,omitempty"` // the first reading ever, in unix seconds
 	ManagementURL string            `json:"management_url"`
 	KeySource     string            `json:"key_source"`
 	Rules         map[string]any    `json:"rules"`
@@ -345,13 +365,18 @@ func report(now time.Time) status {
 		out.ErrorAt = st.lastErrAt
 	}
 	_, out.Checking = nextUsage(now)
-	out.HistoryError = st.historyErr
+	out.HistoryError, out.HistorySince = st.historyErr, st.historySince
 	if st.historyOpen && st.historyPath == "" {
 		out.HistoryError = "The core has no home folder, so history lasts only until it restarts. Set history_file to keep it."
 	}
 	if st.snap == nil {
 		st.Unlock()
 		return out
+	}
+	for i, d := range out.Decisions {
+		if a, ok := st.snap.accounts[d.Chosen]; ok && d.Label == "" {
+			out.Decisions[i].Label = a.label // from the database, which has only the ID
+		}
 	}
 	r := st.cfg.rules
 	accounts := make(map[string]account, len(st.snap.accounts))
@@ -446,6 +471,8 @@ func handleManagement(body []byte, now time.Time) ([]byte, error) {
 		st.clicked = now
 		st.Unlock()
 		return jsonResponse(http.StatusOK, report(now))
+	case strings.HasPrefix(path, "/v0/management/") && strings.HasSuffix(path, "/"+pluginID+"/history"):
+		return handlePast(req.Query, now)
 	case strings.HasSuffix(path, "/plugins/"+pluginID+"/status"):
 		// Resource routes need no key, so the page is static. Its script
 		// fetches the ranking with the management key.

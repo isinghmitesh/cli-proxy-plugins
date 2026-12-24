@@ -192,8 +192,24 @@ func TestAdvise(t *testing.T) {
 	st.Lock()
 	d := append([]decision{}, st.decisions...)
 	st.Unlock()
-	if len(d) != 5 || !strings.Contains(d[0].Reason, "old") || d[2].Label != "a@example.com" || d[3].Chosen != "b" || d[3].Group != groupReady || d[3].Tier != 1 || d[4].Chosen != "" || d[4].Tier != 0 || strings.Join(d[3].Candidates, " ") != "a b c" {
+	if len(d) != 5 || d[0].Reason != "The last quota read is 10m old" || d[2].Label != "a@example.com" || d[3].Chosen != "b" || d[3].Group != groupReady || d[3].Tier != 1 || d[4].Chosen != "" || d[4].Tier != 0 || strings.Join(d[3].Candidates, " ") != "a b c" {
 		t.Errorf("decisions, newest first: %+v", d)
+	}
+}
+
+func TestSpan(t *testing.T) {
+	for d, want := range map[time.Duration]string{
+		20 * time.Second:                "under 1m",
+		3*time.Minute + 12*time.Second:  "3m",
+		59*time.Minute + 40*time.Second: "1h 0m",
+		2*time.Hour + 5*time.Minute:     "2h 5m",
+		26*time.Hour + 59*time.Minute:   "1d 2h",
+		24*time.Hour - 10*time.Second:   "1d 0h",
+		9*24*time.Hour + 23*time.Hour:   "9d 23h",
+	} {
+		if got := span(d); got != want {
+			t.Errorf("%v: %q, want %q", d, got, want)
+		}
 	}
 }
 

@@ -385,8 +385,12 @@ func expiredWeeks(t *testing.T, now, reportAt time.Time) string {
 	if e == nil {
 		return "left out"
 	}
+	return showWeeks(now, e.Weeks)
+}
+
+func showWeeks(now time.Time, weeks []expiredWeek) string {
 	var out []string
-	for _, w := range e.Weeks {
+	for _, w := range weeks {
 		s := fmt.Sprintf("%g %g/%g read %g", w.ResetAt.Sub(now).Hours(), w.UsedPercent, w.UnusedPercent, w.ReadAt.Sub(now).Hours())
 		if w.Stale {
 			s += " stale"
@@ -450,6 +454,12 @@ func TestExpired(t *testing.T) {
 			}
 			if got := report(now).Expired.Since; !got.Equal(since) {
 				t.Errorf("since %v, want %v", got, since)
+			}
+			// The history route finds the same weeks, a month at a time.
+			end, month := now.Unix()+1, int64(28*24*3600)
+			weeks := append(past(t, now, end-month, end).Weeks, past(t, now, end-2*month, end-month).Weeks...)
+			if got := showWeeks(now, weeks); got != c.want {
+				t.Errorf("history: got %q, want %q", got, c.want)
 			}
 		})
 	}
@@ -675,6 +685,155 @@ func TestDecisionsAreStored(t *testing.T) {
 	}
 	if w := s.Providers[0].Places[0].FiveHour; !w.GateAt.Equal(now.Add(90 * time.Minute)) {
 		t.Errorf("5-hour gate at %v", w.GateAt)
+	}
+}
+
+// An account that leaves the core's list for a while gets its charts back.
+func TestHistoryComesBack(t *testing.T) {
+	now := at("Dec 19 20:00")
+	openTestHistory(t, filepath.Join(t.TempDir(), "history.db"), now)
+	acct := func(id string, week float64) account {
+		return account{id: id, provider: "claude", week: window{known: true, used: week, resetAt: now.Add(48 * time.Hour), length: weekLength}}
+	}
+	poll := func(ago time.Duration, as ...account) {
+		setSnapshot(now.Add(-ago), as...)
+		st.Lock()
+		st.historyChanged = recordHistory(st.snap) || st.historyChanged
+		st.Unlock()
+		saveAll(now.Add(-ago))
+	}
+	samples := func(id string) string {
+		st.Lock()
+		defer st.Unlock()
+		var out []string
+		for _, s := range st.history[id] {
+			out = append(out, fmt.Sprintf("%v=%v", now.Sub(s.at), s.week))
+		}
+		return strings.Join(out, " ")
+	}
+	poll(200*time.Hour, acct("a", 1), acct("b", 1)) // too old for the charts
+	poll(50*time.Minute, acct("a", 10), acct("b", 1))
+	poll(40*time.Minute, acct("a", 11), acct("b", 1))
+	poll(30*time.Minute, acct("b", 1))
+	if got := samples("a"); got != "" {
+		t.Errorf("a left the list, but is in memory: %s", got)
+	}
+
+	// The database fails when a is back. The next save tries again.
+	execHistory(t, "ALTER TABLE samples RENAME TO gone")
+	poll(20*time.Minute, acct("a", 12), acct("b", 1), acct("new", 5))
+	if got := samples("a"); got != "20m0s=12" || report(now).HistoryError == "" {
+		t.Errorf("while the database fails: %s, error %q", got, report(now).HistoryError)
+	}
+	execHistory(t, "ALTER TABLE gone RENAME TO samples")
+	poll(10*time.Minute, acct("a", 13), acct("b", 1), acct("new", 6))
+	for id, want := range map[string]string{
+		"a":   "50m0s=10 40m0s=11 20m0s=12 10m0s=13",
+		"b":   "50m0s=1 40m0s=1 30m0s=1 20m0s=1 10m0s=1",
+		"new": "20m0s=5 10m0s=6",
+	} {
+		if got := samples(id); got != want {
+			t.Errorf("%s has %s, want %s", id, got, want)
+		}
+	}
+	if e := report(now).HistoryError; e != "" || len(st.historyMissing) != 0 {
+		t.Errorf("error %q, still missing %v", e, st.historyMissing)
+	}
+}
+
+// After a start the page still has the last 40 new sessions, and it knows how
+// far back the history goes.
+func TestHistoryKeepsDecisions(t *testing.T) {
+	now := at("Dec 19 20:00")
+	path := filepath.Join(t.TempDir(), "history.db")
+	openTestHistory(t, path, now)
+	if s := report(now); len(s.Decisions) != 0 || s.HistorySince != 0 {
+		t.Errorf("a new database: %d decisions, since %d", len(s.Decisions), s.HistorySince)
+	}
+	ago := func(min int) time.Time { return now.Add(-time.Duration(min) * time.Minute) }
+	stored := func(min int, picked string) storedDecision {
+		return storedDecision{at: ago(min), cands: cands("a", "left"), picked: picked, week: -1}
+	}
+	var rows []storedDecision
+	for min := 60; min > 3; min-- {
+		rows = append(rows, stored(min, "a"))
+	}
+	if err := insertDecisions(st.historyDB, append(rows, stored(3, "left"), stored(2, ""), stored(1, "a"))); err != nil {
+		t.Fatal(err)
+	}
+	restart := func(path string, kept []decision) {
+		closeHistory()
+		st.Lock()
+		st.decisions = kept
+		st.Unlock()
+		openHistory(path, now)
+	}
+	restart(path, nil)
+	if s := report(now); len(s.Decisions) != maxDecisions || s.Decisions[0].Chosen != "a" || s.Decisions[0].Label != "" {
+		t.Errorf("before the first account list: %+v", s.Decisions)
+	}
+	setSnapshot(now, account{id: "a", provider: "claude", label: "a@example.com", week: window{known: true, used: 10, resetAt: now.Add(time.Hour)}})
+	raw, err := json.Marshal(report(now).Decisions[:3])
+	if err != nil {
+		t.Fatal(err)
+	}
+	stamp := func(min int) string { return time.Unix(ago(min).Unix(), 0).Format(time.RFC3339) }
+	want := fmt.Sprintf(`[{"at":%q,"providers":"claude","candidates":["a","left"],"chosen":"a","label":"a@example.com","reason":""},`+
+		`{"at":%q,"providers":"claude","candidates":["a","left"],"reason":""},`+
+		`{"at":%q,"providers":"claude","candidates":["a","left"],"chosen":"left","reason":""}]`, stamp(1), stamp(2), stamp(3))
+	if string(raw) != want {
+		t.Errorf("decisions from the database:\n got %s\nwant %s", raw, want)
+	}
+
+	// The next one goes on top, with its reason. When the core takes this
+	// version back after a stop, the ones in memory don't come in twice.
+	st.Lock()
+	st.configured, st.cfg.rules, st.cfg.refresh = true, defaults, time.Hour
+	st.Unlock()
+	list := func() string {
+		var out []string
+		for _, d := range report(now).Decisions {
+			out = append(out, fmt.Sprintf("%v %s %s", now.Sub(d.At), d.Chosen, d.Reason))
+		}
+		return strings.Join(out, "\n")
+	}
+	for _, when := range []time.Time{ago(1).Add(10 * time.Second), now.Add(-500 * time.Millisecond)} {
+		if _, err := advise([]byte(`{"Candidates": [{"ID": "a", "Provider": "claude"}]}`), when); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before := list()
+	if n := strings.Count(before, "\n") + 1; n != maxDecisions || !strings.HasPrefix(before, "500ms a Ordered by weekly reset\n50s a Ordered") {
+		t.Errorf("%d decisions after two more:\n%s", n, before)
+	}
+	st.Lock()
+	kept := st.decisions
+	st.Unlock()
+	restart(path, kept)
+	if after := list(); after != before {
+		t.Errorf("after a stop and a start:\n%s\nwant:\n%s", after, before)
+	}
+	restart(path, kept[:2])
+	if after := list(); after != before {
+		t.Errorf("two in memory, the others from the database:\n%s\nwant:\n%s", after, before)
+	}
+
+	// The first reading is known from the first save on, and after a start.
+	saveRead := func(when time.Time) {
+		setSnapshot(when, account{id: "a", provider: "claude", week: window{known: true, used: 10}})
+		st.Lock()
+		recordHistory(st.snap)
+		st.Unlock()
+		saveHistory()
+	}
+	saveRead(now)
+	saveRead(now.Add(time.Hour))
+	if s := report(now); s.HistorySince != now.Unix() {
+		t.Errorf("since %d after the first save, want %d", s.HistorySince, now.Unix())
+	}
+	restart(path, nil)
+	if raw, _ := json.Marshal(report(now)); !strings.Contains(string(raw), fmt.Sprintf(`"history_since":%d,`, now.Unix())) {
+		t.Errorf("since after a start: %s", raw)
 	}
 }
 

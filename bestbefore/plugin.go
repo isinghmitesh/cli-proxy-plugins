@@ -221,7 +221,7 @@ func advise(body []byte, now time.Time) ([]byte, error) {
 		}
 		return decline(why)
 	case now.Sub(st.snap.fetchedAt) > staleAfter(st.cfg):
-		return decline(fmt.Sprintf("The last quota read is %s old", now.Sub(st.snap.fetchedAt).Round(time.Second)))
+		return decline(fmt.Sprintf("The last quota read is %s old", span(now.Sub(st.snap.fetchedAt))))
 	}
 	p, ok := choose(rank(cands, st.snap.accounts, now, st.cfg.rules))
 	if !ok {
@@ -232,6 +232,20 @@ func advise(body []byte, now time.Time) ([]byte, error) {
 	record(d)
 	keepDecision(now, cands, p.ID)
 	return okEnvelope(map[string]any{"AuthID": p.ID, "Handled": true})
+}
+
+// span writes a duration the way the status page does, such as "3m" or "2h 5m".
+func span(d time.Duration) string {
+	m := int(d.Round(time.Minute) / time.Minute)
+	switch {
+	case m >= 24*60:
+		return fmt.Sprintf("%dd %dh", m/(24*60), m%(24*60)/60)
+	case m >= 60:
+		return fmt.Sprintf("%dh %dm", m/60, m%60)
+	case m > 0:
+		return fmt.Sprintf("%dm", m)
+	}
+	return "under 1m"
 }
 
 // record keeps a decision for the status page. The caller holds st.

@@ -17,14 +17,14 @@ import (
 // proxy. Waiting for historyFiles instead would hold up the saves, and a stop
 // with them.
 
-// pastLongest is the most one request can cover: a month of 31 days, with
+// pastLongest is the most one request can cover. A month of 31 days fits, with
 // room for a clock change.
 const pastLongest = 32 * 24 * time.Hour
 
 // pastReads lets one request read at a time, so that open pages can't use
-// every core of the machine. The others wait, but not longer than pastWait:
-// each waiting call holds a thread of the proxy, and a disk that doesn't
-// answer would collect them.
+// every core of the machine. The others wait, but not longer than pastWait.
+// Each call that waits holds a thread of the proxy, and behind a disk that
+// doesn't answer they would pile up.
 var (
 	pastReads = make(chan struct{}, 1)
 	pastWait  = 10 * time.Second
@@ -48,7 +48,7 @@ type pastAccount struct {
 	poolEntry
 	Since       int64   `json:"since"`
 	Samples     [][]any `json:"samples"`     // as in place, with one row of nulls in a stretch without readings
-	WeekResets  []int64 `json:"week_resets"` // when a window ended in the window shown
+	WeekResets  []int64 `json:"week_resets"` // when its weeks ended, see endedAt
 	ShortResets []int64 `json:"short_resets"`
 }
 
@@ -257,7 +257,7 @@ func (p *pastRead) readAccount(db *sqliteDB, id string) error {
 	if err != nil {
 		return err
 	}
-	// The next week can show that the last one was cut short.
+	// Only the week after it shows whether the last one was cut short.
 	err = db.query(columns+"AND at >= ? AND at < ? AND week_resets_at IS NOT NULL ORDER BY at LIMIT 1", func(r sqliteRow) {
 		endWeek(week.next(r.int(0), r.int(1), r.int(2), r.float(3)))
 	}, id, v.To, v.To+int64(weekLongest/time.Second))
@@ -273,10 +273,10 @@ func (p *pastRead) readAccount(db *sqliteDB, id string) error {
 	return db.query("SELECT min(at) FROM samples WHERE account = ?", func(r sqliteRow) { v.Accounts[len(v.Accounts)-1].Since = r.int(0) }, id)
 }
 
-// endedAt is when the window was reset, given when the next one began: at its
-// reset time, or earlier if a used banked reset began a new window. It is 0
-// when the provider only moved the reset time, and when use fell before it
-// with no new window, because then nobody knows when.
+// endedAt is when the window was reset, given when the next one began. A used
+// banked reset can begin a new window before the old one's reset time. It is 0
+// when the provider only moved the reset time, and when use fell early without
+// a new window, because the samples don't say when that was.
 func (w windowRun) endedAt(began int64) int64 {
 	switch {
 	case w.ranOut(began):

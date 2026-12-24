@@ -17,7 +17,8 @@ import (
 // The history in memory, which the status page draws, covers 7 days: one
 // sample per historyStep for the last day, for the 5-hour charts, and the last
 // sample in each historyCoarse span before that. The SQLite database that
-// history_file names keeps every sample for good.
+// history_file names keeps every sample for good, and past.go reads it when
+// the page goes back further.
 const (
 	historySpan   = 7 * 24 * time.Hour
 	historyFine   = 24 * time.Hour

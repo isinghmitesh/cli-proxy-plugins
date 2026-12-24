@@ -217,7 +217,7 @@ summary{font-size:15px}details details{margin-top:12px}.choices summary{font-siz
 .lmeter i.lose{border-radius:0;background:repeating-linear-gradient(135deg,var(--x) 0 3px,transparent 3px 6px)}
 .lmeter b{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--r);border-radius:1px}
 .sum-pick .n.m{display:flex;justify-content:space-between;gap:5px}.sum-pick .n.m>:first-child{flex:none}.sum-pick .n.m>:last-child{text-align:right}
-.lose-r .n.m .left,.n.m .gone{color:var(--x);font-weight:650}.n.m .gone{font-size:12px;letter-spacing:-.15px}
+.lose-r .n.m .left,.sum-pick .n.gone{color:var(--x);font-weight:650}
 .keys .losek{height:8px;width:20px;border-radius:0;background:repeating-linear-gradient(135deg,var(--x) 0 3px,transparent 3px 6px)}
 .tc .loss{fill:none;stroke-width:5;opacity:.85}.tc .loss.thin{stroke-width:3;opacity:.6}
 .sum .tc-tablewrap{max-height:var(--list,260px)}
@@ -1702,11 +1702,11 @@ function pastItem(ctx, l) {
   gate.style.left = "calc(" + ctx.d.rules.gate_7d + "% - 1px)";
   bar.append(top, gate);
   const gone = lost > 0 ? fmt.pct(lost / n) + " expired" + (price ? ", " + dollars(lost * price) : "") : n ? "nothing expired" : "no week ended";
-  const says = el("span", lost > 0 ? "gone" : "", gone);
+  const says = div("n" + (lost > 0 ? " gone" : ""), gone);
   return [
     div("t", swatch(ctx.ids, l.id), hint(bold(l.label), () => [l.label, l.group])),
     bar,
-    div("n m", el("span", "", el("strong", "", fmt.pct(l.top)), " highest"), n > 1 ? hint(says, () => ["Of the " + n + " weeks that ended in this time"]) : says)];
+    div("n", el("strong", "", fmt.pct(l.top)), " highest"), n > 1 ? hint(says, () => ["Of the " + n + " weeks that ended in this time"]) : says];
 }
 
 // ---------- quota that expired ----------

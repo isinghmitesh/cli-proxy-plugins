@@ -126,18 +126,29 @@ func (c *chat) clone() *chat {
 	return &cp
 }
 
-// grew notes the tools that a chat's new set has and its old one didn't.
+// grew notes since when a chat was offered the tools that its new set adds.
+// Those the set loses keep their time, in case they come back.
 func (c *chat) grew(old, set []offered, at int64) {
-	had := map[string]bool{}
+	had, has := map[string]bool{}, map[string]bool{}
 	for _, t := range old {
 		had[t.Name] = true
 	}
+	note := func(tool string, since int64) {
+		if c.Added == nil {
+			c.Added = map[string]int64{}
+		}
+		if _, ok := c.Added[tool]; !ok {
+			c.Added[tool] = since
+		}
+	}
 	for _, t := range set {
-		if !had[t.Name] && c.Added[t.Name] == 0 {
-			if c.Added == nil {
-				c.Added = map[string]int64{}
-			}
-			c.Added[t.Name] = at / 3600 * 3600
+		if has[t.Name] = true; !had[t.Name] {
+			note(t.Name, at/3600*3600)
+		}
+	}
+	for tool := range had {
+		if !has[tool] {
+			note(tool, c.First)
 		}
 	}
 }
@@ -242,7 +253,9 @@ func (d *db) record(now time.Time, person, client string, s scanned) {
 			d.toolsets[h] = s.Tools
 			d.dirty.toolsets[h] = true
 		}
-		if h != c.Toolset && c.Requests > 1 {
+		// Many chats begin with a request that has fewer tools or none. What
+		// comes in the same hour is as old as the chat.
+		if h != c.Toolset && t/3600 > c.First/3600 {
 			c.grew(d.toolsets[c.Toolset], s.Tools, t)
 		}
 		c.Toolset, c.Tools = h, len(s.Tools)

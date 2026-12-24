@@ -436,13 +436,25 @@ func TestToolAddedToAnOldChat(t *testing.T) {
 		t.Helper()
 		recordAt(t, at, "ann", "Claude Code", "s", claudeTurn(at.String(), "Bash", `{"command": "ls"}`, 5, tools...))
 	}
+	turn() // the first request has no tools
+	at = at.Add(time.Minute)
 	for range 20 {
 		turn("Bash", "Edit")
 		at = at.Add(24 * time.Hour)
 	}
+	st.Lock()
+	if c := st.db.chats[chatKey("ann", "s")]; c.Added != nil {
+		t.Errorf("tools from the first hour are as old as the chat: %v", c.Added)
+	}
+	st.Unlock()
+	at = at.Truncate(time.Hour)
 	added := at.Unix()
 	turn("Bash", "Edit", track)
 	turn("Bash") // a subagent
+	// Edit makes way for another tool for an hour, and isn't new after that.
+	turn("Bash", "Grep", track)
+	at = at.Add(time.Hour)
+	turn("Bash", "Edit", track)
 	for _, again := range []bool{false, true} {
 		if again {
 			restart(t, path, at)
@@ -456,6 +468,10 @@ func TestToolAddedToAnOldChat(t *testing.T) {
 		}
 		if d := r.DeadWeight; d.Tools != 1 || d.List[0].Key != "Edit" {
 			t.Errorf("restarted %v: only Edit is dead weight: %+v", again, d)
+		}
+		r = buildReport(url.Values{}, at)
+		if x := rowOf(r, "builtin", "Edit"); x == nil || x.Recent.Offered != 0 {
+			t.Errorf("a range says nothing about it: %+v", x)
 		}
 	}
 	at = at.Add(8 * 24 * time.Hour)

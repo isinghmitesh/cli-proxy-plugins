@@ -564,7 +564,7 @@ func readGrowth(s *sqliteDB, d *db, start int64) error {
 	sets := map[string]string{} // each chat's set so far
 	if err := s.query("SELECT hour, chat, toolset FROM chat_hours WHERE hour >= ? AND tool = '' AND detail = '' ORDER BY hour", func(r sqliteRow) {
 		id, set := r.text(1), r.text(2)
-		if old := sets[id]; old != "" && old != set {
+		if old, ok := sets[id]; ok && old != set {
 			changes = append(changes, change{id, old, set, r.int(0)})
 		}
 		sets[id] = set
@@ -573,7 +573,7 @@ func readGrowth(s *sqliteDB, d *db, start int64) error {
 	}
 	for _, x := range changes {
 		for _, h := range []string{x.old, x.set} {
-			if d.toolsets[h] == nil {
+			if h != "" && d.toolsets[h] == nil {
 				tools, err := storedToolset(s, h)
 				if err != nil {
 					return err

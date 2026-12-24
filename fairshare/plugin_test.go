@@ -1020,7 +1020,7 @@ func TestTeamReport(t *testing.T) {
 	cachedUsage(t, "fairshare:alice", "a1", "claude-opus-5-5", 100_000, 800_000, 100_000)
 	cachedUsage(t, nativeKey, "n3", "claude-haiku-5-5", 200_000, 200_000, 0)
 
-	st.led.month = monthCost{} // skip the minute's wait
+	st.led.month.asked = time.Time{} // skip the minute's wait
 	got, fields := admin(t)
 	// New: 100k at $4, 100k at $5 and 200k at $0.10. Reread: 800k at $0.20 and 200k at $0.01.
 	if r := got.Rates; r == nil || r.Requests != 2 || !near(r.NewPerM, 2.3) || !near(r.RereadPerM, 0.162) || !near(r.Rereads, 2.5) ||
@@ -1063,8 +1063,8 @@ func TestTeamReport(t *testing.T) {
 		t.Errorf("30 days: %s from %s", fields["cost_30d"], fields["cost_30d_from_ms"])
 	}
 
-	// The teammate's own view has the person's by_model and caching_saved_7d,
-	// and nothing else that the management response has at the top.
+	// The teammate's own view has the person's by_model, caching_saved_7d and
+	// since_ms, and nothing else that the management response has at the top.
 	r := modelList(t, "model_list", "fairshare:alice", true)
 	raw, _ := base64.StdEncoding.DecodeString(fmt.Sprint(r["Body"]))
 	var me teammateReport
@@ -1077,7 +1077,7 @@ func TestTeamReport(t *testing.T) {
 		t.Errorf("alice's own view: saved %v", me.CachingSaved7d)
 	}
 	for name := range fields {
-		if name != "by_model" && name != "caching_saved_7d" && mine[name] != nil {
+		if name != "by_model" && name != "caching_saved_7d" && name != "since_ms" && mine[name] != nil {
 			t.Errorf("a teammate gets the team's %s: %s", name, mine[name])
 		}
 	}

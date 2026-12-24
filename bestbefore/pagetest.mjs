@@ -43,6 +43,8 @@ let skew = 0;
 Date.now = () => started + skew;
 
 let doc;
+// Texts of neighbors joined by a space, but none before a comma or a full stop.
+const tidy = list => list.filter(Boolean).join(" ").replace(/\s+/g, " ").replace(/ ([.,;:])/g, "$1").trim();
 class Style { setProperty(k, v) { this[k] = v; } }
 class Node_ {
   constructor(tag) { this.tagName = tag; this.nodes = []; this.parent = null; this.attrs = {}; this.hidden = false; this.ownText = ""; this.listeners = {}; this.handlers = {}; this.value = ""; this.style = new Style(); }
@@ -77,12 +79,15 @@ class Node_ {
   replaceChildren(...kids) { for (const n of this.nodes) n.parent = null; this.nodes = []; this.append(...kids); }
   setAttribute(k, v) { this.attrs[k] = String(v); }
   getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; }
+  removeAttribute(k) { delete this.attrs[k]; }
+  get tabIndex() { return +(this.attrs.tabindex ?? -1); }
+  set tabIndex(v) { this.attrs.tabindex = String(v); }
   addEventListener(type, fn) {
     (this.handlers[type] = this.handlers[type] || []).push(fn);
     this.listeners[type] = ev => { let r; for (const f of this.handlers[type]) r = f(ev || {}); return r; };
   }
   set textContent(v) { this.ownText = String(v); this.nodes = []; }
-  get textContent() { return [this.ownText, ...this.nodes.map(c => c.text !== undefined ? c.text : c.textContent)].filter(Boolean).join(" ").replace(/\s+/g, " ").trim(); }
+  get textContent() { return tidy([this.ownText, ...this.nodes.map(c => c.text !== undefined ? c.text : c.textContent)]); }
   set innerHTML(v) { this.html = String(v); this.nodes = []; }
   get isConnected() { let n = this; while (n.parent) n = n.parent; return n === doc.body; }
   matches(sel) { return matches(this, sel); }
@@ -94,11 +99,17 @@ class Node_ {
   // Layout: everything is 800px wide unless hidden or switched to a table.
   get clientWidth() { return this.hidden || this.closest(".as-table") ? 0 : 800; }
   get offsetWidth() { return 120; }
+  get offsetHeight() { return 40; }
   scrollWidth = 800;
   scrollLeft = 0;
   getBoundingClientRect() { return { left: 0, top: 0, right: 800, bottom: 100, width: 800, height: 100 }; }
   getBBox() { return { x: +this.attrs.x || 0, y: (+this.attrs.y || 0) - 10, width: this.textContent.length * 6, height: 12 }; }
-  focus() { doc.activeElement = this; if (this.listeners.focus) this.listeners.focus({}); }
+  focus() {
+    doc.listeners.focusout?.({ target: doc.activeElement });
+    doc.activeElement = this;
+    if (this.listeners.focus) this.listeners.focus({});
+    doc.listeners.focusin?.({ target: this });
+  }
   scrollIntoView() { this.scrolled = true; }
   createTHead() { const t = new Node_("thead"); this.append(t); return t; }
   createTBody() { const t = new Node_("tbody"); this.append(t); return t; }
@@ -115,21 +126,23 @@ function page({ session = {}, local = {}, stores = {}, responses = [], fair = { 
   const els = {};
   const body = new Node_("body");
   doc = { body, activeElement: body, hidden, documentElement: new Node_("html"), listeners: {} };
-  for (const [id, tag, into] of [["#signin", "form"], ["#key", "input"], ["#msg", "p"], ["#out", "main"], ["#updated", "span"], ["#next", "span"], ["#ring", "circle", "#next"], ["#words", "span", "#next"], ["#left", "span", "#next"], ["#refresh", "button"]]) {
+  for (const [id, tag, into] of [["#signin", "form"], ["#key", "input"], ["#msg", "p"], ["#out", "main"], ["#updated", "span"], ["#next", "span"], ["#ring", "circle", "#next"], ["#words", "span", "#next"], ["#left", "span", "#next"], ["#refresh", "button"], ["#hint", "div"]]) {
     els[id] = new Node_(tag);
     els[id].attrs.id = id.slice(1);
     (els[into] || body).append(els[id]);
   }
-  els["#signin"].hidden = els["#next"].hidden = els["#refresh"].hidden = true;
+  els["#signin"].hidden = els["#next"].hidden = els["#refresh"].hidden = els["#hint"].hidden = true;
+  const many = {}, heard = (on, t, f) => { (many[t] = many[t] || []).push(f); on[t] = e => many[t].forEach(f => f(e)); };
   Object.assign(doc, {
     createElement: t => new Node_(t), createElementNS: (ns, t) => new Node_(t),
     querySelector: s => els[s] || body.querySelector(s), querySelectorAll: s => body.querySelectorAll(s),
-    addEventListener: (t, f) => { doc.listeners[t] = f; },
+    addEventListener: (t, f) => heard(doc.listeners, t, f),
   });
+  const win = { self: 1, top: 1, innerWidth: 800, listeners: {}, addEventListener: (t, f) => { win.listeners[t] = f; } };
   const calls = [], fairCalls = [], timers = [];
   const store = m => ({ getItem: k => (k in m ? m[k] : null), setItem: (k, v) => { m[k] = String(v); }, removeItem: k => { delete m[k]; } });
   const env = {
-    document: doc, window: { self: 1, top: 1, addEventListener() {} },
+    document: doc, window: win,
     sessionStorage: stores.session || store(session), localStorage: stores.local || store(local), location: { host: "proxy.example:8317" }, navigator: { userAgent: "test-agent" },
     setInterval: f => { timers.push(f); return 0; },
     fetch: async (url, opts) => {
@@ -142,7 +155,7 @@ function page({ session = {}, local = {}, stores = {}, responses = [], fair = { 
     },
   };
   new Function(...Object.keys(env), js.replaceAll("{{version}}", version))(...Object.values(env));
-  return { els, calls, fairCalls, timers, doc, out: els["#out"], root: doc.documentElement };
+  return { els, calls, fairCalls, timers, doc, win, out: els["#out"], root: doc.documentElement };
 }
 const tick = (ms = 0) => new Promise(r => setTimeout(r, ms));
 let passed = 0;
@@ -158,7 +171,12 @@ const again = els => { skew += 61e3; return els["#refresh"].listeners.click(); }
 const byFk = (root, fk) => root.findAll(n => n.attrs["data-fk"] === fk)[0];
 const lines = sum => sum.findAll(n => n.tagName === "path" && n.has("ln"));
 // The text a reader sees before opening an eye button: popovers and hidden elements left out.
-const seen = n => n.text !== undefined ? n.text : n.hidden || n.has("pop") ? "" : [n.ownText, ...n.nodes.map(seen)].filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
+const seen = n => n.text !== undefined ? n.text : n.hidden || n.has("pop") ? "" : tidy([n.ownText, ...n.nodes.map(seen)]);
+// The small tooltip an element shows when the mouse is on it, one text for each line.
+const hintOf = (p, e) => {
+  p.doc.listeners.pointerover({ target: e, pointerType: "mouse" });
+  return p.els["#hint"].hidden ? [] : p.els["#hint"].children.map(n => n.textContent);
+};
 const pops = n => n.findAll(c => c.has("pop")).map(c => c.textContent);
 const key = (k, extra = {}) => ({ key: k, preventDefault() {}, stopPropagation() {}, ...extra });
 
@@ -170,6 +188,9 @@ const win = (used, mins, unused, source = "headers") => ({ used_percent: used, r
 // A day of 10-minute readings, rising to the weekly use, with a 5-hour window in the last few hours.
 const timeAt = m => new Date(at(m)).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
 const dateAt = m => new Date(at(m)).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+const zoneAt = m => new Intl.DateTimeFormat(undefined, { timeZoneName: "shortOffset" }).formatToParts(new Date(at(m))).find(p => p.type === "timeZoneName").value;
+// The moment as a tooltip gives it, a few minutes or more from now.
+const inFull = m => new Date(at(m)).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }) + ", " + timeAt(m) + " " + zoneAt(m);
 const day = (week, short) => Array.from({ length: 145 }, (_, i) => [unix(-1440 + i * 10), Math.round(week * (0.6 + 0.4 * i / 144) * 10) / 10, i > 120 ? short : 0]);
 const ranking = {
   version: "dev", now, fetched_at: at(-1 / 6), stale: false,
@@ -179,7 +200,7 @@ const ranking = {
     { provider: "claude", quota_supported: true, next: "a", projected_switch: { at: at(34), to: "b", account: "a", window: "5-hour", gate: 90 }, places: [
       { id: "a", label: "alex@example.com", priority: 20, tier: 2, ahead_of_tier: 1, group: "ready", week: win(59, 1335, 32), five_hour: { ...win(76, 115), gate_at: at(34) }, history: day(59, 76) },
       { id: "b", label: "work@example.com", priority: 30, tier: 1, group: "ready", week: win(18, 6930, 42, "provider"), five_hour: win(12, 138, null, "provider") },
-    ], not_offered: [{ id: "c", label: "backup@example.com", priority: 0, tier: 3, why: "Cooling down", usage_error: "The provider returned HTTP 429", retry_at: at(8) }] },
+    ], not_offered: [{ id: "c", label: "backup@example.com", priority: 0, tier: 3, why: "Cooling down", usage_error: "The provider returned HTTP 429", retry_at: at(12) }] },
     { provider: "codex", quota_supported: true, next: "d", projected_switch: { at: at(91), account: "e", window: "5-hour", to: "e" }, places: [
       { id: "d", label: "team@example.com", priority: 30, tier: 1, group: "ready", week: win(31, 5670, 29), five_hour: win(19, 180), history: day(31, 19) },
       { id: "e", label: "studio@example.com", priority: 30, tier: 1, group: "held back", reason: "5-hour window 99% used, limit 90%", week: win(74, 2480, 2, "provider"), five_hour: win(99, 91, null, "provider") },
@@ -234,7 +255,7 @@ await test("weekly use: one line per account in use, in the account's color", as
   const swatch = out.findAll(n => n.has("card")).map(c => c.find("sw-line") && c.find("sw-line").style["--k"]);
   assert.deepEqual(swatch, ["var(--c2)", "var(--c1)", undefined, "var(--c3)", "var(--c4)"]);
   // The table twin lists every account at noon and midnight over the 14 days.
-  assert.match(sum.find("tc-table").textContent, /Time Claude alex Claude work Codex team Codex studio/);
+  assert.match(sum.find("tc-table").textContent, /^Time, GMT\S* Claude alex Claude work Codex team Codex studio/);
 });
 
 await test("picking an account brings its line forward and survives a refresh", async () => {
@@ -350,7 +371,7 @@ await test("account cards: status, charts, alerts and where readings came from",
   assert.equal(a.findAll(n => n.tagName === "svg" && n.attrs.width).length, 2, "both charts draw");
   assert.match(b.textContent, /No history yet/);
   assert.match(pops(b)[0], /Readings: Provider, 3m ago\.$/);
-  assert.match(seen(c), /^backup@example.com Claude Cooling down Tier 3 Provider check failed\. The provider returned HTTP 429\. Next check in 8m\.$/);
+  assert.match(seen(c), /^backup@example.com Claude Cooling down Tier 3 Provider check failed\. The provider returned HTTP 429\. Next check in 12m\.$/);
   assert.match(e.textContent, /Held back Tier 1 5-hour window 99% used, limit 90%\. New sessions go elsewhere until .*\. This week/);
   assert(e.find("alert").has("held"));
   // Amber starts 10 points below the gate: d's week reaches 98% before its reset.
@@ -516,12 +537,13 @@ await test("the card strip scrolls sideways, counts what is hidden and keeps its
 await test("a week that began minutes ago has no estimate yet", async () => {
   const fresh = { used_percent: 1, running: true, starts_at: at(-20), resets_at: at(10080 - 20), source: "headers", observed_at: at(-1) };
   const body = { ...ranking, history_error: "open /x/history.json.tmp: permission denied", providers: [{ provider: "claude", quota_supported: true, next: "f", places: [{ id: "f", label: "fresh@example.com", group: "ready", week: fresh, five_hour: win(1, 280) }] }] };
-  const { out } = await loaded(body);
+  const p = await loaded(body), { out } = p;
   assert.match(out.textContent, /Could not keep the full usage history on disk\. open \/x\/history\.json\.tmp: permission denied/);
   const sum = out.find("sum");
   assert.equal(lines(sum).length, 1);
   assert.equal(sum.findAll(n => n.has("proj")).length, 0, "no projection before an hour of the week");
-  assert.match(sum.find("sum-pick").title, /1% now · no estimate yet/);
+  assert.match(sum.find("tc-box").attrs["aria-label"], /Claude fresh: 1% now, no estimate yet, resets \w+, \w+ \d+, /);
+  assert.deepEqual(hintOf(p, sum.find("sum-pick").find("t").children.at(-1)), ["fresh@example.com", "Claude, number 1 in line for new sessions"], "the whole name, which the card cuts");
   assert.match(sum.find("sum-pick").textContent, /New week Next 1% used 6d 23h left Use 14%\/day to finish it$/);
   assert.match(out.find("card").textContent, /This week 1% used Table/);
 });
@@ -563,10 +585,10 @@ await test("where new sessions went, by account, and recent decisions", async ()
   const { out } = await loaded(ranking);
   assert.match(out.textContent, /Session affinity on/);
   assert.match(pops(out.find("routing"))[0], /fill-first/);
-  assert.match(seen(out.find("routing")), /Where the last 3 new sessions went Claude alex 1 Codex team 1 Left to the core 1 Best Before picked 2, the core's tiers 1\.$/);
+  assert.match(seen(out.find("routing")), /Where the last 3 new sessions went, since \w+ \d+:\d\d \wM Claude alex 1 Codex team 1 Left to the core 1 Best Before picked 2, the core's tiers 1\.$/);
   assert.match(out.find("choices").textContent, /Antigravity Left to the core No offered account has quota data/);
   const full = await loaded({ ...ranking, decisions: Array(40).fill(ranking.decisions[0]) });
-  assert.match(full.out.textContent, /Where the last 40 new sessions went Claude alex 40 Best Before picked 40, the core's tiers 0\..*Show 35 more/);
+  assert.match(full.out.textContent, /Where the last 40 new sessions went, since .* Claude alex 40 Best Before picked 40, the core's tiers 0\..*Show 35 more/);
   // The largest part comes first, each in its line's color. An account that has left the proxy keeps its name.
   const pick = (chosen, label, providers, n) => Array(n).fill({ at: at(-1), providers, chosen, label, reason: "" });
   const mixed = await loaded({ ...ranking, decisions: [...pick("a", "alex@example.com", "claude", 2), ...pick("d", "team@example.com", "codex", 5), ...pick("old", "gone@example.com", "claude", 1), { at: at(-9), providers: "claude", reason: "No quota read yet" }] });
@@ -575,7 +597,7 @@ await test("where new sessions went, by account, and recent decisions", async ()
   assert.equal(bar.attrs["aria-label"], "Codex team 5, Claude alex 2, Claude gone 1, Left to the core 1");
   assert.equal(lines(mixed.out.find("sum")).find(p => p.attrs["data-k"] === "d").attrs.style, "stroke:var(--c3)", "the same color as the account's line");
   const single = await loaded({ ...ranking, decisions: ranking.decisions.slice(0, 1) });
-  assert.match(seen(single.out.find("routing")), /Where the last new session went Claude alex 1 Best/);
+  assert.match(seen(single.out.find("routing")), /Where the last new session went, since .* Claude alex 1 Best/);
 });
 
 await test("the 5-hour chart marks where it reaches the gate", async () => {
@@ -587,7 +609,7 @@ await test("the 5-hour chart marks where it reaches the gate", async () => {
   const [mark] = gate(a), [nowDot] = chart(a).findAll(n => n.tagName === "circle" && n.has("dot") && n.attrs.r === "4.5");
   // The plot is 86px high under a 10px pad, so 90% sits 8.6px below its top.
   assert(Math.abs(+mark.attrs.cy - 18.6) < .01 && mark.attrs.style === "fill:var(--r)" && +mark.attrs.cx > +nowDot.attrs.cx);
-  assert(chart(a).find("tc-box").attrs["aria-label"].includes("reaches the 90% gate at " + timeAt(34)));
+  assert(chart(a).find("tc-box").attrs["aria-label"].includes("reaches the 90% gate about " + inFull(34)));
   assert.equal(gate(b).length, 0, "no mark for a window that stays under its gate");
 });
 
@@ -677,7 +699,7 @@ await test("expired unused: a bar per account and ended week, with dollars when 
   const week = (account, label, ended, used, extra = {}) => ({ account, label, provider: "claude", reset_at: at(ended), used_percent: used, unused_percent: Math.round((100 - used) * 10) / 10, read_at: at(ended - 5), stale: false, ...extra });
   const weeks = [week("m", "m@example.com", -6000, 68), week("m", "m@example.com", -16080, 90, { stale: true, read_at: at(-16080 - 540) }), week("old", "<img src=x onerror=alert(1)>", -17000, 100, { provider: "" })];
   const body = { ...money(), expired: { since: at(-30000), weeks } };
-  const { out } = await loaded(body, [], fairShare(-2400, [{ id: "m", provider: "claude", costs_1h: costs(() => 1) }]));
+  const p = await loaded(body, [], fairShare(-2400, [{ id: "m", provider: "claude", costs_1h: costs(() => 1) }])), { out } = p;
   const panel = out.find("expired"), rows = panel.findAll(n => n.has("rs-row"));
   assert.equal(out.children.indexOf(panel), 1, "it follows the weekly use");
   assert(out.children[2].has("after-top"));
@@ -691,7 +713,9 @@ await test("expired unused: a bar per account and ended week, with dollars when 
   assert.deepEqual(parts(rows[0]), [["68%", "32%", undefined], [undefined, "68%", "var(--c1)"]]);
   assert.deepEqual(parts(rows[2]), [["100%", "0%", undefined], [undefined, "100%", "var(--muted)"]]);
   assert.match(rows[1].find("lmeter").attrs["aria-label"], /^m@example\.com, week ended .*: 90% used\. At most 10% expired, up to about \$20\.$/);
-  assert.match(rows[1].title, /9h 0m before the reset\.$/);
+  const ended = hintOf(p, rows[1].find("when"));
+  assert.equal(ended[0], inFull(-16080));
+  assert.match(ended[1], /^The week ended, 11d 4h ago\. Last reading .*, 9h 0m before the reset\.$/);
   assert.match(pops(panel)[0], /hatched part expired.*Counting since .*"At most" means.*Dollars are at API prices\./);
 
   // Percents alone without Fair Share, and no word about dollars or "at most" that isn't needed.
@@ -781,7 +805,7 @@ const asked = p => p.calls.map(c => c.method + " " + c.url);
 // The header in words: the timer, then the button.
 const header = ({ els }) => {
   const b = els["#refresh"];
-  return (els["#next"].hidden ? "no timer" : els["#next"].textContent) + " | " + (b.hidden ? "no button" : b.textContent + (b.disabled ? ", locked" : ""));
+  return (els["#next"].hidden ? "no timer" : els["#next"].textContent) + " | " + (b.hidden ? "no button" : b.textContent + (b.attrs["aria-disabled"] === "true" ? ", locked" : ""));
 };
 const ring = ({ els }) => els["#ring"].attrs["stroke-dasharray"].split(" ").map(n => Math.round(n)).join(" ");
 const updated = p => p.els["#updated"].textContent;
@@ -795,6 +819,131 @@ const showTab = (p, on) => { p.doc.hidden = !on; p.doc.listeners.visibilitychang
 // Everything on the page, attributes and styles too. The numbers in generated
 // ids go up with each redraw, so they're left out.
 const drawn = n => n.text !== undefined ? n.text : ("<" + n.tagName + JSON.stringify([n.attrs, n.style, n.hidden]) + ">" + n.ownText + n.nodes.map(drawn).join("")).replace(/\b(tc|about)\d+/g, "$1");
+
+// ---------- times ----------
+const everything = { ...withResets, error: "timeout", error_at: at(-12), expired: { since: at(-30000), weeks: [{ account: "a", label: "alex@example.com", provider: "claude", reset_at: at(-6000), used_percent: 68, unused_percent: 32, read_at: at(-6005) }] } };
+
+await test("every time on the page shows its moment in full", async () => {
+  for (const body of [everything, { ...everything, stale: true, expired: { since: at(-60), weeks: [] } }]) {
+    const p = await loaded(body), times = p.doc.body.findAll(n => n.tagName === "time");
+    assert(times.length > 40);
+    for (const t of times) {
+      const [first, then] = hintOf(p, t), when = new Date(t.attrs.datetime);
+      assert(!isNaN(when), t.textContent);
+      const seconds = Math.abs(when - Date.parse(now)) < 12e4 ? { second: "2-digit" } : {};
+      const year = when.getFullYear() === new Date(now).getFullYear() ? {} : { year: "numeric" };
+      assert.equal(first.replace(/^About /, ""), when.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", ...year }) + ", " + when.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", ...seconds }) + " " + zoneAt((when - Date.parse(now)) / 6e4), t.textContent);
+      assert.match(then, /^[A-Z].*?, (in (\d+d \d+h|\d+h \d+m|\d+m|under 1m)|(\d+d \d+h|\d+h \d+m|\d+m|\d+s) ago)(\.|$)/, t.textContent);
+      // In a button the button has the focus, and labels on an axis have none.
+      assert.equal(t.tabIndex, t.closest("button") || t.closest(".rs-days") ? -1 : 0, t.textContent);
+    }
+    assert(!p.doc.body.findAll(n => n.title).length, "nothing is left to the browser's own slow tooltip");
+  }
+  const p = await loaded(everything), { out } = p, a = out.findAll(n => n.has("card"))[0], b = out.findAll(n => n.has("card"))[1];
+  const say = (root, text) => hintOf(p, root.findAll(n => n.tagName === "time" && n.textContent === text)[0]);
+  assert.deepEqual(say(out.find("sum"), "22h 15m left"), [inFull(1335), "The weekly limit resets, in 22h 15m"]);
+  assert.deepEqual(say(a, timeAt(34)), ["About " + inFull(34), "It reaches the 90% gate at this pace, in 34m"]);
+  assert.deepEqual(say(b, "resets in 2h 18m"), [inFull(138), "The 5-hour window resets, in 2h 18m"]);
+  assert.match(say(out.find("summary"), "In about 34m · " + inFull(34).slice(0, 4).replace(",", "") + " " + timeAt(34)).join(" | "), /^About .* \| New sessions go to work@example\.com, in 34m\. This account reaches the 90% 5-hour gate\.$/);
+  // Reasons and states had only a slow title before.
+  assert.deepEqual(hintOf(p, a.find("expiring")), [inFull(1335), "At this pace 32% of the week is still unused when it resets in 22h 15m. Use 1.8%/h to finish it, now 0.4%/h."]);
+  assert.deepEqual(hintOf(p, out.find("mini")), ["On track. At this pace it stays under 98% until it resets."]);
+  assert(out.findAll(n => n.has("mini")).every(m => m.tabIndex === 0), "the keyboard gets to these too");
+
+  assert.match(hintOf(p, out.find("resets").find("rs-end")).join(" | "), /^\w+, \w+ \d+, .* GMT\S* \| This reset expires, in 2d 0h$/);
+});
+
+await test("the tooltip: hover, focus and tap open it; leaving, Escape, scrolling and a tap elsewhere close it", async () => {
+  const p = await loaded(everything), { out, doc, win, els } = p, box = els["#hint"];
+  const time = out.find("card").find("when"), other = out.findAll(n => n.has("card"))[1].find("when");
+  const over = (target, pointerType = "mouse") => doc.listeners.pointerover({ target, pointerType });
+  over(time);
+  assert(!box.hidden && /^The weekly limit resets, /.test(box.children[1].textContent));
+  // Onto the tooltip and back off it.
+  over(out);
+  over(box);
+  await tick(200);
+  assert(!box.hidden, "the pointer can move onto the tooltip");
+  over(out);
+  await tick(200);
+  assert(box.hidden);
+  over(time);
+  doc.listeners.keydown(key("Escape"));
+  assert(box.hidden);
+  over(time);
+  win.listeners.scroll();
+  assert(box.hidden);
+  // Keyboard focus, and the time in a focused button. Focus after a click shows nothing.
+  doc.listeners.keydown(key("Tab"));
+  time.focus();
+  assert(!box.hidden && time.attrs["aria-describedby"] === "hint", "a screen reader reads it with the time");
+  win.listeners.scroll();
+  assert(!box.hidden, "Tab scrolls the page to the time");
+  const pick = byFk(out, "pick:a");
+  pick.focus();
+  assert(!("aria-describedby" in time.attrs) && pick.attrs["aria-describedby"] === "hint" && box.children[0].textContent === inFull(1335));
+  byFk(out, "table:sum").focus();
+  assert(box.hidden);
+  doc.listeners.pointerdown({ target: pick, pointerType: "mouse" });
+  pick.focus();
+  assert(box.hidden);
+  // Touch: a tap opens it, another closes it, and so does a tap elsewhere. A swipe does neither.
+  const tap = target => { over(target, "touch"); doc.listeners.pointerdown({ target, pointerType: "touch" }); doc.listeners.pointerup({ target, pointerType: "touch" }); };
+  over(time, "touch");
+  assert(box.hidden);
+  tap(time);
+  assert(!box.hidden);
+  tap(time);
+  assert(box.hidden);
+  tap(time);
+  tap(other);
+  assert(!box.hidden && box.children[0].textContent === inFull(6930));
+  tap(out);
+  assert(box.hidden);
+  // It stays inside the window and goes below a time at the top.
+  const at = (left, right, top, bottom) => { time.getBoundingClientRect = () => ({ left, right, top, bottom }); doc.listeners.keydown(key("Escape")); over(time); return [box.style.left, box.style.top]; };
+  assert.deepEqual([at(0, 40, 300, 320), at(780, 800, 300, 320), at(300, 400, 20, 40)], [["8px", "253px"], ["672px", "253px"], ["290px", "47px"]]);
+});
+
+await test("countdowns go on between reads, by the plugin's clock", async () => {
+  // The browser's clock is years or days off the plugin's here, which the page doesn't show.
+  const p = await loaded(ranking, [{ throws: "Failed to fetch" }, { throws: "Failed to fetch" }]), { out } = p;
+  const b = out.findAll(n => n.has("card"))[1], short = () => seen(b).match(/12% used · (.*?) Table/);
+  assert.equal(short()[1], "resets in 2h 18m");
+  hintOf(p, b.findAll(n => n.textContent === "resets in 2h 18m").at(-1));
+  await later(p, 570);
+  assert.equal(short()[1], "resets in 2h 9m", "without a request");
+  assert.equal(p.calls.length, 1);
+  assert.equal(p.els["#hint"].children[1].textContent, "The 5-hour window resets, in 2h 9m", "an open tooltip goes on too");
+  p.doc.listeners.keydown(key("Escape"));
+  assert.match(seen(out.find("choices")), /Recent choices 11m ago/);
+  assert.match(seen(out.find("summary")), /In about 25m/);
+  assert.match(seen(out.find("sum-item")), /22h 6m left/);
+  // While reads fail, a moment can pass.
+  await later(p, 3 * 3600);
+  await tick(100);
+  assert.match(seen(out.findAll(n => n.has("card"))[1]), /12% used · reset 52m ago Table/);
+  assert.match(seen(out.find("summary")), /Due 2h 36m ago · /);
+});
+
+await test("a read comes just after the next moment the page knows about", async () => {
+  const one = week => ({ ...ranking, providers: [{ ...ranking.providers[0], projected_switch: undefined, not_offered: [], places: [{ id: "a", label: "a", group: "ready", week, five_hour: win(20, 100) }] }] });
+  const p = await loaded(one(win(40, 4, 60)), [ok(one(win(40, .5, 60))), ok(one(win(0, 3000, 60))), ok()]);
+  assert.equal(header(p), "Next refresh in 4:02 | Wait 60s, locked", "the week resets in 4 minutes");
+  await later(p, 241);
+  assert.equal(p.calls.length, 1);
+  await later(p, 1);
+  assert.deepEqual([p.calls.length, header(p)], [2, "Next refresh in 1:00 | Wait 60s, locked"], "once a minute at most");
+  await later(p, 60);
+  assert.deepEqual([p.calls.length, header(p)], [3, "Next refresh in 10:00 | Wait 60s, locked"]);
+  // A gate, a switch and the next check of a failed account count too, and a past one doesn't.
+  const due = async body => header(await loaded(body)).slice(16, 20);
+  const x = win(40, 3000, 8);
+  assert.equal(await due(one({ ...x, gate_at: at(7) })), "7:02");
+  assert.equal(await due({ ...one(x), providers: [{ ...one(x).providers[0], projected_switch: { at: at(5), to: "a", account: "a", window: "5-hour" } }] }), "5:02");
+  assert.equal(await due({ ...one(x), providers: [{ ...one(x).providers[0], not_offered: [{ id: "c", label: "c", why: "Cooling down", usage_error: "x", retry_at: at(3) }] }] }), "3:02");
+  assert.equal(await due(one({ ...x, gate_at: at(-3) })), "10:0");
+});
 
 await test("the header counts down to a read every 10 minutes", async () => {
   let answer;
@@ -894,16 +1043,18 @@ await test("a failed read is tried again after a minute", async () => {
   assert.match(said(p), /HTTP 502/);
   await later(p, 60);
   assert.deepEqual([header(p), said(p), used(p)], ["Next refresh in 10:00 | Wait 60s, locked", "", 40]);
-  // With an answer on screen, the page keeps it.
-  const before = drawn(p.out);
+  // With an answer on screen, the page keeps it, and "Now" becomes the time it's from.
+  const texts = () => p.out.findAll(n => n.tagName === "text").map(n => n.textContent), before = texts();
+  assert.equal(before.filter(t => t === "Now").length, 3, "the weekly chart and both of the account's charts");
   await later(p, 600);
-  assert.deepEqual([header(p), ring(p), updated(p)], ["Next refresh in 1:00 | Wait 60s, locked", "10 100", "Updated 10m ago"]);
+  assert.deepEqual([header(p), ring(p), updated(p), used(p)], ["Next refresh in 1:00 | Wait 60s, locked", "10 100", "Updated 10m ago", 40]);
   assert.equal(said(p), "Couldn't refresh the account order: HTTP 503. This is the last update.");
-  assert.equal(drawn(p.out), before);
+  assert.deepEqual(texts(), before.map(t => t === "Now" ? "As of " + timeAt(0) : t));
   await later(p, 59);
   assert.equal(p.calls.length, 4);
   await later(p, 1);
   assert.deepEqual([header(p), said(p), used(p)], ["Next refresh in 10:00 | Wait 60s, locked", "", 50]);
+  assert.equal(texts().filter(t => t === "Now").length, 3);
   // A failure in the middle of the checks ends the reads every 2 seconds.
   await later(p, 60);
   await click(p);
@@ -978,9 +1129,10 @@ await test("a hidden tab doesn't read until it's shown", async () => {
 await test("coming back within 10 minutes: the same page, no request, and the countdown goes on", async () => {
   const local = { "cli-proxy-auth": panelKey }, first = page({ local, responses: [ok({ ...money(), decisions: ranking.decisions })], fair: goodFair });
   await tick();
+  assert(drawn(first.out).includes("30% will expire, about $60"));
+  // The page left open has the same times on it 20 seconds later.
+  await later(first, 20);
   const before = drawn(first.out);
-  assert(before.includes("30% will expire, about $60"));
-  skew += 20e3;
   const soon = page({ local });
   assert.equal(drawn(soon.out), before, "drawn at once, dollars too");
   assert.deepEqual([header(soon), ring(soon), updated(soon), said(soon)], ["Next refresh in 9:40 | Wait 40s, locked", "97 100", "Updated 20s ago", ""]);

@@ -24,8 +24,8 @@ header{border-bottom:1px solid var(--line);padding-bottom:16px;margin-bottom:24p
 h1,h2,h3,p{margin:0}h2{font-size:18px;font-weight:700;letter-spacing:-.35px}h3{font-size:15px}
 h2.lead{font-size:27px;letter-spacing:-.85px}.after-top{margin-top:30px}
 button,input{font:inherit;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink);padding:7px 14px;transition:border-color .15s,background .15s,color .15s}
-button,summary{cursor:pointer;font-weight:600}button:hover:not(:disabled){border-color:var(--accent)}button:hover,summary:hover{color:var(--accent)}
-button:disabled,button:disabled:hover{cursor:default;color:var(--muted)}#refresh{min-width:6.5em}
+button,summary{cursor:pointer;font-weight:600}button:hover{border-color:var(--accent)}button:hover,summary:hover{color:var(--accent)}
+button[aria-disabled=true],button[aria-disabled=true]:hover{cursor:default;color:var(--muted);border-color:var(--line)}#refresh{min-width:6.5em}
 #next{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--muted);white-space:nowrap}#next[hidden]{display:none}
 #next svg{flex:none;width:14px;height:14px;transform:rotate(-90deg)}
 #next circle{fill:none;stroke:var(--line);stroke-width:2.5}
@@ -92,13 +92,16 @@ summary{font-size:15px}details details{margin-top:12px}.choices summary{font-siz
 .tc .nowlab,.tc .rstlab{font-weight:650;fill:var(--ink)}
 .tip{position:absolute;z-index:20;pointer-events:none;min-width:150px;max-width:260px;background:var(--tip);color:var(--tip-ink);border-radius:12px;padding:10px 12px 11px;font-size:12px;line-height:1.5;box-shadow:0 14px 34px -8px rgba(8,16,28,.45);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
 .tip[hidden]{display:none}
-.tip .tt{color:var(--tip-muted);font-weight:600;margin-bottom:4px;white-space:nowrap}
+.tip .tt{font-weight:650;white-space:nowrap}.tip .ta{color:var(--tip-muted);margin-bottom:4px}
 .tip .tr{display:grid;grid-template-columns:14px auto 1fr;align-items:center;gap:7px;white-space:nowrap}
 .tip .tr b{font-size:13px}.tip .tr span{color:var(--tip-muted);white-space:normal}
 .tip .k{height:2.5px;border-radius:2px;background:var(--tip-muted)}.tip .k.dash{background:repeating-linear-gradient(90deg,var(--tip-muted) 0 4px,transparent 4px 7px)}
 .tip .k.g{background:var(--g)}.tip .k.a{background:var(--a)}.tip .k.r{background:var(--r)}
 .tip .k.dash.g{background:repeating-linear-gradient(90deg,var(--g) 0 4px,transparent 4px 7px)}.tip .k.dash.a{background:repeating-linear-gradient(90deg,var(--a) 0 4px,transparent 4px 7px)}.tip .k.dash.r{background:repeating-linear-gradient(90deg,var(--r) 0 4px,transparent 4px 7px)}
 .tip .tn{margin-top:5px;color:var(--tip-muted);white-space:normal}
+.when:hover,.when:focus-visible{cursor:help;text-decoration:underline dotted 1px;text-underline-offset:3px}.when:focus-visible{outline-offset:1px;border-radius:3px}
+.hint{position:fixed;z-index:60;left:0;top:0;width:max-content;max-width:min(300px,calc(100vw - 16px));padding:8px 11px;border-radius:10px;background:var(--tip);color:var(--tip-ink);font-size:12.5px;font-weight:400;line-height:1.45;letter-spacing:0;text-align:left;white-space:normal;box-shadow:0 12px 30px -8px rgba(8,16,28,.45)}
+.hint[hidden]{display:none}.hint b,.hint span{display:block}.hint b{font-weight:650}.hint b+span,.hint span+span{color:var(--tip-muted)}
 .tbtn{font-size:12px;padding:3px 10px;border-radius:8px;font-weight:600;color:var(--muted)}
 .tc.as-table .tc-box{display:none}
 .tc-tablewrap{display:none;max-height:260px;overflow:auto}
@@ -184,9 +187,9 @@ summary{font-size:15px}details details{margin-top:12px}.choices summary{font-siz
 .eye{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;padding:0;border:0;border-radius:50%;background:none;color:var(--muted)}
 .eye:hover,.about.open .eye{color:var(--accent);background:var(--soft)}
 .eye .ic{width:16px;height:16px;stroke-width:1.7}
-.about .pop{position:absolute;z-index:30;top:100%;left:-6px;margin-top:6px;width:max-content;max-width:min(360px,82vw);padding:11px 13px;border:1px solid var(--line);border-radius:14px;background:var(--panel);color:var(--ink);box-shadow:0 18px 44px -10px rgba(8,16,28,.35);visibility:hidden;opacity:0;transition:opacity .12s,visibility .12s;text-align:left}
+.about .pop{position:absolute;z-index:30;top:100%;left:-6px;margin-top:6px;width:max-content;max-width:min(360px,82vw);padding:11px 13px;border:1px solid var(--line);border-radius:14px;background:var(--panel);color:var(--ink);box-shadow:0 18px 44px -10px rgba(8,16,28,.35);display:none;text-align:left}
 .about .pop::before{content:"";position:absolute;left:0;right:0;top:-8px;height:8px}
-.about:hover .pop,.eye:focus-visible+.pop,.about.open .pop{visibility:visible;opacity:1}
+.about:hover .pop,.eye:focus-visible+.pop,.pop:focus-within,.about.open .pop{display:block;animation:pop .12s ease-out}@keyframes pop{from{opacity:0}}
 .pop p+p,.pop p+div,.pop div+p{margin-top:7px}
 .pop .keys,.pop .statuskey{flex-direction:column;align-items:flex-start;gap:5px;margin-top:9px;font-size:12.5px}
 .name-row .about{margin-left:-4px}
@@ -231,7 +234,7 @@ summary{font-size:15px}details details{margin-top:12px}.choices summary{font-siz
 a{color:var(--accent);font-weight:600;text-underline-offset:2px}
 @media(max-width:900px){.rs-row{grid-template-columns:1fr;gap:6px}.rs-axis{grid-template-columns:1fr}.rs-days{grid-column:1}.rs-who .sub{padding-left:0}}
 @media(max-width:800px){.wrap{padding:18px 16px 36px}.panel,.signin{padding:17px 16px}.routing{grid-template-columns:1fr}.choice{grid-template-columns:80px 1fr 2fr;gap:5px}.choice>:last-child{grid-column:2/-1}}
-@media(max-width:600px){h2.lead{font-size:22px}.after-top{margin-top:24px}header{margin-bottom:16px;gap:8px}header,header .row{flex-wrap:nowrap}header .row{gap:6px}.version,#updated,#words{display:none}#next{font-size:12px}#next>span{overflow:hidden;text-overflow:ellipsis}#refresh{flex:none;min-width:6em}.brand{flex:none;font-size:15px}.brand svg{width:19px}button{padding:6px 10px}.choice{grid-template-columns:1fr 1fr}.choice>:nth-child(n+3){grid-column:1/-1}.otherrow{grid-template-columns:1fr auto;gap:4px}.otherrow>:nth-child(2){grid-row:2;grid-column:1/-1}.keys{font-size:12px}.summary .event{padding:10px}.card-h .row{width:100%}}
+@media(max-width:600px){h2.lead{font-size:22px}.after-top{margin-top:24px}header{margin-bottom:16px;gap:8px}header,header .row{flex-wrap:nowrap}header .row{gap:6px}.version,#next:not(.work)>span,#updated:has(+#next.work){display:none}#updated,#next{font-size:12px;white-space:nowrap}#next>span{overflow:hidden;text-overflow:ellipsis}#refresh{flex:none;min-width:6em}.brand{flex:none;font-size:15px}.brand svg{width:19px}button{padding:6px 10px}.choice{grid-template-columns:1fr 1fr}.choice>:nth-child(n+3){grid-column:1/-1}.otherrow{grid-template-columns:1fr auto;gap:4px}.otherrow>:nth-child(2){grid-row:2;grid-column:1/-1}.keys{font-size:12px}.summary .event{padding:10px}.card-h .row{width:100%}}
 @media(prefers-reduced-motion:no-preference){.pulse{animation:pulse 2.4s ease-out infinite}@keyframes pulse{0%{r:4.5;opacity:.55}70%{r:11;opacity:0}100%{r:11;opacity:0}}}
 @media(prefers-reduced-motion:reduce){.card.flash{animation:none;outline:3px solid var(--accent);outline-offset:3px}}
 @media(forced-colors:active){.split>i{background:Highlight!important}.tc .ln,.tc .proj{stroke:CanvasText!important}}
@@ -252,6 +255,7 @@ a{color:var(--accent);font-weight:600;text-underline-offset:2px}
 <p id="msg" role="status"></p>
 <main id="out"></main>
 </div>
+<div id="hint" class="hint" role="tooltip" hidden></div>
 <script>
 "use strict";
 const $ = s => document.querySelector(s);
@@ -278,7 +282,7 @@ try { if (window.self !== window.top) document.documentElement.setAttribute("dat
 try {
   window.addEventListener("storage", e => { if (e.key === "cli-proxy-theme") applyTheme(); });
   let redraw = 0;
-  window.addEventListener("resize", () => { clearTimeout(redraw); redraw = setTimeout(() => drawIn($("#out")), 120); });
+  window.addEventListener("resize", () => { closeHint(); clearTimeout(redraw); redraw = setTimeout(() => drawIn($("#out")), 120); });
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", applyTheme);
 } catch (e) {}
 
@@ -302,7 +306,11 @@ function appKey() {
 function el(tag, cls, ...kids) {
   const e = document.createElement(tag);
   if (cls) e.className = cls;
-  for (const k of kids) if (k != null && k !== "") e.append(k);
+  return fill(e, ...kids);
+}
+// A moment among the kids becomes a <time>, and empty ones are left out.
+function fill(e, ...kids) {
+  for (const k of kids) if (k != null && k !== "") e.append(k.say ? timeOf(k) : k);
   return e;
 }
 const div = (cls, ...kids) => el("div", cls, ...kids);
@@ -315,6 +323,8 @@ function button(cls, fk, ...kids) {
   const b = el("button", cls, ...kids);
   b.type = "button";
   b.dataset.fk = fk;
+  // The button takes the focus, and shows the tooltip of the time in it.
+  for (const t of b.querySelectorAll("time")) t.removeAttribute("tabindex");
   return b;
 }
 function disclose(cls, title, ...body) {
@@ -326,10 +336,11 @@ function disclose(cls, title, ...body) {
   return d;
 }
 // An eye button that keeps an explanation off the page until the viewer
-// hovers, focuses or taps it. Strings become paragraphs; nodes go in as they are.
+// hovers, focuses or taps it. Strings become paragraphs, and so do lists of
+// strings and moments. Nodes go in as they are.
 let aboutId = 0;
 function about(topic, ...body) {
-  const pop = div("pop", ...body.map(b => typeof b === "string" ? el("p", "", b) : b));
+  const pop = div("pop", ...body.map(b => typeof b === "string" || Array.isArray(b) ? el("p", "", ...listed(b)) : b));
   pop.setAttribute("id", "about" + ++aboutId);
   pop.setAttribute("role", "tooltip");
   const b = button("eye", "about:" + topic, icon("eye"));
@@ -354,24 +365,113 @@ const titled = (tag, cls, text, ab) => div("titled", el(tag, cls, text), ab);
 const brands = {claude:"Claude",codex:"Codex",antigravity:"Antigravity",gemini:"Gemini",qwen:"Qwen",iflow:"iFlow",kimi:"Kimi",minimax:"MiniMax",xai:"xAI",vertex:"Vertex"};
 const brand = p => brands[p] || p;
 const all = p => [...p.places, ...(p.not_offered || [])];
+const listed = v => [].concat(v ?? []);
+
+// ---------- times ----------
 const ms = t => typeof t === "number" ? t : Date.parse(t);
-const clock = t => new Date(ms(t)).toLocaleString(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" });
-const longWhen = t => new Date(t).toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+const form = o => { const f = new Intl.DateTimeFormat(undefined, o); return t => f.format(ms(t)); };
+const HM = { hour: "2-digit", minute: "2-digit" };
+const clock = form({ weekday: "short", ...HM }), shortDay = form({ month: "short", day: "numeric" });
 const fmt = {
-  day: t => new Date(t).toLocaleDateString(undefined, { weekday: "short" }),
-  time: t => new Date(t).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" }),
+  day: form({ weekday: "short" }), time: form(HM), second: form({ ...HM, second: "2-digit" }),
   pct: v => v == null ? "?" : (v < 10 && v % 1 ? v.toFixed(1) : Math.round(v)) + "%",
 };
+const dates = [form({ weekday: "short", month: "short", day: "numeric" }), form({ weekday: "short", month: "short", day: "numeric", year: "numeric" })];
+const zone = new Intl.DateTimeFormat(undefined, { timeZoneName: "shortOffset" });
+function zoneName(t) {
+  const part = zone.formatToParts(new Date(t)).find(p => p.type === "timeZoneName");
+  return part ? part.value : "local time";
+}
+// The plugin's clock, so a wrong clock on the viewer's computer doesn't matter:
+// the time in the last answer plus what has passed since it came.
+let drift = 0;
+const serverNow = () => Date.now() + drift;
+// A moment without doubt: weekday, date and time, and the year when it isn't this one.
+const longWhen = t => dates[new Date(ms(t)).getFullYear() === new Date(serverNow()).getFullYear() ? 0 : 1](t) + ", " + fmt.time(t);
+// The same with the time zone. A moment less than two minutes off has seconds.
+function exact(t, now = serverNow()) {
+  t = ms(t);
+  return (Math.abs(t - now) < 2 * M ? longWhen(t).replace(fmt.time(t), fmt.second(t)) : longWhen(t)) + " " + zoneName(t);
+}
 function duration(span) {
   const m = Math.max(0, Math.round(span / 60000));
   if (m >= 1440) return Math.floor(m / 1440) + "d " + Math.floor(m % 1440 / 60) + "h";
   if (m >= 60) return Math.floor(m / 60) + "h " + m % 60 + "m";
   return m ? m + "m" : "under 1m";
 }
-const until = (t, now) => duration(ms(t) - now);
 function ago(t, now) {
   const span = Math.max(0, now - ms(t));
   return (span < 60000 ? Math.floor(span / 1000) + "s" : duration(span)) + " ago";
+}
+// How far off a moment is: "in 1d 15h" or "3m ago".
+const away = (t, now) => t > now ? "in " + duration(t - now) : ago(t, now);
+// The same with a verb, which changes once the moment has passed.
+const verb = (soon, past) => (t, now) => (t > now ? soon : past) + " " + away(t, now);
+
+// A moment in a text. say(at, now) writes it, and goes on counting between reads.
+// what says what happens then, for the tooltip. est marks an estimate, note adds
+// a sentence, and quiet keeps the time out of the Tab order.
+const moment = (t, say, what, more) => ({ at: ms(t), say, what, ...more });
+// The text itself when there is no time to show for it.
+const dated = (t, text, what) => t ? moment(t, () => text, what) : text;
+const moments = text => listed(text).filter(p => p.say);
+const words = (text, now) => listed(text).map(p => p.say ? p.say(p.at, now) : p).join("");
+const inFull = (m, now) => (m.est ? "About " : "") + exact(m.at, now);
+// A <time> shows its moment in full on hover, focus or tap, with what happens then.
+function timeOf(m) {
+  const e = el("time", "when");
+  e.textContent = e._said = m.say(m.at, serverNow());
+  e.setAttribute("datetime", new Date(m.at).toISOString());
+  if (!m.quiet) e.tabIndex = 0;
+  e._moment = m;
+  return hint(e, now => [inFull(m, now), m.what + ", " + away(m.at, now) + (m.note ? ". " + m.note : "")]);
+}
+// The tooltip of a text with moments in it: each one in full, then the text.
+const explain = text => now => [...moments(text).map(m => inFull(m, now)), words(text, now)];
+// Rewrites each time whose text has changed, and the open tooltip.
+function tickTimes(root) {
+  const now = serverNow();
+  for (const e of root.querySelectorAll("time")) {
+    const s = e._moment && e._moment.say(e._moment.at, now);
+    if (s && s !== e._said) e.textContent = e._said = s;
+  }
+  if (hinted) showHint();
+}
+
+// The page's one small tooltip. lines(now) are its texts, and the first stands out.
+function hint(e, lines) {
+  e.dataset.hint = "";
+  e._hint = lines;
+  return e;
+}
+let hinted = null, hintBy = "", hintTimer = 0, described = null;
+function showHint() {
+  const box = $("#hint"), lines = hinted._hint(serverNow()).filter(Boolean);
+  if (box._said !== lines.join("|")) box.replaceChildren(...lines.map((s, i) => el(i || lines.length < 2 ? "span" : "b", "", s)));
+  box._said = lines.join("|");
+  box.hidden = false;
+  // Above its text, or below it when there is no room, and always inside the window.
+  const r = hinted.getBoundingClientRect(), w = box.offsetWidth, above = r.top - box.offsetHeight - 7;
+  const vw = document.documentElement.clientWidth || window.innerWidth;
+  box.style.left = Math.max(8, Math.min(vw - w - 8, (r.left + r.right - w) / 2)) + "px";
+  box.style.top = (above >= 4 ? above : r.bottom + 7) + "px";
+}
+function openHint(e, by) {
+  clearTimeout(hintTimer);
+  if (e === hinted) return;
+  closeHint();
+  hinted = e;
+  hintBy = by;
+  // Inside an explanation, so pointing at the tooltip doesn't close that.
+  (e.closest(".about") || document.body).append($("#hint"));
+  showHint();
+  if (by === "key") (described = document.activeElement).setAttribute("aria-describedby", "hint");
+}
+function closeHint() {
+  clearTimeout(hintTimer);
+  if (described) described.removeAttribute("aria-describedby");
+  hinted = described = null;
+  $("#hint").hidden = true;
 }
 function selected(p, d) {
   if (d.stale || (d.routing.read && !d.routing.session_affinity)) return null;
@@ -459,10 +559,12 @@ const pathOf = (pts, X, Y, gap) => runs(pts, gap).map(r => r.map(([t, v], i) => 
 const areaOf = (pts, X, Y, base, gap) => runs(pts, gap).map(r =>
   "M" + X(r[0][0]).toFixed(1) + " " + base + r.map(([t, v]) => "L" + X(t).toFixed(1) + " " + Y(v).toFixed(1)).join("") + "L" + X(r[r.length - 1][0]).toFixed(1) + " " + base + "Z").join("");
 
-// Tooltip content: {title, rows: [{v, l, k: "g"|"a"|"r"|"m", color, dash}], note}.
-// color is a series color for the key. Text goes in with textContent.
-function tipFill(tip, c) {
-  tip.replaceChildren(div("tt", c.title));
+// Tooltip content: {rows: [{v, l, k: "g"|"a"|"r"|"m", color, dash}], note, ahead}, under
+// the moment in full and how far off it is. ahead means the numbers are projected. color
+// is a series color for the key. Text goes in with textContent.
+function tipFill(tip, c, t) {
+  const now = serverNow();
+  tip.replaceChildren(div("tt", exact(t, now)), div("ta", (Math.abs(t - now) < M ? "now" : away(t, now)) + (c.ahead ? ", at this pace" : "")));
   for (const r of c.rows || []) {
     const k = el("i", "k " + (r.k || "m") + (r.dash ? " dash" : ""));
     if (r.color) k.style.background = r.dash ? "repeating-linear-gradient(90deg," + r.color + " 0 4px,transparent 4px 7px)" : r.color;
@@ -554,7 +656,7 @@ function hover(o) {
     ].filter(Boolean)));
     g.style.display = "";
     if (ghost) { tip.hidden = true; return; }
-    tipFill(tip, o.content(t));
+    tipFill(tip, o.content(t), t);
     tipPlace(o.host, tip, px, o.tipY || 0);
   }
   function clear() {
@@ -894,6 +996,9 @@ function icon(name) {
   s.innerHTML = ICON[name];
   return s;
 }
+// The two moments ahead of a window, for the texts that name them.
+const gateTime = (w, gate, say = clock) => moment(w.gate_at, say, "It reaches the " + gate + "% gate at this pace", { est: true });
+const weekEnds = (w, say, more) => moment(w.resets_at, say, "The weekly limit resets", more);
 // One window's status. Red at the gate or refused; amber when on pace to
 // reach the gate before the reset, or within WARN points of it.
 function winStatus(w, gate) {
@@ -902,7 +1007,7 @@ function winStatus(w, gate) {
   if (w.blocked) return { lv: "r", label: "Refused", text: "The provider refused requests in this window." };
   if (u == null) return { lv: "n", label: "Use unknown", text: "The reading has a reset time but no use." };
   if (u >= gate) return { lv: "r", label: "At the gate", text: u + "% used. New sessions skip this account from " + gate + "%." };
-  if (w.gate_at) return { lv: "a", label: "Fast pace", text: "At this pace it reaches " + gate + "% " + clock(w.gate_at) + ", before it resets." };
+  if (w.gate_at) return { lv: "a", label: "Fast pace", text: ["At this pace it reaches " + gate + "% ", gateTime(w, gate), ", before it resets."] };
   if (u >= gate - WARN) return { lv: "a", label: "Near limit", text: u + "% used, within " + WARN + " points of the " + gate + "% gate." };
   if (!w.running && !u) return { lv: "g", label: "Unused", text: "No window running. One starts on the next request." };
   return { lv: "g", label: "On track", text: "At this pace it stays under " + gate + "% until it resets." };
@@ -951,7 +1056,7 @@ function lossOf(x, d) {
   const slow = unused != null && !w.gate_at && unused > Math.max(LOSS, 100 - gate);
   if (left <= 0) return null;
   const refilled = w.refilled_at && (!w.starts_at || ms(w.refilled_at) > ms(w.starts_at)), began = refilled ? w.refilled_at : w.starts_at;
-  const out = { left, unused, need: (gate - w.used_percent) / (left / H), rate: w.pace_per_hour, lv: null, refilled };
+  const out = { w, left, began, unused, need: (gate - w.used_percent) / (left / H), rate: w.pace_per_hour, lv: null, refilled };
   if (left <= D && slow) out.lv = "r";
   else if (began && now - ms(began) < D) out.lv = "n";
   else if (slow) out.lv = "a";
@@ -966,8 +1071,8 @@ function paceText(loss, v) {
 const needText = loss => "Use " + paceText(loss, loss.need) + " to finish it" + (loss.rate == null ? "" : ", now " + paceText(loss, loss.rate));
 const lossLabel = loss => loss.unused + "% will expire" + (loss.worth ? ", " + dollars(loss.worth) : "");
 function lossStatus(loss) {
-  if (loss.lv === "n") return { lv: "n", label: loss.refilled ? "Just refilled" : "New week", text: "This week " + (loss.refilled ? "was refilled" : "began") + " less than a day ago, so it's too early to call its pace slow. " + needText(loss) + "." };
-  return { lv: "x", icon: "lose", lose: true, label: lossLabel(loss), text: "At this pace " + loss.unused + "% of the week is still unused when it resets in " + duration(loss.left) + ". " + needText(loss) + "." + (loss.worth ? " The unused part is worth " + dollars(loss.worth) + " at API prices." : "") };
+  if (loss.lv === "n") return { lv: "n", label: loss.refilled ? "Just refilled" : "New week", text: ["This week " + (loss.refilled ? "was refilled " : "began "), moment(loss.began, () => "less than a day ago", loss.refilled ? "A reset refilled the week" : "The week began"), ", so it's too early to call its pace slow. " + needText(loss) + "."] };
+  return { lv: "x", icon: "lose", lose: true, label: lossLabel(loss), text: ["At this pace " + loss.unused + "% of the week is still unused when it resets ", weekEnds(loss.w, away), ". " + needText(loss) + "." + (loss.worth ? " The unused part is worth " + dollars(loss.worth) + " at API prices." : "")] };
 }
 function statusOf(x, d) {
   if (x.why) return { lv: "n", label: x.why, text: x.why === "Disabled" ? "Turned off in the Management Center." : "The core paused this account for now." };
@@ -986,8 +1091,7 @@ function statusOf(x, d) {
 }
 function statusPill(st) {
   const p = el("span", "pill st-" + st.lv + (st.lose ? " expiring" : ""), icon(st.icon || st.lv), st.label);
-  if (st.text) p.title = st.text;
-  return p;
+  return st.text ? hint(p, explain(st.text)) : p;
 }
 // Quota keeps expiring while an account is held back, refused or cooling down,
 // so those show both labels. A disabled account was turned off on purpose.
@@ -1032,35 +1136,36 @@ function segments(x, d, now, end) {
 }
 
 // ---------- next new session ----------
-function reason(x, p, d, now) {
+function reason(x, p, d) {
   if (p.places.length === 1) return "The core has only one available account.";
   if (x.group === "held back") return "Every account is held back. This one frees up first.";
   if (x.group === "no data") return "The other accounts are held back. This account has no quota reading.";
   if (x.tie_group && p.places.some(a => a.tie_group === x.tie_group && a.use_up_by)) return "The deadlines fall within " + d.rules.tie_hours + " hours of each other, counting banked resets. The 5-hour reset breaks the tie.";
-  if (x.use_up_by) return "It has a banked reset, which adds the most once this week is used up. The deadline for that comes first among ready accounts, in " + until(x.use_up_by, now) + ".";
+  if (x.use_up_by) return ["It has a banked reset, which adds the most once this week is used up. The deadline for that comes first among ready accounts, ", moment(x.use_up_by, away, "The best time to have this week used up"), "."];
   if (x.tie_group) return "The weekly resets fall within " + d.rules.tie_hours + " hours of each other. The 5-hour reset breaks the tie.";
   if (!x.week?.running) return "No weekly window is running. The 5-hour reset and account order decide.";
-  return "Its week resets first among ready accounts, in " + until(x.week.resets_at, now) + ".";
+  return ["Its week resets first among ready accounts, ", weekEnds(x.week, away), "."];
 }
 function mini(title, w, gate) {
   if (!w) return null;
   const st = winStatus(w, gate), used = w.missing_use ? null : w.used_percent;
-  const fill = el("i");
-  fill.style.width = Math.max(0, Math.min(100, used || 0)) + "%";
-  fill.style.background = VAR[st.lv] || "var(--muted)";
-  const m = el("span", "mini", title, el("span", "mt", fill), bold(used == null ? "?" : used + "%"));
-  m.title = st.label + ". " + st.text;
-  return m;
+  const bar = el("i");
+  bar.style.width = Math.max(0, Math.min(100, used || 0)) + "%";
+  bar.style.background = VAR[st.lv] || "var(--muted)";
+  const m = el("span", "mini", title, el("span", "mt", bar), bold(used == null ? "?" : used + "%"));
+  m.tabIndex = 0;
+  return hint(m, explain([st.label + ". ", ...listed(st.text)]));
 }
-function summary(p, d, now) {
+const switchWhen = (t, now) => (t > now ? "In about " + duration(t - now) : "Due " + ago(t, now)) + " · " + clock(t);
+function summary(p, d) {
   const x = selected(p, d), card = el("article", "summary panel", el("h2", "", brand(p.provider)));
   if (!x) {
-    const why = !p.places.length ? "No available accounts." : d.stale ? "The last account list is too old." : d.routing.read && !d.routing.session_affinity ? "Session affinity is off." : "No account has a quota reading yet.";
-    card.append(div("name", p.places.length === 1 ? p.places[0].label : "The core decides"), sub(why));
+    const why = !p.places.length ? "No available accounts" : d.stale ? oldList(d) : d.routing.read && !d.routing.session_affinity ? "Session affinity is off" : "No account has a quota reading yet";
+    card.append(div("name", p.places.length === 1 ? p.places[0].label : "The core decides"), sub(why, "."));
     return card;
   }
   const st = statusOf(x, d);
-  card.append(div("name-row", div("name", x.label), ...statusPills(x, d), about("why " + brand(p.provider) + " picks " + x.label, reason(x, p, d, now), st.text)),
+  card.append(div("name-row", div("name", x.label), ...statusPills(x, d), about("why " + brand(p.provider) + " picks " + x.label, reason(x, p, d), st.text)),
     div("minis", mini("Weekly", x.week, d.rules.gate_7d), mini("5-hour", x.five_hour, d.rules.gate_5h)));
   const e = p.projected_switch;
   if (e) {
@@ -1068,7 +1173,7 @@ function summary(p, d, now) {
     const subject = e.account === x.id ? "This account" : label(e.account);
     const cause = e.window === "banked reset" ? "A banked reset of " + (e.account === x.id ? "this account" : subject) + " expires." : e.gate ? subject + " reaches the " + e.gate + "% " + e.window + " gate." : "The " + e.window + " window resets for " + (e.account === x.id ? "this account" : subject) + ".";
     card.append(div("event" + (e.gate ? " ev-a" : ""),
-      div("evh", icon(e.gate ? "a" : "reset"), el("strong", "", "In about " + until(e.at, now) + " · " + clock(e.at)), about("the " + brand(p.provider) + " switch", cause + " New sessions would go to " + label(e.to) + ".")),
+      div("evh", icon(e.gate ? "a" : "reset"), el("strong", "", moment(e.at, switchWhen, "New sessions go to " + label(e.to), { est: true, note: cause })), about("the " + brand(p.provider) + " switch", cause + " New sessions would go to " + label(e.to) + ".")),
       div("evto", icon("next"), bold(label(e.to)))));
   } else {
     const measured = [x.week, x.five_hour].some(w => w?.projected_unused_percent != null);
@@ -1182,6 +1287,7 @@ function weekUse(ctx) {
     if (t < x0 || t > x1) continue;
     rows.push([longWhen(t) + (t > now ? " (projected)" : "")].concat(lines.map(l => { const v = l.valueAt(t); return v == null ? missing(l, t) : fmt.pct(v); })));
   }
+  const ends = l => l.x.week.gate_at ? "reaches the " + g7 + "% gate about " + exact(l.x.week.gate_at) : (l.endV == null ? "no estimate yet, resets " : Math.round(100 - l.endV) + "% unused at the reset ") + exact(l.x.week.resets_at);
   const grp = syncGroup();
   let picked = lines.some(l => l.id === ui.pick) ? ui.pick : null, hovered = null;
   const legend = div("sum-legend"), under = 32 + lines.length * 10, tall = 20 + PLOT + under;
@@ -1191,27 +1297,26 @@ function weekUse(ctx) {
     xbands: [{ from: now, to: x1, op: .5 }].concat(first > x0 + 30 * M ? [{ from: x0, to: first, hatch: true, label: "No history yet" }] : []),
     xTicks: dayTicks(x0, x1).map(t => ({ at: t, label: fmt.day(t), anchor: "start", dx: 3 })), tickGap: 28, vgrid: true,
     refs: [{ y: g7, label: g7 + "%", lx: 28, anchor: "end", ly: 3.5 }],
-    vrefs: [{ t: now, label: "Now" }],
+    vrefs: [{ t: now, label: ctx.nowText }],
     series: series_, dots, texts,
     strips: lines.map(l => ({ segs: l.segs, color: l.color, key: l.id, gems: l.gems })),
     snaps, group: grp, focusAt: now, tipY: 26,
     tip: t => {
       const fut = t > now;
       return {
-        title: longWhen(t) + (fut ? " · projected" : ""),
+        ahead: fut,
         rows: lines.map(l => {
           const v = l.valueAt(t), sg = v == null ? null : l.segAt(t);
           if (v == null) return { color: l.color, v: missing(l, t), l: l.name };
           const st = !sg || sg.lv === "g" ? "" : sg.by === "loss" ? ", " + lossLabel(l.loss) : sg.lv === "r" ? ", held back" : ", near a gate";
           return { color: l.color, dash: fut, v: fmt.pct(v), l: l.name + st };
         }),
-        note: fut ? "Weekly use at the current pace." : "Weekly use.",
       };
     },
     hoverDots: t => lines.map(l => { const v = l.valueAt(t); return v == null ? null : { v, color: l.color, key: l.id }; }).filter(Boolean),
     onDraw: () => paint(),
-    label: "Weekly use of every subscription in use, over the last 7 days and the next 7. " + lines.map(l => l.name + ": " + l.x.week.used_percent + "% now, " + (l.x.week.gate_at ? "reaches the " + g7 + "% gate " + clock(l.x.week.gate_at) : l.endV == null ? "no estimate yet" : Math.round(100 - l.endV) + "% unused at the reset " + clock(l.x.week.resets_at))).join(". ") + ".",
-    table: { cols: ["Time"].concat(lines.map(l => l.name)), rows },
+    label: "Weekly use of every subscription in use, over the last 7 days and the next 7. " + lines.map(l => l.name + ": " + l.x.week.used_percent + "% now, " + ends(l)).join(". ") + ".",
+    table: { cols: ["Time, " + zoneName(now)].concat(lines.map(l => l.name)), rows },
   });
   fig.style.setProperty("--list", tall + "px");
   // Picking an account brings its line forward and fades the others.
@@ -1239,7 +1344,7 @@ function weekUse(ctx) {
       legend.append(prov);
     }
     const group = provs.get(l.p), n = l.p.places.includes(x) ? ++group.n : 0;
-    const pace_ = w.gate_at ? " · reaches " + g7 + "% " + clock(w.gate_at) : w.projected_unused_percent != null ? " · " + w.projected_unused_percent + "% unused at reset" : " · no estimate yet";
+
     // A bar of this week's use: solid now, faint to the reset at this pace, hatched
     // for what expires, and a red tick at the gate.
     const bar = el("span", "lmeter"), nowI = el("i"), endI = el("i", "pj"), gateB = el("b"), loseI = l.losing ? el("i", "lose") : null;
@@ -1254,18 +1359,17 @@ function weekUse(ctx) {
     }
     bar.append(endI, nowI, gateB);
     const pick = button("sum-pick", "pick:" + l.id,
-      div("t", n ? el("span", "sum-n" + (next ? " first" : ""), String(n)) : null, el("i", "sw-line"), bold(x.label)),
+      div("t", n ? el("span", "sum-n" + (next ? " first" : ""), String(n)) : null, el("i", "sw-line"), hint(bold(x.label), () => [x.label, brand(l.p.provider) + (n ? ", number " + n + " in line for new sessions" : ", gets no new sessions")])),
       div("p", ...statusPills(x, d), next ? nextPill() : null),
       bar,
-      div("n m", el("span", "", el("strong", "", w.used_percent + "%"), " used"), el("span", "left", until(w.resets_at, now) + " left")),
+      div("n m", el("span", "", el("strong", "", w.used_percent + "%"), " used"), el("span", "left", weekEnds(w, (t, now) => t > now ? duration(t - now) + " left" : "reset " + ago(t, now)))),
       l.loss ? div("n need", needText(l.loss)) : null);
-    pick.title = x.label + ", " + brand(l.p.provider) + (n ? " number " + n : "") + ", " + w.used_percent + "% now" + pace_ + ", resets " + clock(w.resets_at) + ". Click to pick out this account's line.";
+
     pick.addEventListener("click", () => { ui.pick = picked = picked === l.id ? null : l.id; paint(); });
     pick.addEventListener("pointerenter", () => { hovered = l.id; paint(); });
     pick.addEventListener("pointerleave", () => { hovered = null; paint(); });
     const go = button("sum-go", "card:" + l.id, icon("down"));
-    go.title = "Jump to this account's card";
-    go.setAttribute("aria-label", x.label + ", " + brand(l.p.provider) + ". Jump to its card.");
+    hint(go, () => ["Jump to this account's card"]).setAttribute("aria-label", x.label + ", " + brand(l.p.provider) + ". Jump to its card.");
     go.addEventListener("click", () => jump(x.id));
     const item = div("sum-item" + (urgent(l) ? " lose-r" : ""), pick, go);
     item.dataset.k = l.id;
@@ -1306,7 +1410,8 @@ function weekUse(ctx) {
   chip.setAttribute("role", "status");
   const showPin = t => {
     chip.hidden = t == null;
-    if (t != null) chipText.textContent = "Pinned at " + longWhen(t) + (t > now ? ", projected" : "");
+    chipText.replaceChildren();
+    if (t != null) fill(chipText, "Pinned at ", moment(t, longWhen, "The pinned moment"), t > now ? ", projected" : "");
   };
   grp.onPin = t => { ui.pin = t; showPin(t); };
   if (ui.pin != null && ui.pin >= x0 && ui.pin <= x1) {
@@ -1339,12 +1444,13 @@ function weekUse(ctx) {
 // when to expect it.
 const EXPIRED_ROWS = 8;
 function expiredPanel(ctx) {
-  const { d, now, ids } = ctx, weeks = d.expired.weeks || [], since = d.expired.since && ms(d.expired.since) > 0 ? "Counting since " + shortDay(ms(d.expired.since)) + "." : "";
-  if (!weeks.length && !since) return null;
+  const { d, now, ids } = ctx, weeks = d.expired.weeks || [], began = d.expired.since && ms(d.expired.since) > 0;
+  if (!weeks.length && !began) return null;
+  const since = began ? ["Counting since ", moment(d.expired.since, shortDay, "The first reading with a reset time"), "."] : [];
   const sec = el("section", "panel expired"), accounts = d.providers.flatMap(p => all(p));
   if (!weeks.length) {
-    const next = accounts.map(x => x.week).filter(w => w && w.running && ms(w.resets_at) > now).map(w => ms(w.resets_at));
-    sec.append(el("h2", "", "Expired unused"), sub(since + " The first result comes when a weekly limit resets" + (next.length ? " on " + shortDay(Math.min(...next)) : "") + "."));
+    const [next] = accounts.map(x => x.week).filter(w => w && w.running && ms(w.resets_at) > now).sort((a, b) => ms(a.resets_at) - ms(b.resets_at));
+    sec.append(el("h2", "", "Expired unused"), sub(...since, " The first result comes when a weekly limit resets", ...(next ? [" on ", weekEnds(next, shortDay)] : []), "."));
     return sec;
   }
   const worth = new Map(accounts.map(x => [x.id, percentWorth(x, d)]));
@@ -1357,15 +1463,15 @@ function expiredPanel(ctx) {
     gone.style.width = Math.max(0, Math.min(100 - from, lost)) + "%";
     bar.append(gone, used);
     bar.setAttribute("role", "img");
-    bar.setAttribute("aria-label", name + ", week ended " + shortDay(ms(w.reset_at)) + ": " + fmt.pct(use) + " used. " + says + ".");
-    const row = div("rs-row", div("rs-who", div("nm", el("i", "sw-line"), bold(name)), sub((w.provider ? brand(w.provider) + " · ended " : "Ended ") + shortDay(ms(w.reset_at)))), bar,
+    bar.setAttribute("aria-label", name + ", week ended " + exact(w.reset_at) + ": " + fmt.pct(use) + " used. " + says + ".");
+    const ended = moment(w.reset_at, shortDay, "The week ended", { note: w.read_at ? "Last reading " + longWhen(w.read_at) + ", " + duration(ms(w.reset_at) - ms(w.read_at)) + " before the reset." : "" });
+    const row = div("rs-row", div("rs-who", div("nm", el("i", "sw-line"), hint(bold(name), () => [name])), sub(w.provider ? brand(w.provider) + " · ended " : "Ended ", ended)), bar,
       div("ex-say", el("b", lost > 0 ? "" : "none", says), sub(fmt.pct(use) + " used")));
     row.style.setProperty("--k", ids.get(w.account) || "var(--muted)");
-    row.title = name + (w.read_at ? ". Last reading " + longWhen(ms(w.read_at)) + ", " + duration(ms(w.reset_at) - ms(w.read_at)) + " before the reset." : "");
     return row;
   });
   sec.append(div("sum-head", titled("h2", "", "Expired unused", about("expired quota",
-    "Each bar is one account's week that has ended, newest first. The solid part was used, and the hatched part expired at the reset." + (since ? " " + since : ""),
+    ["Each bar is one account's week that has ended, newest first. The solid part was used, and the hatched part expired at the reset. ", ...since],
     weeks.some(w => w.stale) ? "\"At most\" means the last reading came more than 6 hours before the reset, so some of that part may have been used after it." : null,
     weeks.some(w => w.unused_percent > 0 && worth.get(w.account)) ? MONEY : null))), ...rows.slice(0, EXPIRED_ROWS));
   if (rows.length > EXPIRED_ROWS) sec.append(disclose("expired-more", "Show " + (rows.length - EXPIRED_ROWS) + " more", ...rows.slice(EXPIRED_ROWS)));
@@ -1377,8 +1483,7 @@ function expiredPanel(ctx) {
 const dueReset = x => (x.resets || []).find(q => q.use_by && (q.action === "burn" || q.action === "use"));
 const ACTIONS = { use: ["Use now", "act"], burn: ["Use up first", "nextp"], save: ["Save", "st-n"], low: ["Little to gain", "st-n"], scoped: ["Not in the order", "st-n"] };
 const HOW = { claude: "On claude.ai, open Settings, Usage and press Reset for free.", codex: "In the Codex CLI, enter /usage and pick Redeem reset." };
-const shortDay = t => new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric" });
-const farWhen = (t, now) => ms(t) - now > 6 * D ? shortDay(t) : clock(t);
+const farWhen = (t, now) => (ms(t) - now > 6 * D ? shortDay(t) : clock(t)) + ", " + away(t, now);
 function resetsPanel(ctx) {
   const { ranked, now, ids } = ctx;
   const order = ["use", "burn", "low", "save", "scoped"], at = q => ms(q.use_by || q.best_week_from || q.expires_at || 8e15);
@@ -1394,10 +1499,12 @@ function resetsPanel(ctx) {
     if (to != null) e.style.width = Math.max(0, pos(Math.min(to, x1)) - pos(from)) + "%";
     return e;
   };
-  const days = dayTicks(x0, x1), axis = div("rs-days"), first = el("span", "n", "Now");
-  first.style.left = "0%";
-  axis.append(first);
-  for (const t of days) if (pos(t) > 6 && pos(t) < 95) { const e = el("span", "", fmt.day(t)); e.style.left = pos(t) + "%"; axis.append(e); }
+  const days = dayTicks(x0, x1), axis = div("rs-days"), quiet = { quiet: true };
+  const label = (t, cls, m) => { const e = el("span", cls, m); e.style.left = pos(t) + "%"; axis.append(e); };
+  label(now, "n", moment(now, () => ctx.nowText, "The time of these numbers", quiet));
+  for (const t of days) if (pos(t) > 6 && pos(t) < 95) label(t, "", moment(t, fmt.day, "This day begins", quiet));
+  // A mark on a row's track, which says its moment too.
+  const mark = (cls, t, what, est) => hint(put(cls, t), now => [inFull({ at: t, est }, now), what + ", " + away(t, now)]);
   const sec = el("section", "panel resets"), due = rows.filter(({ q }) => q.action === "use").length;
   sec.append(div("sum-head", titled("h2", "", "Banked resets", about("banked resets",
     "A banked reset refills an account's limits once and is lost when it expires. It adds the most when the week is already used up, so an account with a reset to use gets new sessions sooner.",
@@ -1406,21 +1513,21 @@ function resetsPanel(ctx) {
     div("keys", el("span", "", el("i"), "Use up the week"), el("span", "", el("i", "gemk"), "Best time to use the reset, unless the week is used up sooner"), el("span", "", el("i", "rs-endk"), "Expires")))),
     due ? pill(due + " to use now", "act") : null), div("rs-axis", axis));
   for (const { p, x, q } of rows) {
-    const [label, cls] = ACTIONS[q.action] || ACTIONS.save, exp = q.expires_at ? ms(q.expires_at) : null, by = q.use_by ? ms(q.use_by) : null;
+    const [todo, cls] = ACTIONS[q.action] || ACTIONS.save, exp = q.expires_at ? ms(q.expires_at) : null, by = q.use_by ? ms(q.use_by) : null;
     const track = div("rs-track", ...days.map(t => put("rs-day", t)));
     if (q.action === "burn" || q.action === "use") {
       const mid = Math.max(now, by);
       if (q.action === "burn") track.append(put("rs-seg", now, mid));
       if (exp > mid || q.action === "use") track.append(put("rs-seg late", q.action === "use" ? now : mid, exp));
-      track.append(put("rs-gem", q.action === "use" ? now : mid));
+      track.append(q.action === "use" ? mark("rs-gem", now, "Use this reset now") : mark("rs-gem", mid, "Best time to use this reset", true));
     } else if (exp) {
       const from = q.best_week_from ? ms(q.best_week_from) : now;
       if (from < x1) track.append(put("rs-seg late" + (exp > x1 ? " far" : ""), from, exp));
     }
-    if (exp && exp <= x1) track.append(put("rs-end", exp));
-    const gone = exp ? "expires " + farWhen(exp, now) + ", in " + until(exp, now) : "no expiry given";
-    const best = q.action === "burn" ? "by " + clock(by) : q.action === "save" && q.best_week_from ? shortDay(q.best_week_from) + " to " + shortDay(q.best_week_to) : "";
-    const say = div("rs-say", div("row", pill(label, cls), best ? bold(best) : null), sub(gone[0].toUpperCase() + gone.slice(1)));
+    if (exp && exp <= x1) track.append(mark("rs-end", exp, "This reset expires"));
+    const best = q.action === "burn" ? ["by ", moment(by, clock, "Best time to use this reset", { est: true, note: "Sooner if the week is used up before." })]
+      : q.action === "save" && q.best_week_from ? [moment(q.best_week_from, shortDay, "The week to use it in begins"), " to ", moment(q.best_week_to, shortDay, "The week to use it in ends")] : [];
+    const say = div("rs-say", div("row", pill(todo, cls), best.length ? el("b", "", ...best) : null), exp ? sub("Expires ", moment(exp, farWhen, "This reset expires")) : sub("No expiry given"));
     if (q.worth_percent != null && q.best_worth_percent != null) {
       const bar = el("span", "bar"), pj = el("i", "pj"), nowI = el("i");
       pj.style.width = Math.min(100, q.best_worth_percent) + "%";
@@ -1429,12 +1536,12 @@ function resetsPanel(ctx) {
       const more = q.best_worth_percent > q.worth_percent;
       say.append(div("rs-worth", bar, "Adds " + q.worth_percent + "% of a week" + (more ? ", up to " + q.best_worth_percent + "%" : "")));
     }
-    const row = div("rs-row", div("rs-who", div("nm", el("i", "sw-line"), bold(x.label)), sub(brand(p.provider) + (q.label ? " · " + q.label.replace(/\s*\([^)]*\)$/, "") : ""))), track, say);
+    const kind = sub(brand(p.provider) + (q.label ? " · " + q.label.replace(/\s*\([^)]*\)$/, "") : ""));
+    const row = div("rs-row", div("rs-who", div("nm", el("i", "sw-line"), hint(bold(x.label), () => [x.label])), q.label ? hint(kind, () => [q.label]) : kind), track, say);
     row.dataset.action = q.action;
-    row.title = q.label || "";
     row.style.setProperty("--k", ids.get(x.id) || "var(--muted)");
     track.setAttribute("role", "img");
-    track.setAttribute("aria-label", label + (best ? " " + best : "") + ". " + gone + ".");
+    track.setAttribute("aria-label", [todo + (best.length ? " " + best.map(b => b.say ? exact(b.at) : b).join("") : ""), exp ? "Expires " + exact(exp) : "No expiry given"].join(". ") + ".");
     sec.append(row);
   }
   return sec;
@@ -1450,11 +1557,11 @@ const ticks = (list, marks) => X => {
 const gateBands = gate => [{ from: gate - WARN, to: gate, lv: "a", op: .1 }, { from: gate, to: 100, lv: "r", op: .16 }];
 function weekChart(ctx, x) {
   const { d, now, gap } = ctx, w = x.week, gate = d.rules.gate_7d, name = "week:" + x.id;
-  const none = text => ({ el: div("cempty", text), btn: null });
+  const none = (...text) => ({ el: div("cempty", ...text), btn: null });
   if (!w) return none("No reading for the weekly window yet.");
   if (!w.running) return none(w.used_percent || w.blocked || w.missing_use ? "The weekly reset time is unknown." : "No weekly window is running. One starts on the next request.");
-  if (w.missing_use) return none("The weekly window resets " + clock(w.resets_at) + ". Its use is unknown.");
-  if (!w.starts_at) return none(w.used_percent + "% used. The weekly window resets " + clock(w.resets_at) + ".");
+  if (w.missing_use) return none("The weekly window resets ", weekEnds(w, clock), ". Its use is unknown.");
+  if (!w.starts_at) return none(w.used_percent + "% used. The weekly window resets ", weekEnds(w, clock), ".");
   const p = pace(w, now), start = p.start, end = p.end;
   const hist = series(x).filter(q => q.t >= start && q.t <= now).map(q => [q.t, q.w]);
   if (!hist.length || hist[hist.length - 1][0] < now) hist.push([now, w.used_percent]);
@@ -1477,11 +1584,11 @@ function weekChart(ctx, x) {
   if (endV != null) dots.push({ t: end, v: endV, lv: levelOf(endV, gate), r: 3.5, label: roomy ? Math.round(endV) + "% at reset" : null, side: "left", dy: endV > 80 ? 16 : -8 });
   if (gateAt) dots.push({ t: gateAt, v: gate, lv: "r", r: 3.5 });
   // The moment a banked reset adds the most, and when one last refilled this week.
-  const due = dueReset(x), marks = [{ t: now, label: "Now" }];
+  const due = dueReset(x), marks = [{ t: now, label: ctx.nowText }];
   if (due && due.action === "burn" && ms(due.use_by) > now) marks.push({ t: ms(due.use_by), label: "Reset by", cls: "rstl", kind: "rs" });
   if (w.refilled_at) marks.push({ t: ms(w.refilled_at), label: "Refilled", cls: "rstl", kind: "rs" });
   const rows = [];
-  for (let t = start; t <= end; t += 6 * H) { const v = valueAt(t); if (v != null) rows.push([clock(t) + (t > now ? " (projected)" : ""), fmt.pct(v), fmt.pct(even(t))]); }
+  for (let t = start; t <= end; t += 6 * H) { const v = valueAt(t); if (v != null) rows.push([longWhen(t) + (t > now ? " (projected)" : ""), fmt.pct(v), fmt.pct(even(t))]); }
   const fig = timeChart({
     name, height: 196, pad: { l: 34, r: 14, t: 20, b: 22 }, x: [start, end], y: [0, 100], yTicks: [0, 50],
     bands: gateBands(gate),
@@ -1492,18 +1599,18 @@ function weekChart(ctx, x) {
     series: [{ pts: hist, gate, area: true, gap }, { pts: proj, gate, dash: true }],
     dots, snaps: hist.map(q => q[0]).concat(fut), focusAt: now, tipY: 24,
     tip: t => {
-      const past = t <= now, v = valueAt(t), title = clock(t) + (past ? "" : " · projected");
-      if (v == null) return { title, rows: [{ k: "m", v: "?", l: "no reading" }] };
+      const past = t <= now, v = valueAt(t);
+      if (v == null) return { rows: [{ k: "m", v: "?", l: "no reading" }] };
       const lv = levelOf(v, gate), diff = Math.round(v - even(t));
       return {
-        title,
+        ahead: !past,
         rows: [{ k: lv, dash: !past, v: fmt.pct(v), l: past ? "of the week used" : "at this pace" }, { k: "m", dash: true, v: fmt.pct(even(t)), l: "even pace" }],
-        note: lv === "r" ? "At the " + gate + "% gate, so held back until the reset." : diff > 0 ? diff + " points ahead of even pace." : diff < 0 ? -diff + " points behind even pace." : "On even pace.",
+        note: lv === "r" ? "At the " + gate + "% gate, so held back until the reset " + clock(end) + "." : diff > 0 ? diff + " points ahead of even pace." : diff < 0 ? -diff + " points behind even pace." : "On even pace.",
       };
     },
     hoverDots: t => [{ v: valueAt(t), lv: levelOf(valueAt(t), gate) }],
-    label: x.label + ", this week: " + w.used_percent + "% used, " + (endV != null ? Math.round(endV) + "% projected at the reset " : "resets ") + clock(w.resets_at) + (gateAt ? ", reaching the " + gate + "% gate " + clock(w.gate_at) : "") + (due ? ", with a banked reset to use by " + clock(due.use_by) : "") + ".",
-    table: { cols: ["Time", "Used", "Even pace"], rows },
+    label: x.label + ", this week: " + w.used_percent + "% used, " + (endV != null ? Math.round(endV) + "% projected at the reset " : "resets ") + exact(w.resets_at) + (gateAt ? ", reaching the " + gate + "% gate about " + exact(w.gate_at) : "") + (due ? ", with a banked reset to use by " + exact(due.use_by) : "") + ".",
+    table: { cols: ["Time, " + zoneName(now), "Used", "Even pace"], rows },
   });
   return { el: fig, btn: tableButton(fig, name) };
 }
@@ -1521,9 +1628,9 @@ function shortChart(ctx, x) {
   }
   const valueAt = t => t <= now ? interp(hist, t) : p && p.est ? Math.min(100, p.at(t)) : null;
   const first = hist.length ? hist[0][0] : now, gateAt = s && s.gate_at ? ms(s.gate_at) : null;
-  const marks = [{ at: now, label: "Now", cls: "nowlab" }].concat(p ? [{ at: p.end, label: fmt.time(p.end), cls: "rstlab", anchor: "end" }] : []);
+  const marks = [{ at: now, label: ctx.nowText, cls: "nowlab" }].concat(p ? [{ at: p.end, label: fmt.time(p.end), cls: "rstlab", anchor: "end" }] : []);
   const rows = [];
-  for (let t = x0; t <= x1; t += H) { const v = valueAt(t); if (v != null) rows.push([clock(t) + (t > now ? " (projected)" : ""), fmt.pct(v)]); }
+  for (let t = x0; t <= x1; t += H) { const v = valueAt(t); if (v != null) rows.push([longWhen(t) + (t > now ? " (projected)" : ""), fmt.pct(v)]); }
   const fig = timeChart({
     name, height: 118, pad: { l: 34, r: 14, t: 10, b: 22 }, x: [x0, x1], y: [0, 100], yTicks: [0, 50],
     bands: gateBands(gate),
@@ -1536,11 +1643,12 @@ function shortChart(ctx, x) {
     snaps: hist.map(q => q[0]).concat(fut), focusAt: now, tipY: 14,
     tip: t => {
       const past = t <= now, v = valueAt(t), lv = levelOf(v, gate);
-      return { title: clock(t) + (past ? "" : " · projected"), rows: [{ k: lv, dash: !past, v: fmt.pct(v), l: past ? "of the 5-hour window used" : "at this pace" }], note: lv === "r" ? "At the " + gate + "% gate, so held back until this window resets." : v === 0 && past ? "No 5-hour window running." : "" };
+      const held = "At the " + gate + "% gate, so held back until this window resets" + (p && t >= p.start ? " " + clock(p.end) : "") + ".";
+      return { ahead: !past, rows: [{ k: lv, dash: !past, v: fmt.pct(v), l: past ? "of the 5-hour window used" : "at this pace" }], note: lv === "r" ? held : v === 0 && past ? "No 5-hour window running." : "" };
     },
     hoverDots: t => [{ v: valueAt(t), lv: levelOf(valueAt(t), gate) }],
-    label: x.label + ", 5-hour windows over the last 24 hours" + (s && s.running ? ". Now " + s.used_percent + "%, " + (gateAt ? "reaches the " + gate + "% gate at " + fmt.time(gateAt) + ", " : "") + "resets " + clock(s.resets_at) : "") + ".",
-    table: { cols: ["Time", "Used"], rows },
+    label: x.label + ", 5-hour windows over the last 24 hours" + (s && s.running ? ". Now " + s.used_percent + "%, " + (gateAt ? "reaches the " + gate + "% gate about " + exact(gateAt) + ", " : "") + "resets " + exact(s.resets_at) : "") + ".",
+    table: { cols: ["Time, " + zoneName(now), "Used"], rows },
   });
   return { el: fig, btn: tableButton(fig, name) };
 }
@@ -1556,35 +1664,37 @@ function card(ctx, p, x) {
     sw = el("i", "sw-line");
     sw.style.setProperty("--k", ctx.ids.get(x.id));
   }
-  const week = w && w.running ? " · week resets " + clock(w.resets_at) + ", in " + until(w.resets_at, now) : w ? " · no week running" : "";
+  const week = w && w.running ? weekEnds(w, (t, now) => (t > now ? "week resets " : "week reset ") + clock(t) + ", " + away(t, now)) : w ? "no week running" : "";
   // Where each window's reading came from, once when both agree.
-  const say = v => (v.source === "provider" ? "Provider" : "Last proxied response") + (v.observed_at ? ", " + ago(v.observed_at, now) : ", time unknown");
-  const src = [["Weekly", w], ["5-hour", s]].filter(e => e[1]).map(([n, v]) => [n, say(v)]);
-  const readings = src.length ? "Readings: " + (src.length === 2 && src[0][1] === src[1][1] ? src[0][1] : src.map(e => e[0] + ": " + e[1]).join(" · ")) + "." : "";
+  const from = v => (v.source === "provider" ? "Provider" : "Last proxied response") + (v.observed_at ? ", " : ", time unknown");
+  const read = v => [from(v), v.observed_at ? moment(v.observed_at, ago, "The last reading") : ""];
+  const same = w && s && from(w) === from(s) && w.observed_at === s.observed_at;
+  const readings = !w && !s ? null : ["Readings: ", ...(same ? read(w) : [...(w ? ["Weekly: ", ...read(w)] : []), w && s ? " · " : "", ...(s ? ["5-hour: ", ...read(s)] : [])]), "."];
   const ab = st.text || readings ? about(x.label, st.text, readings) : null;
+  const resetPill = due && el("span", "pill " + (due.action === "use" ? "act" : "nextp"), icon("reset"), ...(due.action === "use" ? ["Use reset now"] : ["Reset by ", moment(due.use_by, clock, "Best time to use its banked reset", { est: true })]));
   c.append(div("card-h",
-    div("who", el("span", "nm", sw, bold(x.label), ab), sub(brand(p.provider) + week)),
-    div("row", ...statusPills(x, d), next ? nextPill() : null, due ? el("span", "pill " + (due.action === "use" ? "act" : "nextp"), icon("reset"), due.action === "use" ? "Use reset now" : "Reset by " + clock(due.use_by)) : null, tier(x), x.ahead_of_tier ? pill("Ahead of tier " + x.ahead_of_tier) : null)));
+    div("who", el("span", "nm", sw, bold(x.label), ab), sub(brand(p.provider) + (week ? " · " : ""), week)),
+    div("row", ...statusPills(x, d), next ? nextPill() : null, resetPill, tier(x), x.ahead_of_tier ? pill("Ahead of tier " + x.ahead_of_tier) : null)));
   if (st.lv === "r") {
     const red = segments(x, d, now).find(sg => sg.lv === "r" && sg.from <= now);
-    c.append(div("alert held", icon("r"), el("span", "", (x.reason || st.label) + ". New sessions go elsewhere" + (red ? " until " + clock(red.to) : "") + ".")));
+    c.append(div("alert held", icon("r"), el("span", "", (x.reason || st.label) + ". New sessions go elsewhere", ...(red ? [" until ", moment(red.to, clock, "It gets new sessions again")] : []), ".")));
   }
-  if (due && due.action === "use") c.append(div("alert usenow", icon("reset"), el("span", "", "Use its banked reset now. It adds " + due.worth_percent + "% of a week and expires " + clock(due.expires_at) + ". " + (HOW[p.provider] || ""))));
+  if (due && due.action === "use") c.append(div("alert usenow", icon("reset"), el("span", "", "Use its banked reset now. It adds " + due.worth_percent + "% of a week and expires ", moment(due.expires_at, clock, "This reset expires"), ". " + (HOW[p.provider] || ""))));
   if (x.reset_error) c.append(div("alert", icon("n"), el("span", "", "Couldn't read when its banked resets expire. " + x.reset_error + ".")));
   if (x.usage_error) {
-    const retry = x.retry_at && ms(x.retry_at) > now ? " Next check in " + until(x.retry_at, now) + "." : "";
-    c.append(div("alert", icon("n"), el("span", "", "Provider check failed. " + x.usage_error + "." + retry)));
+    const retry = x.retry_at && ms(x.retry_at) > now ? [" Next check ", moment(x.retry_at, (t, now) => t > now ? away(t, now) : "due", "The plugin checks the provider again"), "."] : [];
+    c.append(div("alert", icon("n"), el("span", "", "Provider check failed. " + x.usage_error + ".", ...retry)));
   }
   if (w || s) {
     const wk = weekChart(ctx, x), sh = shortChart(ctx, x), g7 = d.rules.gate_7d;
     const used = v => el("strong", "", v.used_percent + "% used");
     let wtxt = "No reading";
     if (w && w.missing_use) wtxt = "Use unknown";
-    else if (w && w.running) wtxt = el("span", "", used(w), w.gate_at ? " · reaches " + g7 + "% " + clock(w.gate_at) : w.projected_unused_percent != null ? " · " + w.projected_unused_percent + "% unused at reset" : "");
+    else if (w && w.running) wtxt = el("span", "", used(w), ...(w.gate_at ? [" · reaches " + g7 + "% ", gateTime(w, g7)] : w.projected_unused_percent != null ? [" · ", weekEnds(w, () => w.projected_unused_percent + "% unused at reset")] : []));
     else if (w) wtxt = w.used_percent || w.blocked ? el("span", "", used(w), " · reset time unknown") : "Starts on the next request";
     let stxt = "No reading";
     if (s && s.missing_use) stxt = "Use unknown";
-    else if (s && s.running) stxt = el("span", "", used(s), s.gate_at ? " · reaches " + d.rules.gate_5h + "% at " + fmt.time(ms(s.gate_at)) : " · resets in " + until(s.resets_at, now));
+    else if (s && s.running) stxt = el("span", "", used(s), ...(s.gate_at ? [" · reaches " + d.rules.gate_5h + "% at ", gateTime(s, d.rules.gate_5h, fmt.time)] : [" · ", moment(s.resets_at, verb("resets", "reset"), "The 5-hour window resets")]));
     else if (s) stxt = "No window running";
     c.append(div("chart-h", bold("This week"), div("rt", wtxt, wk.btn)), wk.el);
     c.append(div("chart-h", bold("5-hour windows, last 24 hours"), div("rt", stxt, sh.btn)), sh.el);
@@ -1634,18 +1744,19 @@ function routing(ctx) {
       f.style.flex = q.n + " 1 0";
       f.style.setProperty("--k", q.color);
       k.style.setProperty("--k", q.color);
-      f.title = k.title = q.full;
+      for (const e of [f, k]) hint(e, () => [q.full, q.n + (q.n === 1 ? " session" : " sessions")]);
       m.append(f);
       key.append(k);
     }
     m.setAttribute("role", "img");
     m.setAttribute("aria-label", list.map(q => q.name + " " + q.n).join(", "));
-    right.append(bold("Where the last " + (n === 1 ? "new session" : n + " new sessions") + " went"), m, key, sub("Best Before picked " + picked + ", the core's tiers " + (n - picked) + "."));
+    const oldest = Math.min(...d.decisions.map(x => ms(x.at)));
+    right.append(el("b", "", "Where the last " + (n === 1 ? "new session" : n + " new sessions") + " went, since ", moment(oldest, clock, "The first of these sessions")), m, key, sub("Best Before picked " + picked + ", the core's tiers " + (n - picked) + "."));
   } else right.append(sub("The core hasn't asked Best Before to pick an account yet."));
   return el("section", "routing panel", left, right);
 }
-function choices(d, now) {
-  const rows = d.decisions.map(x => div("choice", sub(ago(x.at, now)), bold(x.providers.split(", ").map(brand).join(", ")), div("row", x.chosen ? x.label || x.chosen : "Left to the core", tier(x)), sub(x.reason)));
+function choices(d) {
+  const rows = d.decisions.map(x => div("choice", sub(moment(x.at, ago, "The core asked for this choice")), bold(x.providers.split(", ").map(brand).join(", ")), div("row", x.chosen ? x.label || x.chosen : "Left to the core", tier(x)), sub(x.reason)));
   const card = el("section", "choices panel", el("h2", "", "Recent choices"), ...rows.slice(0, 5));
   if (!rows.length) card.append(sub("None yet."));
   if (rows.length > 5) card.append(disclose("more", "Show " + (rows.length - 5) + " more", ...rows.slice(5)));
@@ -1656,18 +1767,22 @@ function others(other) {
   return disclose("other panel", "Other providers · " + rows.length + (rows.length === 1 ? " account" : " accounts"), el("p", "sub", "Best Before doesn't read quota for these providers. The core uses its tiers."), ...rows);
 }
 
+const oldList = d => dated(d.fetched_at, "The last account list is too old", "The plugin read this list");
 function render(d) {
   const now = Date.parse(d.now), out = $("#out"), r = d.routing;
   const active = document.activeElement, fk = active && active.dataset ? active.dataset.fk : null;
+  const times = () => [...out.querySelectorAll("time")], nth = times().indexOf(active);
   const tables = () => [...out.querySelectorAll(".as-table .tc-tablewrap")], nameOf = t => t.closest("[data-chart]").dataset.chart;
   const tops = new Map(tables().map(t => [nameOf(t), t.scrollTop]));
   const ranked = d.providers.filter(p => p.quota_supported), other = d.providers.filter(p => !p.quota_supported);
-  const ctx = { d, now, ranked, ids: identities(d), gap: gapOf(d) };
+  // The numbers are from the last answer. Once a read has failed, that isn't now.
+  const today = new Date(now).toDateString() === new Date(serverNow()).toDateString();
+  const ctx = { d, now, ranked, ids: identities(d), gap: gapOf(d), nowText: lost ? "As of " + (today ? fmt.time : clock)(now) : "Now" };
   out.replaceChildren();
-  if (d.error) out.append(div("alert", "Could not update the account list. " + d.error));
+  if (d.error) out.append(div("alert", dated(d.error_at, "Could not update the account list", "The last try"), ". " + d.error));
   if (d.history_error) out.append(div("alert", "Could not keep the full usage history on disk. " + d.history_error));
   if (!d.fetched_at) out.append(div("alert", "Waiting for the first account list. The core decides for now."));
-  else if (d.stale) out.append(div("alert", "The last account list is too old. The core decides until the next successful read."));
+  else if (d.stale) out.append(div("alert", oldList(d), ". The core decides until the next successful read."));
   if (d.fetched_at && !r.read) out.append(div("alert", "Could not read the core's routing settings. These picks assume session affinity is on. " + (r.error || "")));
   if (r.read && !r.session_affinity) out.append(div("alert", "Session affinity is off. The core never asks Best Before. Turn on routing.session-affinity in config.yaml."));
   const top = d.fetched_at && ranked.length ? weekUse(ctx) : null;
@@ -1681,20 +1796,22 @@ function render(d) {
     out.append(div("spread" + (top || gone ? " after-top" : ""), titled("h2", "lead", heading, ranked.length ? about("the next session", "Running sessions keep their account. Picks assume the model can use all available accounts.", statusKey()) : null), pill(r.read ? "Session affinity " + (r.session_affinity ? "on" : "off") : "Routing unknown", r.read && r.session_affinity ? "on" : "off")));
   }
   if (ranked.length) {
-    out.append(el("section", "now", ...ranked.map(p => summary(p, d, now))));
+    out.append(el("section", "now", ...ranked.map(p => summary(p, d))));
   } else if (d.fetched_at && !other.length) out.append(div("alert", "No accounts found. Add a Claude or Codex account under Auth Files."));
   out.append(routing(ctx));
   if (ranked.length) out.append(cards(ctx));
   if (other.length) out.append(others(other));
-  out.append(choices(d, now));
+  out.append(choices(d));
   drawIn(out);
   for (const t of tables()) t.scrollTop = tops.get(nameOf(t)) || 0;
-  const back = fk && [...out.querySelectorAll("[data-fk]")].find(e => e.dataset.fk === fk);
+  const back = nth >= 0 ? times()[nth] : fk && [...out.querySelectorAll("[data-fk]")].find(e => e.dataset.fk === fk);
   if (back) back.focus({ preventScroll: true });
+  if (hinted && !hinted.isConnected) closeHint();
 }
 function message(text, err) {
   const m = $("#msg");
-  m.textContent = text;
+  m.replaceChildren();
+  fill(m, ...listed(text));
   m.className = err ? "err" : "";
   m.setAttribute("role", err ? "alert" : "status");
 }
@@ -1705,6 +1822,7 @@ let pending = null, holding = 0;
 function interacting() {
   try {
     const a = document.activeElement;
+    if (hinted && hinted.closest("#out")) return true;
     return !!(document.querySelector("#out .tc:hover, #out .sum-legend:hover, #out .about:hover, #out .about.open, #out .eye:focus-visible") || (a && a.closest && a.closest("#out .tc")));
   } catch (e) { return false; }
 }
@@ -1719,8 +1837,9 @@ function show(d) {
   render(d);
 }
 const flush = () => setTimeout(() => { if (pending && !interacting()) show(pending); }, 60);
-// The page reads the plugin 10 minutes after the last good read, or a minute
-// after a failed one, and only while it's visible. The Refresh button also has
+// The page reads the plugin 10 minutes after the last good read, sooner when
+// something is due before that (goodFor), or a minute after a failed one, and
+// only while it's visible. The Refresh button also has
 // the plugin check quota with the providers, which takes it a few seconds for
 // each account. It checks every account once when it starts, too. During these
 // checks the page reads every 2 seconds, 30 times at most, to draw each result.
@@ -1728,19 +1847,43 @@ const AUTO = 10 * M, LOCK = M, FOLLOW = 30;
 // A plugin that couldn't read the account list has no new numbers yet.
 const good = d => !!d.fetched_at && !d.error;
 let busy = false, triedAt = 0, gotAt = 0, dueAt = 0, follow = 0;
+// Whether the last read failed.
+let lost = false;
+// How long an answer is good for: 10 minutes, or until just after the next moment
+// it knows about (a reset, a gate, a switch or a check), but a minute at least.
+function goodFor(d) {
+  const now = ms(d.now), next = d.providers.flatMap(p => [p.projected_switch && p.projected_switch.at,
+    ...all(p).flatMap(x => [x.retry_at, ...[x.week, x.five_hour].flatMap(w => w ? [w.resets_at, w.gate_at] : [])])]);
+  return Math.min(AUTO, Math.max(M, Math.min(...next.filter(Boolean).map(t => ms(t) - now).filter(n => n > 0)) + 2000));
+}
+const seconds = (t, now) => Math.max(0, Math.ceil((t - now) / 1000));
+function countdown(t, now) {
+  const s = seconds(t, now);
+  return s ? Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0") : "Refresh due";
+}
+// Writes a place in the header. It's left alone while it's about the same moment,
+// so a tooltip on it stays.
+function put(sel, ...kids) {
+  const e = $(sel), id = kids.map(k => k.say ? k.what + k.at : k).join("");
+  if (e._id !== id) { e.replaceChildren(); fill(e, ...kids); }
+  e._id = id;
+  tickTimes(e);
+}
 // The header: the age of the answer, the time to the next read, and the
 // Refresh button, locked during checks and for a minute after each read.
 function head() {
   const now = Date.now(), b = $("#refresh"), idle = !busy && !follow;
-  const wait = Math.ceil((triedAt + LOCK - now) / 1000), left = idle ? Math.max(0, Math.ceil((dueAt - now) / 1000)) : 0;
+  const locked = triedAt + LOCK > now, left = idle ? seconds(dueAt, now) : 0;
   b.hidden = $("#next").hidden = !last;
-  b.disabled = wait > 0;
-  b.textContent = idle && wait > 0 ? "Wait " + wait + "s" : "Refresh";
-  $("#updated").textContent = !last ? "" : last.fetched_at ? "Updated " + ago(gotAt, now) : "No update yet";
+  b.setAttribute("aria-disabled", locked);
+  if (idle && locked) put("#refresh", "Wait ", moment(triedAt + LOCK + drift, (t, now) => seconds(t, now) + "s", "Refresh works again", { quiet: true }));
+  else put("#refresh", "Refresh");
+  put("#updated", ...(!last ? [] : last.fetched_at ? ["Updated ", moment(gotAt + drift, ago, "The plugin's last answer")] : ["No update yet"]));
   $("#ring").setAttribute("stroke-dasharray", 100 * left * 1000 / AUTO + " 100");
   $("#words").textContent = left ? "Next refresh in " : "";
-  $("#left").textContent = follow ? "Checking " + last.checking + (last.checking === 1 ? " account..." : " accounts...")
-    : busy ? "Refreshing..." : left ? Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0") : "Refresh due";
+  $("#next").classList.toggle("work", !left);
+  put("#left", follow ? "Checking " + last.checking + (last.checking === 1 ? " account..." : " accounts...")
+    : busy ? "Refreshing..." : moment(dueAt + drift, countdown, "The page reads the plugin again"));
 }
 // The Management Center loads the page anew each time it's opened. A copy of
 // the last answers lets it draw at once and go on with the countdown. The copy
@@ -1759,14 +1902,16 @@ function recall() {
     const c = JSON.parse(shelf().getItem(COPY));
     if (!c || c.version !== VERSION || !(c.at > 0 && c.at <= Date.now())) return;
     spend = c.spend;
+    drift = ms(c.data.now) - c.at;
     render(c.data);
     last = c.data;
     gotAt = triedAt = c.at;
     // A copy from the middle of the checks is out of date already.
-    dueAt = last.checking > 0 || !good(last) ? 0 : gotAt + AUTO;
+    dueAt = last.checking > 0 || !good(last) ? 0 : gotAt + goodFor(last);
     if (spend === undefined && dueAt > Date.now()) readSpend(); // the viewer left before Fair Share answered
   } catch (e) {
     spend = undefined;
+    drift = 0;
     $("#out").replaceChildren();
   }
 }
@@ -1802,7 +1947,9 @@ async function refresh(check) {
       key = "";
       last = pending = null;
       spend = undefined;
-      follow = 0;
+      follow = drift = 0;
+      lost = false;
+      closeHint();
       try { sessionStorage.removeItem("bestbefore-key"); } catch (e) {}
       forget();
       $("#out").replaceChildren();
@@ -1815,8 +1962,10 @@ async function refresh(check) {
     follow = !(d.checking > 0) ? 0 : step ? follow - 1 : FOLLOW;
     last = d;
     gotAt = Date.now();
+    drift = ms(d.now) - gotAt;
+    lost = false;
     // While it follows the checks, a read is due at the second tick, which can come a little early.
-    dueAt = follow ? triedAt + 1500 : gotAt + (good(d) ? AUTO : M);
+    dueAt = follow ? triedAt + 1500 : gotAt + (good(d) ? goodFor(d) : M);
     $("#signin").hidden = true;
     message("");
     show(d);
@@ -1825,7 +1974,11 @@ async function refresh(check) {
   } catch (e) {
     follow = 0;
     dueAt = Date.now() + M;
-    message(last ? "Couldn't refresh the account order: " + e.message + ". This is the last update." : "Couldn't load the account order: " + e.message + ". The page tries again in a minute.", true);
+    const why = " the account order: " + e.message + ". ";
+    message(last ? ["Couldn't refresh" + why + "This is ", moment(gotAt + drift, () => "the last update", "The plugin's last answer"), "."]
+      : ["Couldn't load" + why + "The page tries again ", moment(dueAt + drift, () => "in a minute", "The next try"), "."], true);
+    // The numbers stay, and "Now" becomes the time they are from.
+    if (last && !lost) { lost = true; show(last); }
   } finally {
     busy = false;
     head();
@@ -1842,16 +1995,48 @@ $("#signin").addEventListener("submit", e => {
 $("#refresh").addEventListener("click", () => Date.now() < triedAt + LOCK ? undefined : refresh(true));
 $("#out").addEventListener("pointerout", flush);
 $("#out").addEventListener("focusout", flush);
+// The small tooltip shows at once on hover, on keyboard focus and on a tap. Leaving,
+// Escape, scrolling and a tap elsewhere close it. The pointer can move onto it.
+let keyed = false, tapped = null;
+const hintOf = e => e.target && e.target.closest ? e.target.closest("[data-hint]") : null;
+function leaveHint() {
+  clearTimeout(hintTimer);
+  if (hinted && hintBy === "mouse") hintTimer = setTimeout(closeHint, 150);
+}
+document.addEventListener("pointerover", e => {
+  if (e.pointerType === "touch") return;
+  if (hintOf(e)) openHint(hintOf(e), "mouse");
+  else if (e.target.closest && e.target.closest("#hint")) clearTimeout(hintTimer);
+  else leaveHint();
+});
+document.documentElement.addEventListener("pointerleave", leaveHint);
+document.addEventListener("pointerup", e => {
+  if (e.pointerType !== "touch" || !tapped || hintOf(e) !== tapped) return;
+  if (hinted === tapped) closeHint(); else openHint(tapped, "tap");
+});
+document.addEventListener("focusin", e => {
+  const t = hintOf(e) || (e.target.closest("button") ? e.target.querySelector("time") : null);
+  if (keyed && t) openHint(t, "key");
+});
+document.addEventListener("focusout", () => { if (hinted && hintBy === "key") closeHint(); });
+// Tab scrolls to the time it moves to, whose tooltip has to stay.
+window.addEventListener("scroll", () => { if (hinted) { if (hintBy === "key") showHint(); else closeHint(); } }, true);
 // A tap outside a chart closes its tooltip on touch screens.
 document.addEventListener("pointerdown", e => {
   const inside = sel => e.target && e.target.closest && e.target.closest(sel);
+  keyed = false;
+  tapped = hintOf(e);
+  if (hinted && hinted !== tapped && !inside("#hint")) closeHint();
   const ab = inside(".about");
   for (const a of document.querySelectorAll("#out .about.open")) if (a !== ab) a.classList.remove("open");
   if (inside(".tc-box")) return;
   for (const f of document.querySelectorAll("#out [data-chart]")) if (f._hover) f._hover.hide();
 });
 document.addEventListener("keydown", e => {
-  if (e.key === "Escape") for (const a of document.querySelectorAll("#out .about.open")) a.classList.remove("open");
+  keyed = true;
+  if (e.key !== "Escape") return;
+  closeHint();
+  for (const a of document.querySelectorAll("#out .about.open")) a.classList.remove("open");
 });
 if (!key) key = appKey();
 if (key) recall();
@@ -1865,6 +2050,7 @@ function beat() {
   if (dueAt - Date.now() > AUTO) dueAt = 0; // the computer's clock was set back
   head();
   if (document.hidden) return;
+  tickTimes($("#out"));
   if (pending) show(pending);
   if (Date.now() >= dueAt) refresh();
 }

@@ -172,6 +172,15 @@ const usagePage = `<!doctype html>
   .bar i { display: block; height: 100%; background: var(--ok); }
   .bar i.warn { background: #db911b; } .bar i.full { background: var(--bad); }
   .bar.none { visibility: hidden; }
+  /* A time shows its moment in full in the page's one tooltip, on hover, focus or tap. */
+  .when:hover, .when:focus-visible { cursor: help; text-decoration: underline dotted 1px; text-underline-offset: 3px; }
+  .when:focus-visible { outline-offset: 1px; border-radius: 3px; }
+  #hint { position: fixed; z-index: 60; left: 0; top: 0; width: max-content; max-width: min(300px, calc(100vw - 16px)); padding: 8px 11px;
+    border: 1px solid transparent; border-radius: 7px; background: var(--text); color: var(--bg); box-shadow: 0 6px 22px #08101c38;
+    font-size: 12px; font-weight: 400; line-height: 1.5; letter-spacing: 0; text-align: left; white-space: normal; }
+  #hint b, #hint span { display: block; }
+  #hint b { font-weight: 600; }
+  #hint b + span, #hint span + span { opacity: .75; }
   /* An eye button keeps an explanation off the page until the viewer hovers, focuses or taps it. */
   .titled { display: flex; align-items: center; gap: 4px; }
   .about { position: relative; display: inline-flex; vertical-align: middle; margin-block: -6px; font-size: 13px; font-weight: 400; letter-spacing: 0; line-height: 1.5; }
@@ -303,7 +312,7 @@ const usagePage = `<!doctype html>
   .picks .bar i { position: absolute; inset: 0 auto 0 0; background: var(--k); }
   .picks .bar i.next { opacity: .35; }
   .keys { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 8px; font-size: 12px; color: var(--muted); }
-  .keys span { display: inline-flex; align-items: center; gap: 7px; }
+  .keys > span { display: inline-flex; align-items: center; gap: 7px; }
   .tc-table { max-height: 300px; overflow: auto; }
   .tc-table table { width: 100%; border-collapse: collapse; font-size: 12px; }
   .tc-table th, .tc-table td { padding: 4px 8px; text-align: right; border-top: 1px solid var(--line); white-space: nowrap; }
@@ -381,7 +390,7 @@ const usagePage = `<!doctype html>
     .card { padding: 12px; }
   }
   @media (max-width: 480px) {
-    #updated { display: none; }
+    #next:not(.work) > span, #updated:has(+ #next.work) { display: none; }
     .dlg { padding: 16px; }
     .fields { grid-template-columns: minmax(0, 1fr); }
     .access { flex-wrap: wrap; }
@@ -442,6 +451,7 @@ const usagePage = `<!doctype html>
 <div id="out"></div>
 <dialog id="editor" aria-labelledby="editor-title"></dialog>
 </main>
+<div id="hint" role="tooltip" hidden></div>
 
 <script>
 "use strict";
@@ -466,7 +476,14 @@ const PRICES_OPEN = "fairshare-prices-open";
 let pricesOpen = false;
 try { pricesOpen = localStorage.getItem(PRICES_OPEN) === "1"; } catch (e) {}
 const $ = s => document.querySelector(s);
-const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); for (const k of kids) e.append(k); return e; };
+// A moment among the kids becomes a <time>.
+const el = (tag, props = {}, ...kids) => {
+  const e = Object.assign(document.createElement(tag), props);
+  for (const k of kids) e.append(k.say ? timeOf(k) : k);
+  // A button takes the focus itself, and shows the tooltip of the time in it.
+  if (tag === "button") for (const t of e.querySelectorAll(".when")) t.removeAttribute("tabindex");
+  return e;
+};
 // One dialog edits a person, edits the team defaults, adds a person or shows a
 // person's API key. It sits outside #out, so a refresh that redraws the
 // list leaves it open.
@@ -475,10 +492,11 @@ let saving = false, changed = () => false, alertBox = null, opener = "";
 // The buttons that open the dialog, by name. A save redraws the list, so focus
 // goes back to the new copy of the button that opened the dialog.
 let openers = new Map();
+// t is a text, or a list of texts and moments.
 const msg = (t, cls = "muted") => {
   // The page's message line is behind the open dialog, so errors go inside it.
-  if (cls === "err" && alertBox && editor.open) { alertBox.textContent = t; return; }
-  $("#msg").textContent = t; $("#msg").className = cls;
+  if (cls === "err" && alertBox && editor.open) { alertBox.textContent = words(t, serverNow()); return; }
+  $("#msg").replaceChildren(...listed(t).filter(Boolean).map(p => p.say ? timeOf(p) : p)); $("#msg").className = cls;
   if (cls === "err") $("#msg").scrollIntoView({ block: "nearest" });
 };
 // A request that hangs would leave the page at "Refreshing..." for good.
@@ -487,9 +505,123 @@ function api(path, opts = {}) {
   try { all.signal = AbortSignal.timeout(30000); } catch (e) {}
   return fetch(path, all);
 }
-const usd = v => "$" + (Math.round(v * 100) / 100).toFixed(2);
-const usdLimit = v => Number.isInteger(v) ? "$" + v : usd(v);
-const hhmm = d => d.toTimeString().slice(0, 5);
+const cents = new Intl.NumberFormat(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const usd = v => "$" + cents.format(v);
+const usdLimit = v => Number.isInteger(v) ? "$" + count(v) : usd(v);
+
+// ---------- times ----------
+// The same as on Best Before's page. Every clock time and date on the page is written
+// here, the way the browser's language writes it.
+const MIN = 60000, HOUR = 60 * MIN, DAY = 24 * HOUR;
+const listed = v => [].concat(v ?? []);
+const ms = t => typeof t === "number" ? t : Date.parse(t);
+const form = o => { const f = new Intl.DateTimeFormat(undefined, o); return t => f.format(ms(t)); };
+const HM = { hour: "2-digit", minute: "2-digit" }, MD = { month: "short", day: "numeric" };
+const hhmm = form(HM), withSeconds = form({ ...HM, second: "2-digit" }), dayTime = form({ weekday: "short", ...HM });
+const dayName = form({ weekday: "short" }), shortDay = form(MD);
+const dates = [form({ weekday: "short", ...MD }), form({ weekday: "short", ...MD, year: "numeric" })];
+const zone = new Intl.DateTimeFormat(undefined, { timeZoneName: "shortOffset" });
+function zoneName(t) {
+  const part = zone.formatToParts(new Date(t)).find(p => p.type === "timeZoneName");
+  return part ? part.value : "local time";
+}
+// The plugin's clock, so a wrong clock on the viewer's computer doesn't matter:
+// asOf, the time in the last answer, plus what has passed since it came.
+let drift = 0, asOf = 0;
+const serverNow = () => Date.now() + drift;
+const sameDay = (a, b) => new Date(a).toDateString() === new Date(b).toDateString();
+const fullDay = t => dates[new Date(t).getFullYear() === new Date(serverNow()).getFullYear() ? 0 : 1](t);
+// A moment without doubt: weekday, date and time, and the year when it isn't this one.
+const longWhen = t => fullDay(ms(t)) + ", " + hhmm(t);
+// The same with the time zone. A moment less than two minutes off has seconds.
+function exact(t, now = serverNow()) {
+  t = ms(t);
+  return (Math.abs(t - now) < 2 * MIN ? fullDay(t) + ", " + withSeconds(t) : longWhen(t)) + " " + zoneName(t);
+}
+// As short as it can be without doubt: the time alone for today, with the weekday for
+// the days around it, and the date for anything six days off or more.
+const brief = (t, now) => sameDay(t, now) ? hhmm(t) : Math.abs(t - now) < 6 * DAY ? dayTime(t) : longWhen(t);
+function duration(span) {
+  const m = Math.max(0, Math.round(span / MIN));
+  if (m >= 1440) return Math.floor(m / 1440) + "d " + Math.floor(m % 1440 / 60) + "h";
+  if (m >= 60) return Math.floor(m / 60) + "h " + m % 60 + "m";
+  return m ? m + "m" : "under 1m";
+}
+function ago(t, now) {
+  const span = Math.max(0, now - ms(t));
+  return (span < MIN ? Math.floor(span / 1000) + "s" : duration(span)) + " ago";
+}
+// How far off a moment is: "in 1d 15h" or "3m ago".
+const away = (t, now) => t > now ? "in " + duration(t - now) : ago(t, now);
+
+// A moment in a text. say(at, now) writes it, and goes on counting between reads.
+// what says what happens then, for the tooltip. est marks an estimate, and quiet keeps
+// the time out of the Tab order.
+const moment = (t, say, what, more) => ({ at: ms(t), say, what, ...more });
+const words = (text, now) => listed(text).map(p => p.say ? p.say(p.at, now) : p).join("");
+const inFull = (m, now) => (m.est ? "About " : "") + exact(m.at, now);
+// A <time> shows its moment in full on hover, focus or tap, with what happens then.
+function timeOf(m) {
+  const e = el("time", { className: "when" });
+  e.textContent = e._said = m.say(m.at, serverNow());
+  e.setAttribute("datetime", new Date(m.at).toISOString());
+  if (!m.quiet) e.setAttribute("tabindex", 0);
+  e._moment = m;
+  return hint(e, now => [inFull(m, now), m.what + ", " + away(m.at, now)]);
+}
+// The name of a stretch of time up to the last answer. Its tooltip has both ends.
+function period(text, span, what) {
+  const e = el("span", { className: "when" }, text);
+  e.setAttribute("tabindex", 0);
+  return hint(e, () => [longWhen(asOf - span) + " to " + longWhen(asOf) + ", " + zoneName(asOf), what]);
+}
+const SPAN = { "5h": 5 * HOUR, "7d": 7 * DAY };
+const counted = (text, limit) => period(text, SPAN[limit], "What the " + LIMIT_NAME[limit] + " counts");
+// Rewrites each time whose text has changed, and the open tooltip.
+function tickTimes(root) {
+  const now = serverNow();
+  for (const e of root.querySelectorAll("time")) {
+    const s = e._moment && e._moment.say(e._moment.at, now);
+    if (s && s !== e._said) e.textContent = e._said = s;
+  }
+  if (hinted) showHint();
+}
+
+// The page's one small tooltip. lines(now) are its texts, and the first stands out.
+function hint(e, lines) {
+  e.setAttribute("data-hint", "");
+  e._hint = lines;
+  return e;
+}
+let hinted = null, hintBy = "", hintTimer = 0, described = null;
+function showHint() {
+  const box = $("#hint"), lines = hinted._hint(serverNow()).filter(Boolean);
+  if (box._said !== lines.join("|")) box.replaceChildren(...lines.map((s, i) => el(i || lines.length < 2 ? "span" : "b", {}, s)));
+  box._said = lines.join("|");
+  box.hidden = false;
+  // Above its text, or below it when there is no room, and always inside the window.
+  const r = hinted.getBoundingClientRect(), w = box.offsetWidth, above = r.top - box.offsetHeight - 7;
+  const vw = document.documentElement.clientWidth || window.innerWidth;
+  box.style.left = Math.max(8, Math.min(vw - w - 8, (r.left + r.right - w) / 2)) + "px";
+  box.style.top = (above >= 4 ? above : r.bottom + 7) + "px";
+}
+function openHint(e, by) {
+  clearTimeout(hintTimer);
+  if (e === hinted) return;
+  closeHint();
+  hinted = e;
+  hintBy = by;
+  // Inside an explanation, so pointing at the tooltip doesn't close that.
+  (e.closest(".about") || document.body).append($("#hint"));
+  showHint();
+  if (by === "key") (described = document.activeElement).setAttribute("aria-describedby", "hint");
+}
+function closeHint() {
+  clearTimeout(hintTimer);
+  if (described) described.removeAttribute("aria-describedby");
+  hinted = described = null;
+  $("#hint").hidden = true;
+}
 
 // Match the Management Center's theme ("auto", "dark" or "white"/"light" in
 // cli-proxy-theme), and follow it when it changes in the panel.
@@ -573,13 +705,28 @@ const inUse = () => editor.open || Date.now() - usedAt < RETRY;
 function tick() {
   if (!key) return;
   if (nextAt - Date.now() > AUTO) nextAt = usedAt = 0; // the computer's clock was set back
-  const left = nextAt - Date.now(), s = Math.ceil(left / 1000);
+  const left = nextAt - Date.now();
   if (left <= 0 && !busy && !document.hidden && !inUse()) return void load();
   $("#next").hidden = !readAt;
-  $("#updated").textContent = readAt ? "Updated " + whenRead() : "";
+  fillIn("#updated", ...(readAt ? ["Updated ", whenRead()] : []));
   $("#words").textContent = refreshing || left <= 0 ? "" : "Next refresh in ";
-  $("#left").textContent = refreshing ? "Refreshing..." : left <= 0 ? "Refresh due" : Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+  fillIn("#left", refreshing ? "Refreshing..." : left <= 0 ? moment(nextAt + drift, () => "Refresh due", "The page was to read usage")
+    : moment(nextAt + drift, countdown, "The page reads usage again"));
+  $("#next").className = refreshing || left <= 0 ? "work" : "";
   $("#ring").setAttribute("stroke-dasharray", Math.max(0, left / AUTO * 100).toFixed(1) + " 100");
+  if (!document.hidden) tickTimes($("#out"));
+}
+function countdown(t, now) {
+  const s = Math.max(0, Math.ceil((t - now) / 1000));
+  return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+}
+// Writes a place in the header. It's left alone while it's about the same moment,
+// so a tooltip on it stays.
+function fillIn(sel, ...kids) {
+  const e = $(sel), id = kids.map(k => k.say ? k.what + k.at : k).join("");
+  if (e._id !== id) e.replaceChildren(...kids.map(k => k.say ? timeOf(k) : k));
+  e._id = id;
+  tickTimes(e);
 }
 
 // Escape closes the dialog without saving, except while a save is running.
@@ -601,6 +748,8 @@ function signedIn(label) {
 // Puts an answer on the page, from a read or a copy. at is when it was read.
 function show(data, at) {
   readAt = at; nextAt = at + AUTO;
+  asOf = (admin ? data.users[0]?.as_of_ms : data.as_of_ms) || at;
+  drift = asOf - at;
   if (admin) { team = data; render(data.users, data.prices); } else render([data]);
   signedIn(admin ? "Admin" : data.name || "Teammate");
 }
@@ -622,7 +771,7 @@ async function load(usage = true) {
   let what = "load usage";
   const failed = why => {
     if (readAt || fromApp) { nextAt = Date.now() + RETRY; $("#bar").hidden = false; } else signOut();
-    msg("Could not " + what + ". " + why + (readAt && refreshing ? " These numbers are from " + whenRead() + "." : ""), "err");
+    msg(["Could not " + what + ". " + why, ...(readAt && refreshing ? [" These numbers are from ", whenRead(), "."] : [])], "err");
   };
   const refused = r => {
     if (r.status !== 401 && r.status !== 403) return false;
@@ -689,6 +838,10 @@ function userStatus(u) {
   const s = stateOf(u);
   return el("span", { className: "status " + s.cls }, s.text);
 }
+function fableStatus(u) {
+  const f = fableState(u);
+  return f ? [el("span", { className: "status " + f.cls }, f.text)] : [];
+}
 
 // An eye button that keeps an explanation off the page until the viewer hovers,
 // focuses or taps it, as on Best Before's page.
@@ -716,6 +869,10 @@ function about(topic, text) {
   return box;
 }
 const API_PRICES = "What this use would cost at the providers' pay-per-token prices. The team pays for subscriptions instead.";
+// When someone reaches a limit at their pace. Once that has passed without a new read, nobody knows.
+const projected = (at, limit, say) => moment(at, (t, now) => t > now ? say(t, now) : limit + " limit expected at " + brief(t, now),
+  "Reaches the " + LIMIT_NAME[limit] + " at this pace", { est: true });
+const LIMIT_NAME = { "5h": "5-hour limit", "7d": "7-day limit" };
 const aboutPace = () => about("the current pace", "The rate uses the last 60 minutes of use at API prices. It drops to zero after 15 minutes without a request that costs anything.");
 
 function pace(u) {
@@ -724,7 +881,7 @@ function pace(u) {
   if (u.disabled || u.blocked_until) forecast = "No projection";
   else if (!u.limit_5h) forecast = "No 5h limit";
   else if (!rate) forecast = "Idle";
-  else if (u.projected_5h_ms) forecast = "5h limit around " + hhmm(new Date(u.projected_5h_ms));
+  else if (u.projected_5h_ms) forecast = projected(u.projected_5h_ms, "5h", (t, now) => "5h limit around " + brief(t, now));
   else forecast = "Stays under 5h limit";
   return el("div", { className: "pace" }, el("strong", {}, dollars(rate) + "/hr", aboutPace()), el("span", {}, forecast));
 }
@@ -768,7 +925,7 @@ function shareBar(title, items, unlisted) {
   const all = sumOf(parts);
   if (!all) return null;
   const share = v => v / all < .01 ? "<1%" : Math.round(v / all * 100) + "%";
-  return el("div", {}, el("h3", {}, title), splitBar(parts),
+  return el("div", {}, el("h3", {}, counted(title.slice(0, 11), "7d"), title.slice(11)), splitBar(parts),
     el("div", { className: "parts" }, ...parts.map(p => el("span", {}, swatch(p), p.name + " ", el("b", {}, dollars(p.value)), " " + share(p.value)))));
 }
 
@@ -789,24 +946,24 @@ function subscriptions(users) {
   // cost_30d_from_ms is the first request inside the 30 days, so it can't show
   // that they are complete. They are 30 days after every key was first recorded.
   const since = team.accounts?.complete_since_ms, ready = (since > 0 ? since : from) + 30 * DAY;
-  const full = (users[0]?.as_of_ms || readAt) >= ready;
-  const date = t => new Date(t).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
-  const usedText = (full ? "Used in the last 30 days, " : "Used since " + date(from) + ", ") + dollars(used) + " at API prices";
+  const full = asOf >= ready;
+  const usedText = [...(full ? ["Used in ", period("the last 30 days", 30 * DAY, "What the team used")] : ["Used since ", moment(from, shortDay, "The first request in this sum")]),
+    ", " + dollars(used) + " at API prices"];
   if (!(paid > 0)) {
     const add = el("button", { type: "button", textContent: "Add what the subscriptions cost", ariaHasPopup: "dialog", onclick: () => editDefaults("subscriptions") });
     openers.set("subscriptions", add);
-    return [el("div", { className: "paid unset" }, el("span", {}, usedText), add)];
+    return [el("div", { className: "paid unset" }, el("span", {}, ...usedText), add)];
   }
   const row = (label, value, color) => {
     const i = el("i");
     i.setAttribute("style", "--k:" + color + ";width:" + value / Math.max(paid, used) * 100 + "%");
-    return el("div", {}, label, i);
+    return el("div", {}, ...label, i);
   };
   const n = used / paid, times = n > 0 && n < .1 ? "<0.1" : n < 10 ? String(+n.toFixed(1)) : count(Math.round(n));
   return [el("div", { className: "paid" },
     full ? el("div", {}, el("strong", {}, times + "x"), "what the subscriptions cost")
-      : el("div", {}, "From " + date(ready) + " this shows how many times the subscription cost was used."),
-    el("div", { className: "pair" }, row("Subscriptions, " + usdLimit(paid) + " a month", paid, "var(--volume)"), row(usedText, used, "var(--ink)")))];
+      : el("div", {}, "From ", moment(ready, shortDay, "30 days of records are complete"), " this shows how many times the subscription cost was used."),
+    el("div", { className: "pair" }, row(["Subscriptions, " + usdLimit(paid) + " a month"], paid, "var(--volume)"), row(usedText, used, "var(--ink)")))];
 }
 
 function totals(users, personal) {
@@ -814,7 +971,7 @@ function totals(users, personal) {
   const person = personal && users[0];
   function total(label, field) {
     const spend = sum("spend_" + field), limit = person && person["limit_" + field];
-    const box = el("div", { className: "total" }, el("div", { className: "muted" }, label), el("strong", {}, usd(spend)));
+    const box = el("div", { className: "total" }, el("div", { className: "muted" }, counted(label, field)), el("strong", {}, usd(spend)));
     if (person) box.append(el("span", { className: "small" }, cap(limit)), progress(spend, limit));
     const n = sum("requests_" + field);
     box.append(el("div", { className: "muted" }, count(n) + (n === 1 ? " request" : " requests")));
@@ -826,9 +983,7 @@ function totals(users, personal) {
   }
   const live = el("div", { className: "running" }, el("b", {}, person ? running(person) : count(sum("running"))), "running");
   if (person) {
-    live.append(userStatus(person));
-    const f = fableState(person);
-    if (f) live.append(el("span", { className: "status " + f.cls }, f.text));
+    live.append(userStatus(person), ...fableStatus(person));
     if (person.rpm) live.append(el("div", { className: "models" }, "Max " + person.rpm + " per minute"));
     if (person.models?.length) live.append(el("div", { className: "models" }, "Models: " + person.models.join(", ")));
   }
@@ -901,7 +1056,7 @@ function charts(users, hours) {
   const bins = combine(users, hours);
   const step = users[0].bucket_seconds * 1000;
   const start = users[0].series_end_ms - bins.length * step;
-  const time = i => hhmm(new Date(start + i * step));
+  const time = i => hhmm(start + i * step);
   const spend = plot(bins.map(b => b.cost), true);
   const requests = plot(bins.map(b => b.requests), false);
   const costLabel = el("output"), requestLabel = el("output");
@@ -919,7 +1074,7 @@ function charts(users, hours) {
   const inspect = el("input", { type: "range", className: "inspect", min: 0, max: bins.length - 1, value: bins.length - 1,
     ariaLabel: "Usage per 10 minutes over the last " + hours + " hours" });
   function read(i) {
-    const b = bins[i], when = time(i) + " to " + (i === bins.length - 1 ? "now" : time(i + 1));
+    const b = bins[i], when = dayName(start + i * step) + " " + time(i) + " to " + (i === bins.length - 1 ? "now" : time(i + 1));
     const n = count(b.requests) + (b.requests === 1 ? " request" : " requests");
     for (const { cursor } of [spend, requests]) {
       cursor.hidden = false;
@@ -1016,7 +1171,7 @@ function dayChart(bins, name, sharedMax) {
   for (const b of bins) {
     const t = new Date(b.from);
     if (t.getHours() % 4 || t.getMinutes() || x(b.from) < 5 || x(b.from) > 85) continue;
-    const label = el("span", {}, hhmm(t));
+    const label = el("span", {}, hhmm(b.from));
     label.style.left = x(b.from) + "%";
     times.append(label);
   }
@@ -1033,8 +1188,8 @@ function dayChart(bins, name, sharedMax) {
     const from = new Date(b.from), to = new Date(b.to);
     // At the autumn clock change an hour can start and end at 01:00.
     const repeated = from.getTimezoneOffset() < to.getTimezoneOffset();
-    const time = d => hhmm(d) + (repeated ? " " + d.toTimeString().slice(9, 17) : "");
-    const when = time(from) + " to " + (i === last ? "now" : time(to));
+    const time = d => hhmm(d.getTime()) + (repeated ? " " + zoneName(d) : "");
+    const when = dayName(b.from) + " " + time(from) + " to " + (i === last ? "now" : time(to));
     const n = count(b.requests) + (b.requests === 1 ? " request" : " requests");
     for (const hour of volume ? [band, volume.band] : [band]) {
       hour.hidden = false;
@@ -1076,8 +1231,8 @@ function dayChart(bins, name, sharedMax) {
   reset();
   area.append(inspect);
   return el("div", { className: "day" },
-    el("div", { className: "line" }, tip, el("b", {}, sharedMax ? "Last 24 hours" : "Use at API prices per hour"),
-      el("strong", {}, ...(sharedMax ? [] : [el("span", { className: "small" }, "Last 24 hours ")]), dollars(total))),
+    el("div", { className: "line" }, tip, el("b", {}, sharedMax ? period("Last 24 hours", DAY, "Use in this time") : "Use at API prices per hour"),
+      el("strong", {}, ...(sharedMax ? [] : [el("span", { className: "small" }, period("Last 24 hours", DAY, "Use in this time"), " ")]), dollars(total))),
     area, times);
 }
 
@@ -1086,7 +1241,6 @@ function dayChart(bins, name, sharedMax) {
 // adds up the spend the limit counts today, and the 5-hour line shows what the
 // limit counted at each moment. Ahead of now, both show the rolling total at the
 // current pace, with old spend dropping out as it leaves the window.
-const MIN = 60000, HOUR = 60 * MIN, DAY = 24 * HOUR;
 // What the viewer picked, pinned or zoomed into stays through each refresh.
 const freshBurn = () => ({ span: "7d", unit: "pct", pick: "", pin: null, zoom: null, table: false, scroll: 0 });
 let burn = freshBurn(), burnRow = null;
@@ -1095,7 +1249,6 @@ const LINE_COLORS = ["var(--c1)", "var(--c2)", "var(--c3)", "var(--c4)"];
 // order. The plugin sends that order, because the page draws a copy before it
 // has the config. An older plugin doesn't.
 const personColor = (u, users) => LINE_COLORS[u.order ?? users.indexOf(u)] || "var(--muted)";
-const dayHour = t => new Date(t).toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit" });
 
 // Bucket costs as a running total from the start of the span, [[time, dollars]].
 function runningTotal(costs, width, now, from) {
@@ -1150,26 +1303,52 @@ function burnLine(u, span, color) {
   return { u, name: u.name, color, limit, now, used, past, next, hit, end, stop,
     at: t => t <= now ? valueAt(past, t) : t <= stop ? valueAt(next, t) : null };
 }
+// The same in words, as a list of texts and moments.
 function burnText(l, span) {
-  if (l.u.blocked_until) return "at limit until " + untilText(l.u.blocked_until);
-  if (l.hit) return "reaches the limit " + (span === "7d" ? dayHour(l.hit) : "around " + hhmm(new Date(l.hit)));
+  if (l.u.blocked_until) return [until(l.u.blocked_until, "at limit", "was at limit")];
+  if (l.hit) return [projected(l.hit, span, (t, now) => "reaches the limit " + (span === "7d" ? "" : "around ") + brief(t, now))];
   const last = l.next.at(-1)[1];
-  return (l.limit ? Math.round(last / l.limit * 100) + "%" : dollars(last)) + (span === "7d" ? " in 7 days" : " in 5 hours") + " at this pace";
+  return [(l.limit ? Math.round(last / l.limit * 100) + "%" : dollars(last)) + " ",
+    moment(l.end, () => span === "7d" ? "in 7 days" : "in 5 hours", "This projection ends"), " at this pace"];
 }
 
-// Round times that leave room for their labels.
-function timeTicks(x0, x1, width) {
-  const step = [5 * MIN, 15 * MIN, 30 * MIN, HOUR, 2 * HOUR, 3 * HOUR, 4 * HOUR, 6 * HOUR, 12 * HOUR].find(s => width * s / (x1 - x0) >= 64);
-  const out = [], d = new Date(x0);
-  d.setHours(0, 0, 0, 0);
-  while (d.getTime() <= x1) {
-    const midnight = d.getTime();
-    d.setDate(d.getDate() + 1);
-    for (let t = midnight; t < d.getTime(); t += step || 2 * DAY) {
-      if (t >= x0 && t <= x1) out.push([t, t === midnight ? new Date(t).toLocaleDateString("en-GB", { weekday: "short" }) : hhmm(new Date(t))]);
+// Local midnight some days after the day t is in. Built from the date, because
+// adding 24 hours is wrong when the clocks change and some zones skip midnight.
+function midnight(t, days = 0) {
+  const d = new Date(t);
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + days).getTime();
+}
+function dayTicks(x0, x1) {
+  const out = [];
+  for (let i = 0, t; (t = midnight(x0, i)) <= x1; i++) if (t >= x0) out.push(t);
+  return out;
+}
+// Round local times every so many minutes. An hour the clocks skip has none.
+function hourTicks(x0, x1, every) {
+  const out = [];
+  for (let i = 0, day; (day = midnight(x0, i)) <= x1; i++) {
+    const d = new Date(day);
+    for (let m = 0; m < 1440; m += every) {
+      const t = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, m);
+      if (t >= x0 && t <= x1 && t.getHours() * 60 + t.getMinutes() === m) out.push(t.getTime());
     }
   }
   return out;
+}
+// The ticks of a time axis, [[time, label]]: the start of each day, with its date, or round
+// hours on a chart of a few days, as close as their labels allow. The first date and the
+// first one in a month name the month, and on a month's axis all do.
+function timeTicks(x0, x1, width) {
+  const day = width * DAY / (x1 - x0), step = x1 - x0 < 4 * DAY && [10, 15, 30, 60, 120, 180, 240, 360, 720].find(m => day * m / 1440 >= 66);
+  const every = step ? 1 : [1, 2, 3, 5, 7, 14].find(n => n * day >= 50) || 30;
+  let month = null;
+  const dated = t => {
+    const m = new Date(t).getMonth(), named = m !== month || x1 - x0 > 16 * DAY;
+    month = m;
+    return [t, named ? shortDay(t) : dayName(t) + " " + new Date(t).getDate()];
+  };
+  if (!step) return dayTicks(x0, x1).filter((t, i) => i % every === 0).map(dated);
+  return hourTicks(x0, x1, step).map(t => t === midnight(t) ? dated(t) : [t, hhmm(t)]);
 }
 
 // Draws the lines into a box and redraws when the box changes size.
@@ -1186,7 +1365,7 @@ function burnChart(lines, span, pct) {
   const fig = el("div", { className: "tc" }, box, tip, unzoom);
   box.setAttribute("role", "img");
   box.setAttribute("aria-label", (span === "7d" ? "Use at API prices over the last 7 days and the next 7" : "Rolling 5-hour use at API prices over the last 24 hours and the next 5") + ". " +
-    lines.map(l => l.name + ": " + format(l, l.used) + " now, " + burnText(l, span)).join(". ") + ". Arrow keys read the values.");
+    lines.map(l => l.name + ": " + format(l, l.used) + " now, " + words(burnText(l, span), serverNow())).join(". ") + ". Arrow keys read the values.");
   let marks = [], show = () => {}, hide = () => {}, keys = () => {}, hovered = "";
 
   function zoomTo(range) {
@@ -1275,7 +1454,8 @@ function burnChart(lines, span, pct) {
       cross.setAttribute("x1", x); cross.setAttribute("x2", x);
       const read = lines.map(l => [l, l.at(t)]);
       dots.replaceChildren(...read.filter(r => r[1] !== null).map(([l, v]) => svg("circle", { class: "dot", cx: x, cy: Y(scale(l, v)), r: 4.5, fill: l.color })));
-      tip.replaceChildren(el("div", {}, el("span", {}, (Math.abs(t - now) < MIN ? "Now" : dayHour(t)) + (ahead ? ", at this pace" : "") + (burn.pin === t ? ", pinned" : ""))),
+      tip.replaceChildren(el("div", {}, el("b", {}, exact(t))),
+        el("div", {}, el("span", {}, (Math.abs(t - now) < MIN ? "now" : away(t, now)) + (ahead ? ", at this pace" : "") + (burn.pin === t ? ", pinned" : ""))),
         ...read.map(([l, v]) => {
           const swatch = el("i", { className: "swatch" + (ahead ? " dash" : "") });
           swatch.setAttribute("style", "--k:" + l.color);
@@ -1340,12 +1520,13 @@ function burnChart(lines, span, pct) {
 }
 
 function burnTable(lines, span, pct) {
-  const { now, end } = lines[0], step = span === "7d" ? 12 * HOUR : HOUR, times = [];
-  for (let t = now - (span === "7d" ? 7 * DAY : DAY); t <= end; t += step) times.push(t);
+  const { now, end } = lines[0];
+  const times = [...hourTicks(now - (span === "7d" ? 7 * DAY : DAY), end, span === "7d" ? 720 : 60).filter(t => Math.abs(t - now) >= MIN), now].sort((a, b) => a - b);
   const cell = (l, v) => v === null ? (l.hit ? "At limit" : "No projection") : pct ? Math.round(v / l.limit * 100) + "%" : dollars(v);
   return el("div", { className: "tc-table", tabIndex: 0 }, el("table", {},
     el("thead", {}, el("tr", {}, el("th", {}, "Time"), ...lines.map(l => el("th", {}, l.name)))),
-    el("tbody", {}, ...times.map(t => el("tr", {}, el("td", {}, dayHour(t) + (t > now ? " (at this pace)" : "")), ...lines.map(l => el("td", {}, cell(l, l.at(t)))))))));
+    el("tbody", {}, ...times.map(t => el("tr", { className: t === now ? "now" : "" },
+      el("td", {}, (t === now ? "Now, " : "") + longWhen(t) + (t > now ? " (at this pace)" : "")), ...lines.map(l => el("td", {}, cell(l, l.at(t)))))))));
 }
 
 // Rebuilding the row of cards would send it back to the first person.
@@ -1373,23 +1554,23 @@ function burnUp(users) {
     const lines = shown.map(u => [due(u), u]).sort(([a], [b]) => a === b ? 0 : a - b).map(([, u]) => burnLine(u, span, personColor(u, users)));
     if (!lines.some(l => l.name === burn.pick)) burn.pick = "";
     const one = lines.length === 1, chart = burn.table ? null : burnChart(lines, span, pct);
-    const key = (cls, style, words) => { const i = el("i", { className: cls }); i.setAttribute("style", style); return el("span", {}, i, words); };
+    const key = (cls, style, ...words) => { const i = el("i", { className: cls }); i.setAttribute("style", style); return el("span", {}, i, el("span", {}, ...words)); };
     const keys = el("div", { className: "keys" },
-      key("swatch", "--k:var(--text)", (span === "7d" ? "Used since 7 days ago" : "Used in the 5 hours before") + ", at API prices"),
-      key("swatch dash", "--k:var(--text)", span === "7d" ? "At the pace of the last 24 hours" : "At the pace of the last hour"));
+      key("swatch", "--k:var(--text)", ...(span === "7d" ? ["Used since ", counted("7 days ago", span)] : ["Used in the 5 hours before"]), ", at API prices"),
+      key("swatch dash", "--k:var(--text)", "At the pace of ", span === "7d" ? period("the last 24 hours", DAY, "Their use sets the pace") : period("the last hour", HOUR, "Their use sets the pace")));
     if (span === "7d" && (pct || limited.length)) keys.append(key("swatch dash", "--k:var(--muted);border-top-style:dotted", "Even pace"));
     const left = el("div", {}, chart ? chart.fig : burnTable(lines, span, pct));
-    if (one) left.prepend(el("p", { className: "hint" }, el("b", {}, lines[0].name), " " + dollars(lines[0].used) + cap(lines[0].limit) + ", " + burnText(lines[0], span)));
+    if (one) left.prepend(el("p", { className: "hint" }, el("b", {}, lines[0].name), " " + dollars(lines[0].used) + cap(lines[0].limit) + ", ", ...burnText(lines[0], span)));
     if (chart) left.append(keys);
     const panel = el("div", { className: "panel" }, left);
     burnRow = one ? null : el("div", { className: "picks", onscroll: e => { burn.scroll = e.currentTarget.scrollLeft; } }, ...lines.map(l => {
       const now = el("i"), next = el("i", { className: "next" }), last = l.next.length ? l.next.at(-1)[1] : l.used;
       now.style.width = Math.min(100, l.limit ? l.used / l.limit * 100 : 0) + "%";
       next.style.width = Math.min(100, l.limit ? last / l.limit * 100 : 0) + "%";
-      const b = el("button", { type: "button", title: "Bring " + l.name + "'s line forward" },
-        el("span", { className: "who" }, el("i", { className: "swatch" }), l.name, userStatus(l.u)));
-      if (l.limit) b.append(el("span", { className: "bar" }, next, now));
-      b.append(el("span", { className: "small" }, el("b", {}, dollars(l.used)), cap(l.limit) + (l.u.blocked_until ? "" : ", " + burnText(l, span))));
+      const b = el("button", { type: "button", className: "pick" },
+        el("span", { className: "who" }, el("i", { className: "swatch" }), l.name, userStatus(l.u)),
+        ...(l.limit ? [el("span", { className: "bar" }, next, now)] : []),
+        el("span", { className: "small" }, el("b", {}, dollars(l.used)), cap(l.limit), ...(l.u.blocked_until ? [] : [", ", ...burnText(l, span)])));
       b.setAttribute("style", "--k:" + l.color);
       b.setAttribute("aria-pressed", String(burn.pick === l.name));
       b.onclick = () => {
@@ -1440,17 +1621,15 @@ function overview(users) {
   return el("section", {}, el("div", { className: "heading" }, el("h1", {}, admin ? "Team usage" : "Your usage"), filters), panel, paid);
 }
 
-const untilText = iso => {
-  const d = new Date(iso), today = d.toDateString() === new Date().toDateString();
-  return today ? hhmm(d) : d.toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" });
-};
+// Until when someone is at a limit. Past that moment, without a new read, they aren't.
+const until = (at, soon, past, what = "Below the limit again") => moment(at, (t, now) => (t > now ? soon : past) + " until " + brief(t, now), what);
 
 // Fable's own state, or null when there is nothing to say: Fable is on and
 // below 80% of both Fable limits. A disabled key says it all already.
 function fableState(u) {
   if (u.disabled) return null;
   if (u.fable === false) return { cls: "off", text: "Fable off" };
-  if (u.fable_blocked_until) return { cls: "bad", text: "Fable at limit until " + untilText(u.fable_blocked_until) };
+  if (u.fable_blocked_until) return { cls: "bad", text: until(u.fable_blocked_until, "Fable at limit", "Fable was at limit", "Below the Fable limit again") };
   if (Math.max(pct(u.fable_spend_5h, u.fable_limit_5h), pct(u.fable_spend_7d, u.fable_limit_7d)) >= 80) return { cls: "warn", text: "Fable near limit" };
   return null;
 }
@@ -1469,15 +1648,16 @@ function fableMeter(u, field, button) {
 function firstLimit(u) {
   if (u.disabled || u.blocked_until) return null;
   const five = u.projected_5h_ms, week = u.limit_7d > 0 && u.costs_1h && u.rolling_5h ? burnLine(u, "7d").hit : 0;
-  if (five && !(week && week < five)) return { at: five, text: "5h limit at " + hhmm(new Date(five)) };
-  return week ? { at: week, text: "7d limit " + dayHour(week) } : null;
+  if (!five && !week) return null;
+  const [at, limit] = five && !(week && week < five) ? [five, "5h"] : [week, "7d"];
+  return { at, limit, text: projected(at, limit, (t, now) => limit + " limit " + (sameDay(t, now) ? "at " : "") + brief(t, now)) };
 }
 
 // off (disabled), bad (at a limit), warn (reaches a limit at this pace, or is
 // at 80% or more of one) or ok.
 function stateOf(u) {
   if (u.disabled) return { cls: "off", text: "Disabled" };
-  if (u.blocked_until) return { cls: "bad", text: "At limit until " + untilText(u.blocked_until) };
+  if (u.blocked_until) return { cls: "bad", text: until(u.blocked_until, "At limit", "Was at limit") };
   const next = firstLimit(u);
   if (next) return { cls: "warn", text: next.text };
   if (Math.max(pct(u.spend_5h, u.limit_5h), pct(u.spend_7d, u.limit_7d)) >= 80) return { cls: "warn", text: "Near limit" };
@@ -1725,9 +1905,7 @@ function showKey(name, from) {
 }
 
 function personRow(u, bins, max) {
-  const identity = el("div", { className: "identity" }, el("h3", {}, u.name), userStatus(u));
-  const f = fableState(u);
-  if (f) identity.append(el("span", { className: "status " + f.cls }, f.text));
+  const identity = el("div", { className: "identity" }, el("h3", {}, u.name), userStatus(u), ...fableStatus(u));
   if (u.models?.length) identity.append(el("div", { className: "models" }, "Models: " + u.models.join(", ")));
   const apiKey = el("button", { type: "button", className: "link", textContent: "API key", ariaHasPopup: "dialog",
     ariaLabel: "API key for " + u.name, onclick: () => showKey(u.name, u.name + "|key") });
@@ -1735,7 +1913,7 @@ function personRow(u, bins, max) {
   identity.append(apiKey);
   function meter(label, spend, field, short, requests) {
     const limit = u[field];
-    const box = el("div", { className: "meter" }, el("span", { className: "mobile" }, label),
+    const box = el("div", { className: "meter" }, el("span", { className: "mobile" }, counted(label, short)),
       el("b", {}, usd(spend)), el("span", {}, limit ? " " : " · "), limitButton(u, field, short), progress(spend, limit),
       el("span", { className: "mobile" }, count(requests) + (requests === 1 ? " request" : " requests")));
     if (showFable(u, short)) box.append(fableMeter(u, short, limitButton(u, "fable_" + field, "Fable " + short)));
@@ -1789,14 +1967,19 @@ function render(users, prices) {
 function peopleList(users) {
   const out = $("#out");
   const flags = el("div", { className: "flags" });
-  const at = users.filter(u => !u.disabled && u.blocked_until).length;
-  const due = users.filter(u => firstLimit(u)).length;
-  const near = users.filter(u => stateOf(u).cls === "warn").length - due;
-  if (at) flags.append(el("span", { className: "status bad" }, at + " at limit"));
-  if (due) flags.append(el("span", { className: "status warn" }, due + " will reach a limit"));
-  if (near) flags.append(el("span", { className: "status warn" }, near + " near limit"));
-  const fableAt = users.filter(u => fableState(u)?.cls === "bad").length;
-  if (fableAt) flags.append(el("span", { className: "status bad" }, fableAt + " at Fable limit"));
+  // The tooltip of a count says who, and when.
+  const flag = (cls, words, who, line) => {
+    if (!who.length) return;
+    const f = el("span", { className: "status when " + cls }, who.length + " " + words);
+    f.setAttribute("tabindex", 0);
+    flags.append(hint(f, now => who.map(u => u.name + line(u, now))));
+  };
+  const on = at => (u, now) => { const t = ms(at(u)); return ", " + exact(t, now) + ", " + away(t, now); };
+  const due = users.filter(u => firstLimit(u));
+  flag("bad", "at limit", users.filter(u => !u.disabled && u.blocked_until), (u, now) => " until" + on(u => u.blocked_until)(u, now).slice(1));
+  flag("warn", "will reach a limit", due, (u, now) => ": " + LIMIT_NAME[firstLimit(u).limit] + " about" + on(u => firstLimit(u).at)(u, now).slice(1));
+  flag("warn", "near limit", users.filter(u => stateOf(u).cls === "warn" && !due.includes(u)), () => "");
+  flag("bad", "at Fable limit", users.filter(u => fableState(u)?.cls === "bad"), (u, now) => " until" + on(u => u.fable_blocked_until)(u, now).slice(1));
   const defaults = el("button", { type: "button", textContent: "Defaults", ariaHasPopup: "dialog", onclick: () => editDefaults() });
   const add = el("button", { type: "button", className: "primary", textContent: "+ Add person", ariaHasPopup: "dialog", onclick: addPerson });
   openers.set("defaults", defaults);
@@ -1806,9 +1989,9 @@ function peopleList(users) {
   if (!users.length) return out.append(el("div", { className: "empty" }, "Add a person to create their first key."));
   const days = users.map(u => hourly([u]));
   const max = Math.max(...days.map(bins => bins.at(-1).total)) || 1;
-  const scale = el("div", { className: "line" }, "Last 24 hours", el("span", {}, "$0 to " + dollars(max)));
+  const scale = el("div", { className: "line" }, period("Last 24 hours", DAY, "Each line adds up the use in this time"), el("span", {}, "$0 to " + dollars(max)));
   const labels = el("div", { className: "columns labels" }, "Person", scale, el("span", { className: "metric" }, "Current pace", aboutPace()),
-    ...["Last 5 hours", "Last 7 days"].map(label => el("span", { className: "metric" }, label)),
+    ...[["Last 5 hours", "5h"], ["Last 7 days", "7d"]].map(([label, limit]) => el("span", { className: "metric" }, counted(label, limit))),
     el("span", { className: "metric calls" }, "Requests 5h / 7d"), el("span", { className: "metric" }, "Running"));
   out.append(el("div", { className: "people" }, labels, ...users.map((u, i) => personRow(u, days[i], max))));
 }
@@ -1816,12 +1999,9 @@ function peopleList(users) {
 const perMillion = v => "$" + (Number.isInteger(v) ? String(v)
   : Math.abs(v * 100 - Math.round(v * 100)) < 1e-9 ? v.toFixed(2) : String(+v.toPrecision(3)));
 const priceSource = { config: "Your config", app: "EasyCLIProxyAPI", "models.dev": "models.dev", "built-in": "Fair Share's table", fallback: "No price found" };
-function whenSynced(iso) {
-  const d = new Date(iso), today = new Date();
-  return (d.toDateString() === today.toDateString() ? "today" : d.toLocaleDateString("en-GB", { day: "numeric", month: "short" })) + " at " + hhmm(d);
-}
-// "14:32", or "22 Dec at 14:32" for a copy from another day.
-const whenRead = () => whenSynced(readAt).replace("today at ", "");
+const dayAt = (t, now) => (sameDay(t, now) ? "today" : shortDay(t)) + " at " + hhmm(t);
+// "14:32", or "Dec 22 at 14:32" for a copy from another day.
+const whenRead = () => moment(readAt + drift, (t, now) => dayAt(t, now).replace("today at ", ""), "The page read these numbers");
 
 // Where each model's price comes from, for models used in the last 7 days.
 function priceSection(p) {
@@ -1829,13 +2009,14 @@ function priceSection(p) {
   const dev = p.models_dev || {}, app = p.app || {};
   const box = el("div", { className: "card prices" });
   const notes = [];
-  notes.push(!dev.enabled ? "Downloading prices from models.dev is off."
-    : dev.synced_at ? "Prices from models.dev, downloaded " + whenSynced(dev.synced_at) + "."
-    : "Prices from models.dev have not been downloaded yet.");
-  if (app.enabled) notes.push(!app.found ? "EasyCLIProxyAPI's price table was not found on this computer."
-    : app.models ? "EasyCLIProxyAPI's price table sets " + count(app.models) + (app.models === 1 ? " model." : " models.")
-    : "EasyCLIProxyAPI's price table is empty.");
-  box.append(el("p", { className: "hint" }, notes.join(" ")));
+  notes.push(...(!dev.enabled ? ["Downloading prices from models.dev is off."]
+    : dev.synced_at ? ["Prices from models.dev, downloaded ", moment(dev.synced_at, dayAt, "The plugin downloaded these prices"), "."]
+    : ["Prices from models.dev have not been downloaded yet."]));
+  if (app.enabled) notes.push(...(!app.found ? [" EasyCLIProxyAPI's price table was not found on this computer."]
+    : app.models ? [" EasyCLIProxyAPI's price table sets " + count(app.models) + (app.models === 1 ? " model" : " models"),
+      ...(app.read_at ? [", read ", moment(app.read_at, dayAt, "The plugin read EasyCLIProxyAPI's prices")] : []), "."]
+    : [" EasyCLIProxyAPI's price table is empty."]));
+  box.append(el("p", { className: "hint" }, ...notes));
   if (dev.error) box.append(el("p", { className: "hint warn" }, "The last models.dev download failed: " + dev.error));
   if (app.error) box.append(el("p", { className: "hint warn" }, app.error));
   const missing = p.models.filter(m => m.source === "fallback").map(m => m.model);
@@ -1962,6 +2143,44 @@ const keyBox = (name, k) => el("div", { className: "code" },
 // page doesn't use it. Team installers such as BacAlt's read this exact line
 // from the page to run the scripts that match the proxy, so keep its form.
 const SCRIPTS = "{{scripts}}";
+
+// The small tooltip shows at once on hover, on keyboard focus and on a tap. Leaving,
+// Escape, scrolling and a tap elsewhere close it. The pointer can move onto it.
+let keyed = false, tapped = null;
+const hintOf = e => e.target && e.target.closest ? e.target.closest("[data-hint]") : null;
+function leaveHint() {
+  clearTimeout(hintTimer);
+  if (hinted && hintBy === "mouse") hintTimer = setTimeout(closeHint, 150);
+}
+document.addEventListener("pointerover", e => {
+  if (e.pointerType === "touch") return;
+  if (hintOf(e)) openHint(hintOf(e), "mouse");
+  else if (e.target.closest && e.target.closest("#hint")) clearTimeout(hintTimer);
+  else leaveHint();
+});
+document.documentElement.addEventListener("pointerleave", leaveHint);
+document.addEventListener("pointerup", e => {
+  if (e.pointerType !== "touch" || !tapped || hintOf(e) !== tapped) return;
+  // A tap on a button does what it says. Its tooltip shows only if the button is off.
+  if (tapped.closest("button") === tapped && tapped.getAttribute("aria-disabled") !== "true") return;
+  if (hinted === tapped) closeHint(); else openHint(tapped, "tap");
+});
+document.addEventListener("focusin", e => {
+  const t = hintOf(e) || (e.target.closest("button") ? e.target.querySelector("time") : null);
+  if (keyed && t) openHint(t, "key");
+});
+document.addEventListener("focusout", () => { if (hinted && hintBy === "key") closeHint(); });
+// Tab scrolls to the time it moves to, whose tooltip has to stay.
+window.addEventListener("scroll", () => { if (hinted) { if (hintBy === "key") showHint(); else closeHint(); } }, true);
+document.addEventListener("pointerdown", e => {
+  keyed = false;
+  tapped = hintOf(e);
+  if (hinted && hinted !== tapped && !(e.target && e.target.closest && e.target.closest("#hint"))) closeHint();
+});
+document.addEventListener("keydown", e => {
+  keyed = true;
+  if (e.key === "Escape") closeHint();
+});
 
 // The page starts here, when everything above is ready to draw a copy. An old
 // copy is due, so tick reads.

@@ -409,18 +409,29 @@ func TestLedgerPeople(t *testing.T) {
 	l.setPeople(list("ann", "bob"), at(6))
 	check(l, map[string]int64{"ann": 6, "bob": 2})
 
+	// The clock was ahead when the old ann sent her last request.
+	if err := l.add(event{T: 100, User: "ann", Model: "m"}, at(100)); err != nil {
+		t.Fatal(err)
+	}
+	l.setPeople(list("bob"), at(7))
+	l.setPeople(list("ann", "bob"), at(7))
+	check(l, map[string]int64{"ann": 100, "bob": 2})
+	if len(l.events["ann"]) != 0 || len(l.events[earlier("ann")]) != 1 {
+		t.Errorf("the new ann has %+v", l.events)
+	}
+
 	// Without a place to save them, everyone keeps their requests.
 	if err := l.db.exec("DROP TABLE marks; CREATE VIEW marks AS SELECT 'every_key' AS name, 1 AS at"); err != nil {
 		t.Fatal(err)
 	}
-	l.setPeople(list("ann", "bob", "cid"), at(7))
-	check(l, map[string]int64{"ann": 6, "bob": 2, "cid": 7})
+	l.setPeople(list("ann", "bob", "cid"), at(107))
+	check(l, map[string]int64{"ann": 100, "bob": 2, "cid": 107})
 	if !l.unsaved {
 		t.Error("a failed save isn't tried again")
 	}
 	l.close()
-	l = openLedger(t, path, at(8))
-	l.setPeople(list("ann", "bob"), at(8))
+	l = openLedger(t, path, at(108))
+	l.setPeople(list("ann", "bob"), at(108))
 	check(l, map[string]int64{"ann": 0, "bob": 0})
 }
 

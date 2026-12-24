@@ -15,8 +15,9 @@ import (
 // connection under storeMu, and this file reads over another one, so counting
 // and saving never wait for a report about the past.
 
-// reading lets one report at a time read the database. A month takes about 5 MB
-// of memory for a small team, and several open pages would add up.
+// reading lets one report at a time read the database. A month allocates 8 MB
+// for a team of 8 and ten times that for 80, and several open pages would add
+// up.
 var reading sync.Mutex
 
 var (
@@ -33,6 +34,7 @@ type asked struct {
 	names   map[string]string // Fair Share people by caller scope
 	former  map[string]string // the same for people who left
 	health  health
+	db      *db      // where the next two are from
 	history *history // empty without a database
 	before  *db      // the hours just before the window, if memory doesn't have them
 	unsaved *db      // the start of a report from the database
@@ -80,6 +82,9 @@ func (a *asked) fromMemory() (out report, ok bool, err error) {
 	if d == nil {
 		// An empty report would look as if the counts were gone.
 		return out, false, errStopping
+	}
+	if a.db != d { // the data file has just changed
+		a.history, a.before = &history{}, nil
 	}
 	a.health = health{Scanned: st.scanned, Dropped: dropped.Load(), Failed: st.failed, LastError: st.lastErr, LastErrorAt: st.lastErrAt, SaveError: st.saveErr, DataFile: st.cfg.dataFile}
 	if a.w.rng == "" {
@@ -159,10 +164,16 @@ var readPast = func(d *db, w window) error {
 	if err := readHours(s, d, d.from*3600, to); err != nil {
 		return err
 	}
-	if d.exact > from {
+	// chat_hours says what a chat did. Before it, and for a report that reaches
+	// now, the chat's own totals do.
+	until := min(d.exact, to)
+	if w.live {
+		until = to
+	}
+	if until > from {
 		// rtk can rewrite a command after the last request of its chat, when
 		// the agent never sent the result. A day more covers that.
-		if err := readChats(s, d, from-86400, min(d.exact, to)); err != nil {
+		if err := readChats(s, d, from-86400, until); err != nil {
 			return err
 		}
 	}

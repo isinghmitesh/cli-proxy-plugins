@@ -101,7 +101,7 @@ func readHistory(path string, now time.Time) (*history, error) {
 // month at now the month before. A report about now works without either, so a
 // database that can't be read is no error here.
 func (a *asked) lookBack() {
-	d, from := onDisk()
+	d, before := a.onDisk()
 	if d == nil {
 		return
 	}
@@ -115,24 +115,33 @@ func (a *asked) lookBack() {
 	if d.history != nil {
 		a.history = d.history
 	}
-	if b := a.w.before(); a.w.live && a.w.start >= from && b.start < from {
-		p := newDB(d.path)
-		if s, err := sqliteOpenReader(d.path); err == nil {
-			defer s.close()
-			if err := readHours(s, p, b.start*3600, b.end*3600); err == nil {
-				p.from, a.before = b.start, p
-			}
-		}
+	if before != nil && before.readBefore(a.w.before()) == nil {
+		a.before = before
 	}
 }
 
-// onDisk is the plugin's db if it has a database, and the first hour that
-// memory holds.
-func onDisk() (d *db, from int64) {
+// onDisk is the plugin's db if it has a database. If memory has a window at now
+// and not the one before it, before is the start of that one, as unsaved is.
+func (a *asked) onDisk() (d, before *db) {
 	st.Lock()
 	defer st.Unlock()
-	if st.db == nil || st.db.store == nil {
-		return nil, 0
+	if d = st.db; d == nil || d.store == nil {
+		return nil, nil
 	}
-	return st.db, st.db.from
+	if a.w.live && a.w.start >= d.from && a.w.before().start < d.from {
+		before = d.unsaved()
+	}
+	a.db = d
+	return d, before
+}
+
+// readBefore adds the hours of a window to d, without its chats.
+func (d *db) readBefore(w window) error {
+	s, err := sqliteOpenReader(d.path)
+	if err != nil {
+		return err
+	}
+	defer s.close()
+	d.from = w.start
+	return readHours(s, d, w.start*3600, w.end*3600)
 }

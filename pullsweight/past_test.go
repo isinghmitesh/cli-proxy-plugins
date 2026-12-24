@@ -685,24 +685,32 @@ func TestPastChatsThatCameBack(t *testing.T) {
 // A month at now is in memory and the month before it isn't. A window a bit
 // longer than memory comes from the database, and still says all about now.
 func TestMonthsAtNow(t *testing.T) {
-	path := register(t, "")
 	now := time.Date(2026, 12, 20, 12, 30, 0, 0, time.UTC)
 	const day = 24 * time.Hour
-	restart(t, path, now.Add(-70*day))
-	for back := 70; back >= 0; back-- {
-		if back == 1 {
-			restart(t, path, now.Add(-day)) // what comes now isn't saved
+	for _, exact := range []bool{true, false} { // whether chat_hours covers all of it
+		path := filepath.Join(t.TempDir(), "usage.db")
+		d := reopen(t, path, now.Add(-70*day))
+		for back := 70; back >= 0; back-- {
+			if back == 1 { // what comes now isn't saved
+				persist(t, d, now.Add(-day))
+				d = reopen(t, path, now.Add(-day))
+			}
+			at := now.Add(-time.Duration(back) * day)
+			person := []string{"ann", "ben"}[back%2]
+			d.record(at, person, "Claude Code", mustScan(t, claudeTurn(at.String(), "Bash", `{"command": "ls"}`, 7, "Bash", "Edit"), http.Header{"X-Claude-Code-Session-Id": {at.String()}}))
+			if err := d.recordReport(at, person, localReport{V: 1, S: []json.RawMessage{json.RawMessage(fmt.Sprintf("[%d, 100, 1]", at.Unix()))}}); err != nil {
+				t.Fatal(err)
+			}
 		}
-		at := now.Add(-time.Duration(back) * day)
-		person := []string{"ann", "ben"}[back%2]
-		recordAt(t, at, person, "Claude Code", at.String(), claudeTurn(at.String(), "Bash", `{"command": "ls"}`, 7, "Bash", "Edit"))
-		st.Lock()
-		err := st.db.recordReport(at, person, localReport{V: 1, S: []json.RawMessage{json.RawMessage(fmt.Sprintf("[%d, 100, 1]", at.Unix()))}})
-		st.Unlock()
-		if err != nil {
-			t.Fatal(err)
+		if !exact {
+			d.exact = now.Unix() + 1800
 		}
+		testMonthsAtNow(t, d.use(t), now)
 	}
+}
+
+func testMonthsAtNow(t *testing.T, d *db, now time.Time) {
+	t.Helper()
 	midnight := now.Unix() / 86400 * 86400
 	month := between(midnight-29*86400, midnight+86400)
 	r := buildReport(month, now)
@@ -712,7 +720,21 @@ func TestMonthsAtNow(t *testing.T) {
 	if ann := buildReport(between(midnight-29*86400, midnight+86400, "person", "ann"), now); ann.Totals.Calls != 15 || ann.Before.Calls != 15 || ann.Before.RTK != 1500 {
 		t.Errorf("ann's month: %+v, before it %+v", ann.Totals, ann.Before)
 	}
-	long := buildReport(between(now.Unix()-31*86400-3600, now.Unix()+3600), now)
+	// A late report about a day 40 days ago counts before it is saved.
+	hour := now.Add(-40*24*time.Hour).Unix() / 3600 * 3600
+	if err := d.recordReport(now, "ann", localReport{V: 1, S: []json.RawMessage{json.RawMessage(fmt.Sprintf("[%d, 5100, 1]", hour))}}); err != nil {
+		t.Fatal(err)
+	}
+	if late := buildReport(month, now); late.Before.RTK != 8000 && late.Before.RTK != 8100 {
+		t.Errorf("before a month at now, with a late report: %+v", late.Before.SavedBefore)
+	}
+	reads, read := 0, readPast
+	readPast = func(d *db, w window) error { reads++; return read(d, w) }
+	defer func() { readPast = read }()
+	long := buildReport(between(now.Unix()-31*86400-4*3600, now.Unix()+3600), now)
+	if reads != 1 {
+		t.Errorf("31 days should come from the database, and %d reports did", reads)
+	}
 	if long.Totals.Calls != 32 || long.Totals.Chats != 32 || long.Totals.ChatsMax != 0 || long.Before == nil || long.Before.Calls != 31 {
 		t.Errorf("31 days: %+v, before them %+v", long.Totals, long.Before)
 	}
@@ -723,10 +745,12 @@ func TestMonthsAtNow(t *testing.T) {
 		t.Errorf("the last call and report are about now, whatever the window: %+v, %+v", a, b)
 	}
 
+	if a, b := string(mustJSON(t, r.Groups[0].Rows[0].Recent)), string(mustJSON(t, long.Groups[0].Rows[0].Recent)); a != b || long.Totals.ToolChats != 32 {
+		t.Errorf("so is the last use of a tool: %s, %s; %+v", a, b, long.Totals)
+	}
+
 	// Without the database a report about now has what memory knows.
-	st.Lock()
-	d := st.db
-	st.Unlock()
+	path := d.path
 	d.path, d.history = path+".gone", nil
 	alone := buildReport(month, now)
 	if alone.Totals != r.Totals || alone.Before != nil || alone.DeadWeight == nil || alone.DeadWeight.Tools != 1 {
@@ -822,7 +846,7 @@ func soon(t *testing.T, what string, f func()) {
 	}()
 	select {
 	case <-done:
-	case <-time.After(20 * time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatalf("%s waits for a report about the past", what)
 	}
 }
@@ -831,14 +855,16 @@ func soon(t *testing.T, what string, f func()) {
 // not saving, not the page about now, and not the next version of the plugin.
 func TestSlowPastReport(t *testing.T) {
 	path, turn := quiesceable(t)
-	begun, release := make(chan struct{}), make(chan struct{})
+	begun, stuck := make(chan struct{}), make(chan struct{})
+	release := sync.OnceFunc(func() { close(stuck) })
 	read := readPast
 	readPast = func(d *db, w window) error {
 		close(begun)
-		<-release
+		<-stuck
 		return read(d, w)
 	}
 	defer func() { readPast = read }()
+	defer release() // also when the test fails, or its cleanup would hang
 	now := time.Now().Unix()
 	answer := make(chan int, 1)
 	go func() {
@@ -867,7 +893,7 @@ func TestSlowPastReport(t *testing.T) {
 	next := reopen(t, path, time.Now())
 	next.record(time.Now(), "alice", "Claude Code", mustScan(t, claudeBody, http.Header{"X-Claude-Code-Session-Id": {"s2"}}))
 	persist(t, next, time.Now())
-	close(release)
+	release()
 	if code := <-answer; code != 200 {
 		t.Errorf("the slow report got %d", code)
 	}

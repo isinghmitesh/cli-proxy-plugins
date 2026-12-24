@@ -462,6 +462,9 @@ func (d *db) prune(now time.Time) {
 	for _, c := range d.chats {
 		used[c.Toolset] = true
 	}
+	for _, set := range d.dirty.chatHours {
+		used[set] = true // a report can still ask for it
+	}
 	maps.DeleteFunc(d.toolsets, func(h string, _ []offered) bool { return !used[h] && !d.dirty.toolsets[h] })
 	seenCut := now.Add(-seenTTL).Unix()
 	maps.DeleteFunc(d.seen, func(id string, t int64) bool { return t < seenCut && !d.dirty.seen[id] })

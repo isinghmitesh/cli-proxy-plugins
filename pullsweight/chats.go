@@ -169,8 +169,8 @@ func (u use) between(from, to int64) (possible, sure bool) {
 	return sure || u[0] > 1, sure
 }
 
-// chatCount is where a row keeps its number of chats: the least it can be, and the
-// most if that is more.
+// chatCount is where a row keeps its number of chats: the least it can be, and
+// the most if that is more.
 type chatCount struct{ n, max *int64 }
 
 // chatCounts adds up chats. rows is nil while every chat is sure. Otherwise it
@@ -239,7 +239,7 @@ func (c *chatCounts) settle() {
 		for _, p := range r.people {
 			unsure := p.unsure
 			if r.capped {
-				unsure = min(unsure, p.spare)
+				unsure = max(0, min(unsure, p.spare))
 			}
 			most += p.sure + unsure
 			least += p.sure

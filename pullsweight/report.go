@@ -510,6 +510,7 @@ func (d *db) report(a *asked) report {
 				p.RTKCommands = n[0] + n[1]
 			}
 		}
+		// Whether their computer had reported by the end of the window.
 		at, reports := d.reported[id]
 		if w.rng != "" {
 			reports = reports && at >= d.from*3600
@@ -575,7 +576,7 @@ func (a *asked) reportsFrom(d *db) map[string]int64 {
 // records cover. nil if they cover none.
 func (d *db) totalsBefore(a *asked, savedSince int64) *before {
 	if a.before != nil {
-		d, a.before.since = a.before, d.since
+		d = a.before
 	}
 	w := a.w.before()
 	if w.start < d.from {
@@ -712,7 +713,7 @@ func dropSame(most *int64, n int64) {
 }
 
 // deniedRows lists the calls agents didn't run, by tool, agent and reason.
-// The caller holds st.
+// The caller holds st if d is the plugin's own.
 func deniedRows(d *db, w window, person string) []deniedRow {
 	type key struct{ group, tool, detail, agent string }
 	rows := map[key]*deniedRow{}
@@ -756,8 +757,8 @@ func deniedRows(d *db, w window, person string) []deniedRow {
 	return out
 }
 
-// fillCtx adds up what context-mode kept out of context in the range. The
-// caller holds st.
+// fillCtx adds up what context-mode kept out of context in the window. The
+// caller holds st if d is the plugin's own.
 func fillCtx(d *db, v *ctxView, w window, person string) {
 	kinds := map[string]*ctxKind{}
 	chats := map[string]bool{}

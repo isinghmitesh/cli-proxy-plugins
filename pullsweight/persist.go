@@ -513,7 +513,7 @@ func load(s *sqliteDB, d *db, now time.Time) error {
 	if err := s.query("SELECT value FROM meta WHERE key = 'chat_hours_since'", func(r sqliteRow) { fmt.Sscan(r.text(0), &d.exact) }); err != nil {
 		return err
 	}
-	if d.exact == 0 {
+	if d.exact == 0 || d.exact > now.Unix()+3600 { // or the clock was ahead
 		// An older version may have counted chats in the current hour.
 		d.exact = now.Unix() / 3600 * 3600
 		if err := s.query("SELECT 1 FROM chats LIMIT 1", func(sqliteRow) { d.exact += 3600 }); err != nil {
@@ -531,22 +531,52 @@ func load(s *sqliteDB, d *db, now time.Time) error {
 	if err := s.query("SELECT person, at FROM reporters", func(r sqliteRow) { d.reported[r.text(0)] = r.int(1) }); err != nil {
 		return err
 	}
-	sets := map[string]string{} // each chat's set so far
-	return readRows(s, start, math.MaxInt64, []rowStep{
+	err := readRows(s, start, math.MaxInt64, []rowStep{
 		{"SELECT hour, person, agent, kind, name, calls, errors, bytes, denied FROM plugin_usage WHERE hour >= ?1 AND hour < ?2", func(r sqliteRow) {
 			d.plugins[pluginKey{r.int(0) / 3600, r.text(1), r.text(2), r.text(3), r.text(4)}] = &agg{r.int(5), r.int(6), r.int(7), r.int(8)}
 		}},
 		{"SELECT id, at FROM seen WHERE at >= ?1 AND at < ?2", func(r sqliteRow) { d.seen[r.text(0)] = r.int(1) }},
 		{"SELECT id, at FROM rtk_seen WHERE at >= ?1 AND at < ?2", func(r sqliteRow) { d.rtkSeen[r.text(0)] = r.int(1) }},
-		readToolsets(d, "SELECT toolset FROM chat_hours WHERE hour >= ?1 AND hour < ?2"),
-		{"SELECT chat, toolset, min(hour) FROM chat_hours WHERE hour >= ?1 AND hour < ?2 AND tool = '' AND detail = '' GROUP BY chat, toolset ORDER BY 3", func(r sqliteRow) {
-			id, set := r.text(0), r.text(1)
-			if c := d.chats[id]; c != nil && sets[id] != "" {
-				c.grew(d.toolsets[sets[id]], d.toolsets[set], r.int(2))
-			}
-			sets[id] = set
-		}},
 	})
+	if err != nil {
+		return err
+	}
+	return readGrowth(s, d, start)
+}
+
+// readGrowth finds the chats whose tool set changed since start, and notes what
+// they were offered only later.
+func readGrowth(s *sqliteDB, d *db, start int64) error {
+	type change struct {
+		chat, old, set string
+		at             int64
+	}
+	var changes []change
+	sets := map[string]string{} // each chat's set so far
+	if err := s.query("SELECT hour, chat, toolset FROM chat_hours WHERE hour >= ? AND tool = '' AND detail = '' ORDER BY hour", func(r sqliteRow) {
+		id, set := r.text(1), r.text(2)
+		if old := sets[id]; old != "" && old != set {
+			changes = append(changes, change{id, old, set, r.int(0)})
+		}
+		sets[id] = set
+	}, start); err != nil {
+		return err
+	}
+	for _, x := range changes {
+		for _, h := range []string{x.old, x.set} {
+			if d.toolsets[h] == nil {
+				tools, err := storedToolset(s, h)
+				if err != nil {
+					return err
+				}
+				d.toolsets[h] = tools
+			}
+		}
+		if c := d.chats[x.chat]; c != nil {
+			c.grew(d.toolsets[x.old], d.toolsets[x.set], x.at)
+		}
+	}
+	return nil
 }
 
 // rowStep reads one table's rows. ?1 is the first moment to read, in Unix

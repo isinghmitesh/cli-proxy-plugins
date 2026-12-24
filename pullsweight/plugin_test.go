@@ -500,6 +500,10 @@ func TestChatHours(t *testing.T) {
 		}
 		persist(t, d, now)
 	}
+	// The clock was a day ahead.
+	if d = reopen(t, path, now.Add(-24*time.Hour)); d.exact != now.Unix()+1800-86400 {
+		t.Errorf("with the clock set right chats are exact since %d, want %d", d.exact, now.Unix()+1800-86400)
+	}
 }
 
 func TestUnreadableDatabaseIsMovedAside(t *testing.T) {

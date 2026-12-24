@@ -385,8 +385,12 @@ func expiredWeeks(t *testing.T, now, reportAt time.Time) string {
 	if e == nil {
 		return "left out"
 	}
+	return showWeeks(now, e.Weeks)
+}
+
+func showWeeks(now time.Time, weeks []expiredWeek) string {
 	var out []string
-	for _, w := range e.Weeks {
+	for _, w := range weeks {
 		s := fmt.Sprintf("%g %g/%g read %g", w.ResetAt.Sub(now).Hours(), w.UsedPercent, w.UnusedPercent, w.ReadAt.Sub(now).Hours())
 		if w.Stale {
 			s += " stale"
@@ -450,6 +454,12 @@ func TestExpired(t *testing.T) {
 			}
 			if got := report(now).Expired.Since; !got.Equal(since) {
 				t.Errorf("since %v, want %v", got, since)
+			}
+			// The history route finds the same weeks, a month at a time.
+			end, month := now.Unix()+1, int64(28*24*3600)
+			weeks := append(past(t, now, end-month, end).Weeks, past(t, now, end-2*month, end-month).Weeks...)
+			if got := showWeeks(now, weeks); got != c.want {
+				t.Errorf("history: got %q, want %q", got, c.want)
 			}
 		})
 	}

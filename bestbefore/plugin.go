@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"html"
 	"net/http"
+	"net/url"
 	"slices"
 	"sort"
 	"strings"
@@ -256,6 +257,7 @@ func registerManagement() ([]byte, error) {
 		"routes": []map[string]string{
 			{"Method": "GET", "Path": "bestbefore/ranking", "Description": "Each provider's accounts in the order new sessions get them, with the reasons."},
 			{"Method": "POST", "Path": "bestbefore/refresh", "Description": "The same answer. Also has the plugin check quota with the providers now, for each account without a reading from the last minute."},
+			{"Method": "GET", "Path": "bestbefore/history", "Description": "What each account used and where new sessions went between from and to, in Unix seconds and at most 32 days apart. Read from the history database."},
 		},
 		"resources": []map[string]string{
 			{"Path": "status", "Menu": "Best Before", "Description": "Account order page. Signs in with the management key."},
@@ -266,6 +268,7 @@ func registerManagement() ([]byte, error) {
 type mgmtRequest struct {
 	Method string
 	Path   string
+	Query  url.Values
 }
 
 type notOffered struct {
@@ -446,6 +449,8 @@ func handleManagement(body []byte, now time.Time) ([]byte, error) {
 		st.clicked = now
 		st.Unlock()
 		return jsonResponse(http.StatusOK, report(now))
+	case strings.HasPrefix(path, "/v0/management/") && strings.HasSuffix(path, "/"+pluginID+"/history"):
+		return handlePast(req.Query, now)
 	case strings.HasSuffix(path, "/plugins/"+pluginID+"/status"):
 		// Resource routes need no key, so the page is static. Its script
 		// fetches the ranking with the management key.

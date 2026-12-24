@@ -904,6 +904,100 @@ func TestUnlistedKeys(t *testing.T) {
 	}
 }
 
+// people changes the running plugin's config to these names. Each has the key
+// aliceKey or bobKey.
+func people(t *testing.T, method string, users ...string) {
+	t.Helper()
+	yml := "price_sync: false\napp_prices_db: off\nlimit_5h: 1\ndata_file: " + st.led.path + "\nusers:\n"
+	for i, name := range users {
+		yml += "  - {name: " + name + ", key: " + []string{aliceKey, bobKey}[i] + "}\n"
+	}
+	if len(users) == 0 {
+		yml += "  []\n"
+	}
+	call(t, method, map[string]any{"config_yaml": []byte(yml), "schema_version": 13})
+	stopPriceSync()
+}
+
+// own is what a teammate gets from the model list.
+func own(t *testing.T, name string) (me teammateReport, raw string) {
+	t.Helper()
+	body, err := base64.StdEncoding.DecodeString(fmt.Sprint(modelList(t, "model_list", principalFor(name), true)["Body"]))
+	if err != nil || json.Unmarshal(body, &me) != nil {
+		t.Fatalf("bad report for %s: %s", name, body)
+	}
+	return me, string(body)
+}
+
+// A new person can get the name of someone who left. Their limits and reports
+// begin when the name was added again, also after a restart and without SQLite.
+// The admin still gets the old requests, as those of someone removed.
+func TestNameUsedAgain(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		sqlite bool
+	}{{"database", true}, {"lines file", false}} {
+		t.Run(tc.name, func(t *testing.T) {
+			if had := hasSQLite(); !had {
+				t.Skip("this system has no SQLite library")
+			}
+			sqliteAvailable = tc.sqlite
+			defer func() { sqliteAvailable = true }()
+			setup(t, "")
+			empty := func(when string) {
+				t.Helper()
+				me, raw := own(t, "alice")
+				if me.Spend7d != 0 || me.Requests7d != 0 || me.Running != 0 || me.Blocked != "" || len(me.ByModel) != 0 || me.CachingSaved7d != 0 ||
+					sumCosts(me.Costs15m)+sumCosts(me.Costs1h)+sumCosts(me.Rolling5h) != 0 || strings.Contains(raw, "opus") {
+					t.Errorf("%s, the new alice gets %s", when, raw)
+				}
+				got, _ := admin(t)
+				if u := got.Users[0]; u.Name != "alice" || u.Requests7d != 0 || math.Round(got.Unlisted.Cost7d*1000) != 1100 || len(got.ByModel) != 1 {
+					t.Errorf("%s, the admin gets %d requests by %s, %+v by nobody and %+v in all", when, u.Requests7d, u.Name, got.Unlisted, got.ByModel)
+				}
+			}
+			start := time.Now()
+			intercept(t, "fairshare:alice", "running", "claude-opus-5-5")
+			cachedUsage(t, "fairshare:alice", "a1", "claude-opus-5-5", 250_000, 500_000, 0) // $1.10 of $1
+			if r := intercept(t, "fairshare:alice", "a2", "claude-opus-5-5"); r["Terminate"] != true {
+				t.Fatal("alice isn't at her limit")
+			}
+			people(t, "plugin.reconfigure", "alice", "bob")
+			if me, _ := own(t, "alice"); !near(me.Spend7d, 1.1) || me.Running != 1 {
+				t.Errorf("a config change took alice's requests: %+v", me)
+			}
+			people(t, "plugin.reconfigure", "bob")
+			time.Sleep(2 * time.Millisecond) // the times are in whole milliseconds
+			people(t, "plugin.reconfigure", "alice")
+			empty("after she is added")
+
+			// The old alice's last request ends now.
+			call(t, "usage.handle", map[string]any{"RequestID": "a3", "Provider": "claude", "Model": "claude-opus-5-5", "APIKey": "fairshare:alice", "RequestedAt": start,
+				"Detail": map[string]any{"InputTokens": 0, "OutputTokens": 1, "TotalTokens": 1}})
+			empty("after an old request ended")
+			for range 2 {
+				call(t, "plugin.shutdown", map[string]any{})
+				people(t, "plugin.register", "alice")
+				empty("after a restart")
+			}
+			if r := intercept(t, "fairshare:alice", "a4", "claude-opus-5-5"); r["Terminate"] == true {
+				t.Errorf("the old alice's use blocks the new one: %v", r)
+			}
+			usage(t, "fairshare:alice", "a4", "claude-haiku-5-5", 1_000_000, 0)
+			call(t, "plugin.shutdown", map[string]any{})
+			people(t, "plugin.register", "alice")
+			if me, raw := own(t, "alice"); me.Spend7d != 0.1 || me.Requests7d != 1 || strings.Contains(raw, "opus") {
+				t.Errorf("the new alice's own request: %s", raw)
+			}
+			if tc.sqlite {
+				if got := stored(t, st.led); len(got) != 3 || got[0].User != "alice" || got[1].User != "" || got[2].User != "alice" {
+					t.Errorf("the database holds %+v", got)
+				}
+			}
+		})
+	}
+}
+
 func TestTeamReport(t *testing.T) {
 	setup(t, "")
 	empty, fields := admin(t)

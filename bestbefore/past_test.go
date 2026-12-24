@@ -99,10 +99,8 @@ func TestHistoryRoute(t *testing.T) {
 		row("left", -29, 50, 60, hour(-28.5), hour(-28)),
 		row("old", -500, 50, 60, none, none),
 	)
-	week := storedDecision{week: -1}
 	decide := func(h float64, picked string) storedDecision {
-		week.at, week.picked = hour(h), picked
-		return week
+		return storedDecision{at: hour(h), picked: picked, week: -1}
 	}
 	if err := insertDecisions(st.historyDB, []storedDecision{decide(-300, "a"), decide(-28, "b"), decide(-27, "left"), decide(-26, ""), decide(-25, "b"), decide(-10, "a")}); err != nil {
 		t.Fatal(err)
@@ -156,6 +154,10 @@ func TestHistoryRoute(t *testing.T) {
 	// Before the first reading there is nothing but the date of it.
 	if v := past(t, now, sec(-600), sec(-550)); len(v.Accounts) != 0 || v.Since != sec(-500) || len(v.Weeks) != 0 || v.Sessions.Total != 0 || v.Sessions.Since != sec(-300) {
 		t.Errorf("before the first reading: %+v", v)
+	}
+	// While the core was off nobody has samples, but a week can end.
+	if v := past(t, now, sec(-26.5), sec(-25.6)); len(v.Accounts) != 0 || len(v.Weeks) != 1 || v.Weeks[0].Account != "a" || v.Sessions.Total != 1 {
+		t.Errorf("without samples: %+v", v)
 	}
 	// The ranking takes no window, so a page that sends one gets what it always got.
 	body, _ = json.Marshal(map[string]any{"Method": "GET", "Path": "/v0/management/bestbefore/ranking"})
@@ -443,9 +445,14 @@ func TestHistoryRouteWithoutData(t *testing.T) {
 
 	// The file is damaged while the plugin has it open.
 	execHistory(t, "PRAGMA wal_checkpoint(TRUNCATE)")
-	if err := os.WriteFile(path, []byte(strings.Repeat("no database ", 1000)), 0o600); err != nil {
+	f, err := os.OpenFile(path, os.O_WRONLY, 0)
+	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err := f.WriteString(strings.Repeat("no database ", 1000)); err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
 	refused(t, "a damaged database", now, day, 503, "Could not read the history.")
 	report(now)
 	// The next start renames it and begins a new one.
@@ -516,8 +523,9 @@ func TestHistoryRouteTakesNoLock(t *testing.T) {
 
 // TestHistoryRouteUnderLoad reads months from several goroutines while the
 // plugin polls, saves, moves to another history_file, stops and starts. Two
-// threads on one SQLite connection crash the whole process, in the plugin's
-// case the proxy, so what counts first is that this test ends at all.
+// threads on one SQLite connection crash or hang the whole process, which for
+// the plugin is the proxy. A route that shared the plugin's connection didn't
+// get through this test.
 func TestHistoryRouteUnderLoad(t *testing.T) {
 	if !hasSQLite() {
 		t.Skip("this system has no SQLite library")

@@ -156,7 +156,7 @@ func registration() map[string]any {
 				field("gate_5h", "number", defaultGate5h, "Percent of the 5-hour window at which an account takes no new sessions."),
 				field("gate_7d", "number", defaultGate7d, "Percent of the weekly window at which an account takes no new sessions."),
 				field("tie_hours", "number", defaultTieHours, "Weekly resets this close together count as a tie, and the soonest 5-hour reset wins it."),
-				field("history_file", "string", defaultHistoryFile, "The SQLite database that keeps each account's quota use and each routing decision. Nothing is deleted from it. The status page charts the last 7 days."),
+				field("history_file", "string", defaultHistoryFile, "The SQLite database that keeps each account's quota use and each routing decision. Nothing is deleted from it, and the status page can go back to any day in it."),
 			},
 		},
 		"capabilities": map[string]any{

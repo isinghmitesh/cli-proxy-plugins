@@ -586,6 +586,10 @@ CREATE INDEX IF NOT EXISTS samples_at ON samples (at);`, func(db *sqliteDB) erro
 		if got := expiredWeeks(t, now, now); got != "-20 68/32 read -21" {
 			t.Errorf("start %d: expired %q", start, got)
 		}
+		// The two samples are 9 hours apart, so there is a gap between them.
+		if v := past(t, now, now.Add(-48*time.Hour).Unix(), now.Unix()); len(v.Accounts) != 1 || len(v.Accounts[0].Samples) != 3 || showWeeks(now, v.Weeks) != "-20 68/32 read -21" {
+			t.Errorf("start %d: history %+v", start, v)
+		}
 		if err := insertDecisions(st.historyDB, []storedDecision{{at: now, week: -1}}); err != nil {
 			t.Errorf("start %d: %v", start, err)
 		}

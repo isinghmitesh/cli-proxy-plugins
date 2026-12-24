@@ -1145,9 +1145,11 @@ await test("a page opened on Month draws at once, and says when the older days c
   assert(out.find("sum").findAll(n => n.tagName === "text").some(n => n.textContent === "Couldn't load these days"));
   const says = out.find("sum").find("missing");
   assert.match(says.textContent, /^Couldn't load Nov 19 to Dec 13\. The plugin can't read the database\. Try again$/);
+  byFk(out, "again").focus();
   byFk(out, "again").listeners.click();
   await tick(20);
   assert(!out.find("sum").find("missing") && p.pastCalls.length === 2);
+  assert.equal(p.doc.activeElement, byFk(p.els["#time"], "name"), "the button is gone, and the focus isn't lost");
   // Without a database there is nothing to ask for.
   const q = await loaded(measuredAccount(() => 40), [], undefined, undefined, { "bestbefore-span": "month" });
   await tick(20);
@@ -1168,6 +1170,9 @@ await test("the arrows move by what shows, or by a day with Shift, and a past pa
   const p = await loaded(live, [], undefined, was), { out } = p, page_ = () => out.children.map(drawn).join(""), before = page_();
   assert.deepEqual([control(p, "forth").attrs["aria-disabled"], control(p, "back").attrs["aria-disabled"], control(p, "tonow").hidden], ["true", "false", true]);
   assert.deepEqual([hintAt(p, "back"), hintAt(p, "forth")], [["Previous week", "Hold Shift for one day."], ["The time shown ends now"]]);
+  setSpan(p, "day");
+  assert.deepEqual(hintAt(p, "back"), ["Previous day"], "where Shift changes nothing");
+  setSpan(p, "week");
   await move(p, "forth");
   assert.equal(shownName(p), "Last 7 days, next 7");
   await move(p, "back");
@@ -1458,6 +1463,37 @@ await test("a past card's weeks: what they lost on average, and the even pace of
   setSpan(p, "month");
   await tick(25);
   assert.match(seen(p.out.find("sum-item")), /at most 80% expired$/, "the average of two weeks, one read long before its end");
+  assert.deepEqual(svgOf(p.out, "sum").findAll(n => n.has("loss")).map(n => n.has("thin")), [true, true], "a month's bars are faint");
+});
+
+await test("where use falls, the reset decides which week a number is from, and tables end with the last reading", async () => {
+  const say = (p, t) => { byFk(p.out, "chart:sum").parent._hover.at(t * 1000); return tipOf(p.out, "sum").match(/(\d+)% Claude m/)[1] + "%"; };
+  // Two readings around 6 AM on the window's second day, and the reset beside the one that is
+  // nearer to 6 AM. Going by the nearer reading would give the other week's number.
+  for (const [before, behind, off, week, short] of [[2400, 600, 300, "60%", "80%"], [600, 2400, -300, "1%", "3%"]]) for (const span of ["week", "month"]) {
+    let six;
+    const p = await loaded(live, [], undefined, (a, b) => {
+      const r = was(a, b), m = r.body.accounts[0];
+      six = a + 30 * 3600;
+      m.samples = [[a, 60, 80], [six - before, 60, 80], [six + behind, 1, 3], [b - 300, 42, 9]];
+      m.week_resets = m.short_resets = [six + off];
+      return r;
+    });
+    setSpan(p, span);
+    // A past week, and the older days of a month at now.
+    if (span === "week") await move(p, "back"); else await tick(25);
+    assert.equal(say(p, six), week, span);
+    if (span === "month") continue;
+    assert.equal(say(p, six + off), "60%", "the week ends with what it used");
+    const rows = ["week:m", "short:m"].map(c => tableRows(p, c));
+    assert.deepEqual(rows.map(t => t.filter(r => /\b0?6:00 AM$/.test(r[0]))[1][1]), [week, short]);
+    assert.deepEqual([tableRows(p, "sum"), ...rows].map(t => t.at(-1)[1]), ["42%", "42%", "9%"]);
+  }
+  // At now, the week that runs began 6,000 minutes ago. The crosshair stops within 5 minutes
+  // of the moment asked for, which is nearer to the new week's first reading there.
+  const body = stored(measuredAccount(() => 40));
+  body.providers[0].places[0].history = [[unix(-9000), 60, 0], [unix(-6030), 60, 0], [unix(-5995), 1, 0]];
+  assert.equal(say(await loaded(body), unix(-6006)), "60%");
 });
 
 await test("a request that was taken back leaves the page waiting for the next one", async () => {

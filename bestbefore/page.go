@@ -224,7 +224,9 @@ summary{font-size:15px}details details{margin-top:12px}.choices summary{font-siz
 .sum-pick .n.m{display:flex;justify-content:space-between;gap:5px}.sum-pick .n.m>:first-child{flex:none}.sum-pick .n.m>:last-child{text-align:right}
 .lose-r .n.m .left,.sum-pick .n.gone{color:var(--x);font-weight:650}
 .keys .losek{height:8px;width:20px;border-radius:0;background:repeating-linear-gradient(135deg,var(--x) 0 3px,transparent 3px 6px)}
-.tc .loss{fill:none;stroke-width:5;opacity:.85}.tc .loss.thin{stroke-width:3;opacity:.6}
+.tc .loss{fill:none;stroke-width:5;opacity:.85}
+/* A month has about 30 of these bars, so there each is faint until its account is picked. */
+.tc .loss.thin{stroke-width:3;opacity:.2}.sum .tc.focus .loss.thin:not(.off){opacity:.85}
 .sum .tc-tablewrap{max-height:var(--list,260px)}
 .tc-brush{fill:var(--accent);fill-opacity:.13;stroke:var(--accent);stroke-opacity:.55;stroke-width:1;pointer-events:none}
 .tc-zoom{position:absolute;top:0;right:14px;z-index:5;background:var(--panel)}
@@ -593,8 +595,9 @@ function readings(x, d, older) {
   return out;
 }
 // The use at a moment, between the readings around it. It's unknown beside a
-// missing one, and at a reset it's the nearer one's.
-function interp(pts, t) {
+// missing one. Where it falls, it's the old week's up to the reset and the new one's
+// after it, or the nearer reading's when no reset is known.
+function interp(pts, t, resets = []) {
   if (!pts.length || t < pts[0][0] || t > pts[pts.length - 1][0]) return null;
   let lo = 0, hi = pts.length - 1;
   while (hi - lo > 1) { const m = (lo + hi) >> 1; if (pts[m][0] <= t) lo = m; else hi = m; }
@@ -602,7 +605,10 @@ function interp(pts, t) {
   if (t === tb) return vb;
   if (t === ta) return va;
   if (va == null || vb == null) return null;
-  if (vb < va - 1) return t - ta < tb - t ? va : vb;
+  if (vb < va - 1) {
+    const reset = resets.find(r => r > ta && r <= tb);
+    return (reset ? t <= reset : t - ta < tb - t) ? va : vb;
+  }
   return va + (vb - va) * (t - ta) / (tb - ta);
 }
 // What stands out in a line: the highest use before each reset, and where it reaches
@@ -1446,7 +1452,8 @@ const saysOf = (segs, shorts, until, loss) => t => {
 // history stays after the week has ended. Null for an account with nothing to draw.
 function lineOf(ctx, p, x) {
   const { d, now } = ctx, w = x.week || {}, run = pace(x.week, now), name = ctx.names.get(x.id), g7 = d.rules.gate_7d;
-  const hist = readings(x, d, ctx.older && ctx.older.get(x.id)).filter(q => q.t >= ctx.from), pts = hist.map(q => [q.t, q.w]), shorts = hist.map(q => [q.t, q.s]), known = pts.filter(q => q[1] != null);
+  const old = ctx.older && ctx.older.get(x.id), resets = (old ? old.week_resets.map(t => t * 1000) : []).concat(w.starts_at ? ms(w.starts_at) : []);
+  const hist = readings(x, d, old && old.samples).filter(q => q.t >= ctx.from), pts = hist.map(q => [q.t, q.w]), shorts = hist.map(q => [q.t, q.s]), known = pts.filter(q => q[1] != null);
   if (!run && !known.some(q => q[1] > 0)) return null;
   const proj = [], endV = run && run.est ? Math.min(100, run.at(run.end)) : null;
   if (endV != null) {
@@ -1457,7 +1464,7 @@ function lineOf(ctx, p, x) {
   const loss = lossOf(x, d), losing = loss && (loss.lv === "a" || loss.lv === "r") ? loss : null;
   const ahead = !run ? [] : segments(x, d, now, run.end).map(sg => losing && RANK[losing.lv] > RANK[sg.lv] ? { ...sg, lv: "x", by: "loss" } : sg);
   const segs = pastSegs(hist, g7, d.rules.gate_5h, now).concat(ahead);
-  const valueAt = t => t <= now ? interp(pts, t) : endV != null && t <= run.end ? Math.min(100, run.at(t)) : null;
+  const valueAt = t => t <= now ? interp(pts, t, resets) : endV != null && t <= run.end ? Math.min(100, run.at(t)) : null;
   const says = saysOf(segs, shorts, now, loss);
   const gems = (x.resets || []).filter(q => q.expires_at && q.action !== "scoped").map(q => ms(q.expires_at));
   const coming = [...(w.gate_at ? [{ t: ms(w.gate_at), text: name + " reaches " + g7 + "%" }] : []), ...(run ? [{ t: run.end, text: name + " resets" }] : []), ...gems.map(t => ({ t, text: name + "'s banked reset expires" }))];
@@ -1505,11 +1512,11 @@ const gapsIn = (pts, x0, now) => silences(pts, x0, now, 0).filter(q => q.from > 
 function pastLine(ctx, a) {
   const g7 = ctx.d.rules.gate_7d, name = ctx.names.get(a.id), hist = rowsAsPoints(a.samples), pts = hist.map(q => [q.t, q.w]), shorts = hist.map(q => [q.t, q.s]), known = pts.filter(q => q[1] != null);
   if (!known.length) return null;
-  const segs = pastSegs(hist, g7, ctx.d.rules.gate_5h, known[known.length - 1][0]), since = a.since * 1000;
+  const segs = pastSegs(hist, g7, ctx.d.rules.gate_5h, known[known.length - 1][0]), since = a.since * 1000, resets = a.week_resets.map(t => t * 1000);
   const [t, v] = known[known.length - 1], weeks = weeksOf(ctx.h, a);
   return { id: a.id, group: groupOf(a), label: a.label, w: {}, color: ctx.ids.get(a.id) || "var(--muted)", alt: ctx.ids.alt.has(a.id), name, pts, proj: [], first: known[0][0], endV: null, segs, gems: [], weeks,
-    coming: a.week_resets.map(t => ({ t: t * 1000, text: name + (atEnd(weeks, t * 1000) ? " resets" : " starts a new week") })), past: peaks(pts, g7, name), used: null, tag: { t, v }, top: Math.max(...known.map(q => q[1])), quiet: silences(pts, ctx.from, ctx.to, since),
-    ended: weeks.map(w => ({ t: ms(w.reset_at), v: w.used_percent ?? 0, lost: lostOf(w) })), valueAt: t => interp(pts, t), says: saysOf(segs, shorts, Infinity), missing: t => t < since ? "No data yet" : "No reading" };
+    coming: resets.map(t => ({ t, text: name + (atEnd(weeks, t) ? " resets" : " starts a new week") })), past: peaks(pts, g7, name), used: null, tag: { t, v }, top: Math.max(...known.map(q => q[1])), quiet: silences(pts, ctx.from, ctx.to, since),
+    ended: weeks.map(w => ({ t: ms(w.reset_at), v: w.used_percent ?? 0, lost: lostOf(w) })), valueAt: t => interp(pts, t, resets), says: saysOf(segs, shorts, Infinity), missing: t => t < since ? "No data yet" : "No reading" };
 }
 // Before its first account list the plugin knows nobody, so then no account is called gone.
 const groupOf = a => a.listed ? brand(a.provider) : a.early ? "Waiting for the account list" : "No longer in the pool";
@@ -1592,7 +1599,7 @@ function weekUse(ctx) {
     hoverDots: t => lines.map(l => { const v = l.valueAt(t); return v == null ? null : { v, color: l.color, key: l.id }; }).filter(Boolean),
     onDraw: () => paint(),
     label: "Weekly use of every subscription" + (past ? ". " : " in use. ") + ctx.spanText + ". " + lines.map(l => l.name + ": " + ends(l)).join(". ") + ".",
-    table: tableFrom(x0, x1, ["Time", ...lines.map(l => l.name)], hourTicks(x0, x1, x1 - x0 > 15 * D ? 1440 : x1 - x0 > 3 * D ? 720 : 120), events, cells, now),
+    table: tableFrom(x0, x1, ["Time", ...lines.map(l => l.name)], hourTicks(x0, x1, x1 - x0 > 15 * D ? 1440 : x1 - x0 > 3 * D ? 720 : 120).concat(stops.length ? stop : []), events, cells, now),
   });
   fig.style.setProperty("--list", tall + "px");
   // Picking accounts brings their lines forward and fades the others.
@@ -2077,9 +2084,9 @@ function pastChart(ctx, a, week) {
   const steps = !week && x1 - x0 > 15 * D, pts = steps ? sixHours(all, x0, x1) : all, top = Math.max(...known.map(q => q[1])), held = heldFor(all, gate);
   // An even pace starts over at each reset, and is known for the weeks that ended here.
   const weeks = week ? weeksOf(ctx.h, a) : [], ended = weeks.map(w => ({ t: ms(w.reset_at), v: w.used_percent ?? 0 }));
-  const resets = week ? a.week_resets.map(t => t * 1000) : [], paces = resets.map((t, i) => ({ from: Math.max(x0, t - 7 * D, resets[i - 1] || 0), to: t, at: s => 100 - (t - s) / (7 * D) * 100 })).filter(p => atEnd(weeks, p.to));
+  const falls = (week ? a.week_resets : a.short_resets).map(t => t * 1000), resets = week ? falls : [], paces = resets.map((t, i) => ({ from: Math.max(x0, t - 7 * D, resets[i - 1] || 0), to: t, at: s => 100 - (t - s) / (7 * D) * 100 })).filter(p => atEnd(weeks, p.to));
   const events = [...resets.map(t => ({ t, text: atEnd(weeks, t) ? "the week resets" : "a new week starts" })), ...(steps ? [] : peaks(pts, gate))].filter(e => e.t >= x0 && e.t <= x1);
-  const valueAt = t => interp(pts, t), missing = t => t < a.since * 1000 ? "No data yet" : "No reading";
+  const valueAt = t => interp(pts, t, falls), missing = t => t < a.since * 1000 ? "No data yet" : "No reading";
   const cells = (t, event) => { const v = valueAt(t); return v == null && !event ? null : [v == null ? missing(t) : fmt.pct(v)]; };
   const fig = timeChart({
     name, zoomKey: "past", group: ctx.group, height: week ? 176 : 118, pad: { l: 34, r: 14, t: week ? 18 : 10, b: 22 }, x: [x0, x1], y: [0, 100], yTicks: [0, 50],
@@ -2096,8 +2103,9 @@ function pastChart(ctx, a, week) {
     },
     hoverDots: t => { const v = valueAt(t); return [{ v, lv: levelOf(v, gate), label: fmt.pct(v) }]; },
     label: a.label + (week ? ", weekly use. " : ", 5-hour windows. ") + ctx.spanText + ". Highest " + fmt.pct(top) + (held ? ", " + duration(held) + " at the gate" : "") + ended.map(e => ", " + fmt.pct(e.v) + " used at the reset " + exact(e.t)).join("") + ".",
-    // A row for each step of a month's 5-hour chart, so its highest is in the table too.
-    table: tableFrom(x0, x1, steps ? ["6 hours from", "Highest"] : ["Time", "Used"], hourTicks(x0, x1 - (steps ? 1 : 0), x1 - x0 > 15 * D && week ? 1440 : x1 - x0 > 3 * D ? 360 : 60), events, cells, Infinity),
+    // A row for each step of a month's 5-hour chart, and one for the last reading of the
+    // others, so the highest is in the table too.
+    table: tableFrom(x0, x1, steps ? ["6 hours from", "Highest"] : ["Time", "Used"], hourTicks(x0, x1 - (steps ? 1 : 0), x1 - x0 > 15 * D && week ? 1440 : x1 - x0 > 3 * D ? 360 : 60).concat(steps ? [] : known[known.length - 1][0]), events, cells, Infinity),
   });
   return { el: fig, btn: tableButton(fig, name, a.label + ", " + (week ? "weekly use" : "5-hour windows")), says: el("span", "", el("strong", "", fmt.pct(top) + " highest"), held ? " · " + duration(held) + " at the gate" : "") };
 }
@@ -2249,7 +2257,7 @@ function step(by, oneDay) {
 }
 const arrow = (b, by, word, none) => {
   b.addEventListener("click", e => step(by, e && e.shiftKey));
-  hint(b, () => canGo(by) ? [word + " " + win.span, "Hold Shift for one day."] : [none()]);
+  hint(b, () => canGo(by) ? [word + " " + win.span, win.span !== "day" && "Hold Shift for one day."] : [none()]);
 };
 arrow(back, -1, "Previous", () => began() ? "No data before " + shortDay(began()) : "Nothing is stored to go back to");
 arrow(forth, 1, "Next", () => "The time shown ends now");
@@ -2388,7 +2396,8 @@ function holdPlace() {
     kept = window.scrollY;
   };
 }
-// Puts new content on the page, and the keyboard focus and scrolled tables back where they were.
+// Puts new content on the page, and the keyboard focus and scrolled tables back where they
+// were. The focus goes to the time control when its place is gone, as after "Try again".
 function replace(build) {
   const out = $("#out"), active = document.activeElement, fk = active && active.dataset ? active.dataset.fk : null;
   const times = () => [...out.querySelectorAll("time")], nth = times().indexOf(active);
@@ -2400,7 +2409,7 @@ function replace(build) {
   back();
   for (const t of tables()) t.scrollTop = tops.get(nameOf(t)) || 0;
   const to = !inside ? null : nth >= 0 ? times()[nth] : fk && [...out.querySelectorAll("[data-fk]")].find(e => e.dataset.fk === fk);
-  if (to) to.focus({ preventScroll: true });
+  if (inside) (to || nameButton).focus({ preventScroll: true });
   if (hinted && !hinted.isConnected) closeHint();
 }
 // The page about a past time. Everything on it is from h, the route's answer, except the
@@ -2427,7 +2436,7 @@ function renderNow(out, d, h) {
   // The numbers are from the last answer. Once a read has failed, that isn't now.
   const today = new Date(now).toDateString() === new Date(serverNow()).toDateString();
   const ctx = { d, now, ranked, ids: identities(d), names: namesOf(d), drawn: new Set(), from, to, spanText: LIVE[win.span], failed,
-    older: h && new Map(h.accounts.map(a => [a.id, a.samples])), missing: h || !needs() ? "" : failed ? "Couldn't load these days" : "Loading", nowText: lost ? "As of " + (today ? fmt.time : clock)(now) : "Now" };
+    older: h && new Map(h.accounts.map(a => [a.id, a])), missing: h || !needs() ? "" : failed ? "Couldn't load these days" : "Loading", nowText: lost ? "As of " + (today ? fmt.time : clock)(now) : "Now" };
   if (d.error) out.append(div("alert", dated(d.error_at, "Could not update the account list", "The last try"), ". " + d.error));
   if (d.history_error) out.append(div("alert", "Could not keep the full usage history on disk. " + d.history_error));
   if (!d.fetched_at) out.append(div("alert", "Waiting for the first account list. The core decides for now."));

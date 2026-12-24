@@ -372,6 +372,56 @@ func (w truth) check(t *testing.T, what string, r report, exactly bool) (open in
 	return open
 }
 
+// around checks what a report says beyond its window: the totals just before it,
+// since when there are savings, and whose computer had reported by its end.
+func (s *story) around(t *testing.T, what string, r report, from, to int64, person string) {
+	t.Helper()
+	first := map[string]int64{} // the first hour each person's computer reported on
+	note := func(id string, hour int64) {
+		if first[id] == 0 || hour*3600 < first[id] {
+			first[id] = hour * 3600
+		}
+	}
+	for _, x := range s.rtk {
+		note(x.person, x.at/3600)
+	}
+	for k := range s.saved {
+		note(k.Person, k.Hour)
+	}
+	for k := range s.ctx {
+		note(k.Person, k.Hour)
+	}
+	since := first[person]
+	if person == "" {
+		since = min(first["p1"], first["p2"])
+	}
+	if r.SavedSince != since {
+		t.Errorf("%s: savings since %d, and the truth is %d", what, r.SavedSince, since)
+	}
+	for _, p := range r.People {
+		if by := first[p.ID] != 0 && first[p.ID] < to; by != (p.SavedTokens != nil) {
+			t.Errorf("%s: %s had reported by then: %v, but saved tokens are %v", what, p.ID, by, p.SavedTokens)
+		}
+	}
+
+	begin := 2*from - to
+	want := s.truthOf(begin, from, person).exact
+	got := r.Before
+	if got == nil {
+		got = &before{}
+	}
+	if covered := begin >= s.events[0].at; covered != (got.CallsBefore != nil) {
+		t.Errorf("%s: calls are known for all of the time before: %v, but the report has %+v", what, covered, got.CallsBefore)
+	} else if covered && *got.CallsBefore != (CallsBefore{want["total calls"], want["total errors"], want["total denied"], want["total bytes"]}) {
+		t.Errorf("%s: before it %+v, and the truth is %v", what, *got.CallsBefore, want)
+	}
+	if covered := since != 0 && begin >= since; covered != (got.SavedBefore != nil) {
+		t.Errorf("%s: savings are known for all of the time before: %v, but the report has %+v", what, covered, got.SavedBefore)
+	} else if covered && *got.SavedBefore != (SavedBefore{want["rtk saved"], want["ctx kept"] / 4}) {
+		t.Errorf("%s: before it %+v, and the truth is %d and %d", what, *got.SavedBefore, want["rtk saved"], want["ctx kept"]/4)
+	}
+}
+
 // use makes d the plugin's database for one test.
 func (d *db) use(t *testing.T) *db {
 	t.Helper()
@@ -483,7 +533,11 @@ func TestPastAgainstTheTruth(t *testing.T) {
 				got := buildReport(between(from, to, "person", person), now)
 				exactly := database && from >= exactFrom
 				want := s.truthOf(from, to, person)
-				n := want.check(t, fmt.Sprintf("story %d, %s, %s", seed, moment, name), got, exactly)
+				name = fmt.Sprintf("story %d, %s, %s", seed, moment, name)
+				n := want.check(t, name, got, exactly)
+				if database {
+					s.around(t, name, got, from, to, person)
+				}
 				if got.DeadWeight != nil || got.Window.From != from || got.Window.To != to {
 					t.Errorf("window %+v, dead weight %+v", got.Window, got.DeadWeight)
 				}
@@ -509,6 +563,18 @@ func TestPastAgainstTheTruth(t *testing.T) {
 		read("after the save", true)
 		d = reopen(t, path, now).use(t)
 		read("after a restart", true)
+		// At now nothing comes later, so everything is exact, whoever recorded it.
+		for range 10 {
+			from, _, person, name := somewhere(r, start, end)
+			to := end + 3600
+			got := buildReport(between(from, to, "person", person), now)
+			name = fmt.Sprintf("story %d, now, %s", seed, name)
+			s.truthOf(from, end, person).check(t, name, got, true) // the story goes on after now
+			s.around(t, name, got, from, to, person)
+			if got.DeadWeight == nil || t.Failed() {
+				t.Fatalf("%s: dead weight %+v", name, got.DeadWeight)
+			}
+		}
 		store := d.store
 		d.store = nil
 		read("in memory only", false)
@@ -610,6 +676,59 @@ func TestPastChatsThatCameBack(t *testing.T) {
 	if r.Totals.Chats != 1 || read == nil || read.Offered != 1 || read.Defs != 140 || grep != nil {
 		t.Errorf("two hours ago: %+v, Read %+v, Grep %+v", r.Totals, read, grep)
 	}
+}
+
+// A month at now is in memory and the month before it isn't. A window a bit
+// longer than memory comes from the database, and still says all about now.
+func TestMonthsAtNow(t *testing.T) {
+	path := register(t, "")
+	now := time.Date(2026, 12, 20, 12, 30, 0, 0, time.UTC)
+	const day = 24 * time.Hour
+	restart(t, path, now.Add(-70*day))
+	for back := 70; back >= 0; back-- {
+		if back == 1 {
+			restart(t, path, now.Add(-day)) // what comes now isn't saved
+		}
+		at := now.Add(-time.Duration(back) * day)
+		person := []string{"ann", "ben"}[back%2]
+		recordAt(t, at, person, "Claude Code", at.String(), claudeTurn(at.String(), "Bash", `{"command": "ls"}`, 7, "Bash", "Edit"))
+		st.Lock()
+		err := st.db.recordReport(at, person, localReport{V: 1, S: []json.RawMessage{json.RawMessage(fmt.Sprintf("[%d, 100, 1]", at.Unix()))}})
+		st.Unlock()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	midnight := now.Unix() / 86400 * 86400
+	month := between(midnight-29*86400, midnight+86400)
+	r := buildReport(month, now)
+	if r.Totals.Calls != 30 || r.Before == nil || r.Before.CallsBefore == nil || r.Before.SavedBefore == nil || *r.Before.CallsBefore != (CallsBefore{Calls: 30, Bytes: 210}) || *r.Before.SavedBefore != (SavedBefore{RTK: 3000}) {
+		t.Errorf("a month at now: %+v, before it %+v", r.Totals, r.Before)
+	}
+	if ann := buildReport(between(midnight-29*86400, midnight+86400, "person", "ann"), now); ann.Totals.Calls != 15 || ann.Before.Calls != 15 || ann.Before.RTK != 1500 {
+		t.Errorf("ann's month: %+v, before it %+v", ann.Totals, ann.Before)
+	}
+	long := buildReport(between(now.Unix()-31*86400-3600, now.Unix()+3600), now)
+	if long.Totals.Calls != 32 || long.Totals.Chats != 32 || long.Totals.ChatsMax != 0 || long.Before == nil || long.Before.Calls != 31 {
+		t.Errorf("31 days: %+v, before them %+v", long.Totals, long.Before)
+	}
+	if a, b := string(mustJSON(t, r.DeadWeight)), string(mustJSON(t, long.DeadWeight)); a != b {
+		t.Errorf("dead weight is about now, whatever the window:\n%s\n%s", a, b)
+	}
+	if a, b := r.People[0], long.People[0]; a.LastCall == 0 || a.LastCall != b.LastCall || !a.RTKReport.Equal(b.RTKReport) {
+		t.Errorf("the last call and report are about now, whatever the window: %+v, %+v", a, b)
+	}
+
+	// Without the database a report about now has what memory knows.
+	st.Lock()
+	d := st.db
+	st.Unlock()
+	d.path, d.history = path+".gone", nil
+	alone := buildReport(month, now)
+	if alone.Totals != r.Totals || alone.Before != nil || alone.DeadWeight == nil || alone.DeadWeight.Tools != 1 {
+		t.Errorf("without the file: %+v, before %+v, dead weight %+v", alone.Totals, alone.Before, alone.DeadWeight)
+	}
+	d.path = path
 }
 
 // ask sends a report request the way the core does.

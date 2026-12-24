@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -69,6 +70,11 @@ func findRow(r report, group, key string) (*groupRow, *toolRow) {
 		return g, nil
 	}
 	return nil, nil
+}
+
+// deadSums are the tools, bytes per request, first and resent bytes.
+func deadSums(r report) [4]int64 {
+	return [4]int64{r.DeadWeight.Tools, r.DeadWeight.Request, r.DeadWeight.First, r.DeadWeight.Resent}
 }
 
 // recent writes a row's 30-day fields the way the page gets them.
@@ -256,10 +262,10 @@ func TestDeadWeight(t *testing.T) {
 		return fmt.Sprintf("idle %d+%d, last 0", chats*defSize(names...), later*defSize(names...))
 	}
 	type want struct{ group, key, recent string }
-	check := func(what string, r report, dead deadWeight, wants ...want) {
+	check := func(what string, r report, dead [4]int64, wants ...want) {
 		t.Helper()
-		if *r.DeadWeight != dead {
-			t.Errorf("%s: dead weight %+v, want %+v", what, r.DeadWeight, dead)
+		if got := deadSums(r); got != dead {
+			t.Errorf("%s: dead weight %+v, want %+v", what, got, dead)
 		}
 		for _, w := range wants {
 			g, x := findRow(r, w.group, w.key)
@@ -277,7 +283,7 @@ func TestDeadWeight(t *testing.T) {
 
 	// Alice's chat had three requests and Bob's two, so every definition both
 	// had went out in two first requests and three later ones.
-	everyone := deadWeight{4, defSize("NotebookEdit", prs, linear, gone), 2*defSize("NotebookEdit", prs) + defSize(linear, gone), 3*defSize("NotebookEdit", prs) + defSize(linear, gone)}
+	everyone := [4]int64{4, defSize("NotebookEdit", prs, linear, gone), 2*defSize("NotebookEdit", prs) + defSize(linear, gone), 3*defSize("NotebookEdit", prs) + defSize(linear, gone)}
 	wants := []want{
 		{"mcp:github", "", fmt.Sprint("used ", twoDays)},
 		{"mcp:github", issue, fmt.Sprint("used ", twoDays)},
@@ -313,15 +319,252 @@ func TestDeadWeight(t *testing.T) {
 
 	// Bob never used github, and Alice was never offered linear.
 	check("bob", buildReport(url.Values{"person": {"bob"}}, now),
-		deadWeight{6, defSize("NotebookEdit", "Skill", issue, prs, gone, linear), defSize("NotebookEdit", "Skill", issue, prs, gone, linear), defSize("NotebookEdit", "Skill", issue, prs, gone, linear)},
+		[4]int64{6, defSize("NotebookEdit", "Skill", issue, prs, gone, linear), defSize("NotebookEdit", "Skill", issue, prs, gone, linear), defSize("NotebookEdit", "Skill", issue, prs, gone, linear)},
 		want{"mcp:github", "", costs(1, 1, issue, prs, gone)}, want{"mcp:github", issue, costs(1, 1, issue)}, want{"mcp:linear", "", costs(1, 1, linear)})
 	check("alice", buildReport(url.Values{"person": {"alice"}}, now),
-		deadWeight{2, defSize("NotebookEdit", prs), defSize("NotebookEdit", prs), 2 * defSize("NotebookEdit", prs)},
+		[4]int64{2, defSize("NotebookEdit", prs), defSize("NotebookEdit", prs), 2 * defSize("NotebookEdit", prs)},
 		want{"mcp:github", "", fmt.Sprint("used ", twoDays)}, want{"mcp:github", prs, costs(1, 2, prs)}, want{"mcp:linear", "", "no row"})
 
 	restart(t, path, now)
 	if after := string(mustJSON(t, buildReport(nil, now))); after != raw {
 		t.Errorf("after a restart:\n%s\nbefore:\n%s", after, raw)
+	}
+}
+
+// lastDay is the query for the 24 hours up to now.
+func lastDay(now time.Time, more ...string) url.Values {
+	end := now.Unix()/3600*3600 + 3600
+	return between(end-86400, end, more...)
+}
+
+// The list names each unused tool, with what a page needs to decide about it.
+func TestDeadWeightList(t *testing.T) {
+	path := register(t, "")
+	now := time.Date(2026, 12, 20, 12, 30, 0, 0, time.UTC)
+	day := 24 * time.Hour
+	restart(t, path, now.Add(-50*day))
+	const issue, find, search, page, track, sentry = "mcp__github__get_issue", "mcp__linear__find", "mcp__notion__search", "mcp__notion__create-page", "mcp__tracker__search", "mcp__sentry__list"
+	n := 0
+	rec := func(back time.Duration, person, session, name string, tools ...string) {
+		t.Helper()
+		n++
+		recordAt(t, now.Add(-back), person, "Claude Code", session, claudeTurn(fmt.Sprint("t", n), name, `{}`, 5, tools...))
+	}
+	// Linear was last used 50 days ago, and is still offered.
+	rec(50*day, "alice", "old", find, "Bash", find)
+	restart(t, path, now)
+	for range 3 {
+		rec(20*day, "alice", "a", "Bash", "Bash", issue, find, search, page)
+	}
+	rec(10*day, "bob", "b", issue, "Bash", issue, search)
+	// Someone added a server an hour ago.
+	rec(time.Hour, "bob", "c", "Bash", "Bash", track)
+
+	check := func(what string) string {
+		t.Helper()
+		r := buildReport(lastDay(now), now)
+		at := func(back time.Duration) int64 { return now.Add(-back).Unix() }
+		want := []deadTool{
+			{"mcp:notion", "notion", search, "search", defSize(search), 2 * defSize(search), 2 * defSize(search), 2, 0, at(20 * day)},
+			{"mcp:notion", "notion", page, "create-page", defSize(page), defSize(page), 2 * defSize(page), 1, 0, at(20 * day)},
+			{"mcp:linear", "linear", find, "find", defSize(find), defSize(find), 2 * defSize(find), 1, at(50*day) / 3600 * 3600, at(50 * day)},
+		}
+		if got := r.DeadWeight.List; fmt.Sprint(got) != fmt.Sprint(want) {
+			t.Errorf("%s: list %+v\nwant %+v", what, got, want)
+		}
+		sent := 3*defSize(find, page) + 4*defSize(search)
+		if d := r.DeadWeight; d.Tools != 3 || d.First+d.Resent != sent || d.Request != (sent+2)/5 || d.From != at(30*day) {
+			t.Errorf("%s: %d bytes in 5 requests: %+v", what, sent, d)
+		}
+		// The new server isn't dead weight yet, and its rows say so.
+		g, x := findRow(r, "mcp:tracker", track)
+		if g == nil || !g.Idle || !g.New || !x.Idle || !x.New || x.Recent.Offered != at(time.Hour) || g.Recent.Offered != at(time.Hour) {
+			t.Errorf("%s: tracker: %+v %+v", what, g, x)
+		}
+		// A used tool has a cost too, and so does its server.
+		if x := rowOf(buildReport(between(at(29*day), at(-day)), now), "mcp:github", issue); x == nil || x.Idle || x.New || x.LastUsed != at(10*day) ||
+			x.DefFirst != 2*defSize(issue) || x.DefResent != 2*defSize(issue) || x.Recent.Offered != at(20*day) {
+			t.Errorf("%s: github: %+v", what, x)
+		}
+		if g, _ := findRow(r, "mcp:notion", ""); g == nil || g.New || g.DefFirst != defSize(page)+2*defSize(search) || g.DefResent != 2*defSize(page, search) || g.LastUsed != 0 {
+			t.Errorf("%s: notion: %+v", what, g)
+		}
+		if g, _ := findRow(r, "mcp:linear", ""); g == nil || !g.Idle || g.LastUsed != at(50*day)/3600*3600 {
+			t.Errorf("%s: linear: %+v", what, g)
+		}
+		return string(mustJSON(t, r))
+	}
+	before := check("first")
+	restart(t, path, now)
+	if after := check("after a restart"); after != before {
+		t.Errorf("after a restart:\n%s\nbefore:\n%s", after, before)
+	}
+	// Bob never had linear or notion's other tool.
+	if d := buildReport(lastDay(now, "person", "bob"), now).DeadWeight; len(d.List) != 1 || d.List[0].Key != search || d.List[0].Chats != 1 || d.Request != (defSize(search)+1)/2 {
+		t.Errorf("bob: %+v", d)
+	}
+	// Sentry's last call is 30 days ago tomorrow. The history was read before
+	// that, and has it all the same.
+	rec(29*day+12*time.Hour, "cat", "d", sentry, "Bash", sentry)
+	rec(2*day, "cat", "e", "Bash", "Bash", sentry)
+	restart(t, path, now)
+	if d := buildReport(lastDay(now), now).DeadWeight; len(d.List) != 3 {
+		t.Errorf("sentry was used in the last 30 days: %+v", d)
+	}
+	later := now.Add(23 * time.Hour)
+	flush(later)
+	if d := buildReport(lastDay(later), later).DeadWeight; len(d.List) != 4 || !slices.ContainsFunc(d.List, func(x deadTool) bool {
+		return x.Key == sentry && x.LastUsed == now.Add(-29*day-12*time.Hour).Unix()/3600*3600
+	}) {
+		t.Errorf("23 hours later sentry is dead weight, last used 30 days ago: %+v", d)
+	}
+}
+
+func rowOf(r report, group, key string) *toolRow {
+	_, x := findRow(r, group, key)
+	return x
+}
+
+// A server that someone adds and uses on in a chat of weeks is as new as in a
+// new chat.
+func TestToolAddedToAnOldChat(t *testing.T) {
+	path := register(t, "")
+	start := time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC)
+	const track = "mcp__tracker__search"
+	at := start
+	turn := func(tools ...string) {
+		t.Helper()
+		recordAt(t, at, "ann", "Claude Code", "s", claudeTurn(at.String(), "Bash", `{"command": "ls"}`, 5, tools...))
+	}
+	for range 20 {
+		turn("Bash", "Edit")
+		at = at.Add(24 * time.Hour)
+	}
+	added := at.Unix()
+	turn("Bash", "Edit", track)
+	turn("Bash") // a subagent
+	for _, again := range []bool{false, true} {
+		if again {
+			restart(t, path, at)
+		}
+		r := buildReport(lastDay(at), at)
+		if x := rowOf(r, "mcp:tracker", track); x == nil || !x.New || x.Recent.Offered != added {
+			t.Errorf("restarted %v: tracker was offered first at %d: %+v", again, added, x)
+		}
+		if x := rowOf(r, "builtin", "Edit"); x == nil || x.New || x.Recent.Offered != start.Unix() {
+			t.Errorf("restarted %v: Edit is as old as the chat: %+v", again, x)
+		}
+		if d := r.DeadWeight; d.Tools != 1 || d.List[0].Key != "Edit" {
+			t.Errorf("restarted %v: only Edit is dead weight: %+v", again, d)
+		}
+	}
+	at = at.Add(8 * 24 * time.Hour)
+	turn("Bash", "Edit", track)
+	if d := buildReport(lastDay(at), at).DeadWeight; d.Tools != 2 {
+		t.Errorf("after 8 days without a call the new tool is dead weight too: %+v", d)
+	}
+}
+
+// What a report about now says about people: whose reporter stopped, who left,
+// and who saved tokens without a request.
+func TestPeopleNow(t *testing.T) {
+	path := register(t, "")
+	now := time.Date(2026, 12, 20, 12, 30, 0, 0, time.UTC)
+	id := func(name string) string { return callerScopeFor("fairshare:" + name) }
+	call := func(name string, back time.Duration) {
+		t.Helper()
+		recordAt(t, now.Add(-back), id(name), "Claude Code", name+back.String(), claudeTurn(name+back.String(), "Bash", `{"command": "ls"}`, 5, "Bash"))
+	}
+	report := func(name string, back time.Duration, rows map[string]any) {
+		t.Helper()
+		var r localReport
+		if err := json.Unmarshal(mustJSON(t, rows), &r); err != nil {
+			t.Fatal(err)
+		}
+		st.Lock()
+		defer st.Unlock()
+		if err := st.db.recordReport(now.Add(-back), id(name), r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	hour := func(back time.Duration) int64 { return now.Add(-back).Unix() / 3600 * 3600 }
+	day := 24 * time.Hour
+	for _, name := range []string{"ann", "ben", "cat"} {
+		call(name, 2*time.Hour)
+	}
+	report("ann", 0, map[string]any{"v": 1, "s": [][]any{{hour(3 * time.Hour), 900, 2}}, "d": [][]any{{hour(3 * time.Hour), "x", 1, "git status", "r1"}, {hour(3 * time.Hour), "x", 0, "make", "r2"}}})
+	report("ben", 40*day, map[string]any{"v": 1, "s": [][]any{{hour(41 * day), 700, 2}}}) // it stopped 40 days ago
+	report("dan", 0, map[string]any{"v": 1, "s": [][]any{{hour(5 * time.Hour), 50, 1}}})  // no request through the proxy
+
+	r := buildReport(lastDay(now, "name", "ann", "name", "ben", "former", "cat", "former", "ann"), now)
+	got := map[string]personRow{}
+	for _, p := range r.People {
+		got[p.ID] = p
+	}
+	ann, ben, cat, dan := got[id("ann")], got[id("ben")], got[id("cat")], got[id("dan")]
+	if ann.Name != "ann" || !ann.Known || ann.Former || ann.RTKReport.Unix() != now.Unix() || ann.LastCall != hour(2*time.Hour) || ann.RTKShare != 0.5 || ann.RTKCommands != 2 || *ann.SavedTokens != 900 {
+		t.Errorf("ann: %+v", ann)
+	}
+	if ben.RTKReport.Unix() != now.Add(-40*day).Unix() || ben.LastCall != hour(2*time.Hour) || ben.SavedTokens == nil || *ben.SavedTokens != 0 || ben.RTKCommands != 0 {
+		t.Errorf("ben's reporter stopped 40 days ago: %+v", ben)
+	}
+	if cat.Name != "cat" || !cat.Known || !cat.Former || cat.SavedTokens != nil || !cat.RTKReport.IsZero() {
+		t.Errorf("cat left: %+v", cat)
+	}
+	if dan.Calls != 0 || dan.Chats != 0 || dan.SavedTokens == nil || *dan.SavedTokens != 50 || dan.LastCall != 0 {
+		t.Errorf("dan saved tokens without a request: %+v", dan)
+	}
+	if r.SavedSince != hour(41*day) || buildReport(lastDay(now, "person", id("ann")), now).SavedSince != hour(3*time.Hour) {
+		t.Errorf("savings since %d", r.SavedSince)
+	}
+	// A page older than 0.5.0 gets none of this.
+	raw := string(mustJSON(t, buildReport(nil, now)))
+	for _, field := range []string{"window", "saved_since", "chats_exact_since", "before", "hours\":[[1797750000,900", "list", "last_call", "rtk_commands", "started_at", "first_offered", "def_first_bytes"} {
+		if strings.Contains(raw, field) {
+			t.Errorf("the answer to a range has %s: %s", field, raw)
+		}
+	}
+	// A range has always forgotten a reporter after 30 days. The new answer
+	// doesn't, also after a restart.
+	restart(t, path, now)
+	for _, p := range buildReport(nil, now).People {
+		if p.ID == id("ben") && (!p.RTKReport.IsZero() || p.SavedTokens != nil) {
+			t.Errorf("a range has ben's report from 40 days ago: %+v", p)
+		}
+	}
+	if !slices.ContainsFunc(buildReport(lastDay(now), now).People, func(p personRow) bool {
+		return p.ID == id("ben") && p.RTKReport.Equal(ben.RTKReport)
+	}) {
+		t.Error("ben's last report is gone after a restart")
+	}
+	// That day in November, ben's computer had reported, and ann's and dan's hadn't.
+	past := buildReport(between(hour(41*day), hour(41*day)+86400), now)
+	if len(past.People) != 1 || past.People[0].ID != id("ben") || *past.People[0].SavedTokens != 700 || !past.People[0].RTKReport.IsZero() || past.People[0].LastCall != 0 {
+		t.Errorf("in November: %+v", past.People)
+	}
+}
+
+// Read and read are two tools of two agents, and the rows say whose.
+func TestAgentsOfLikeNames(t *testing.T) {
+	path := register(t, "")
+	now := time.Date(2026, 12, 20, 12, 30, 0, 0, time.UTC)
+	yesterday := now.Add(-24 * time.Hour)
+	for i, x := range []struct{ client, tool string }{{"Claude Code", "Read"}, {"OpenCode", "read"}, {"my-agent", "read"}, {"Claude Code", "Glob"}} {
+		tools := []string{"Read", "Glob", "Bash"}
+		if x.client != "Claude Code" {
+			tools = []string{"read", "bash"}
+		}
+		recordAt(t, yesterday, "p", x.client, x.client, claudeTurn(fmt.Sprint("t", i), x.tool, `{}`, 5, tools...))
+	}
+	restart(t, path, now)
+	day := yesterday.Unix() / 86400 * 86400
+	for what, q := range map[string]url.Values{"now": between(day, day+2*86400), "yesterday": between(day, day+86400)} {
+		r := buildReport(q, now)
+		for key, want := range map[string]string{"Read": "Claude Code", "read": "OpenCode, my-agent", "Bash": "Claude Code", "bash": "OpenCode, my-agent", "Glob": ""} {
+			if x := rowOf(r, "builtin", key); x == nil || x.Agent != want {
+				t.Errorf("%s: %s belongs to %q: %+v", what, key, want, x)
+			}
+		}
 	}
 }
 
@@ -343,7 +586,7 @@ func TestDeadWeightSkipsWhatItCannotSee(t *testing.T) {
 	recordAt(t, now, "p", "Codex", "x", codex)
 	recordAt(t, now, "p", "some-app", "y", codex) // Codex inside another app
 	r := buildReport(nil, now)
-	if *r.DeadWeight != (deadWeight{}) {
+	if deadSums(r) != [4]int64{} {
 		t.Errorf("nothing here is known to be unused: %+v", r.DeadWeight)
 	}
 	want := map[string]string{"exec": "unsure", "web_search": "unsure", "collaboration": "unsure", "mcp__t3_code": "unsure", "wait": fmt.Sprint("used ", now.Unix())}
@@ -366,7 +609,7 @@ func TestDeadWeightSkipsWhatItCannotSee(t *testing.T) {
 	// it writes the name with _, and may have used t3-code.
 	recordAt(t, now, "p", "Claude Code", "z", claudeTurn("", "", "", 0, "mcp__my-docs__search", "mcp__t3-code__delegate_task", "mcp__github__get_issue"))
 	r = buildReport(nil, now)
-	if n := defSize("mcp__github__get_issue"); *r.DeadWeight != (deadWeight{1, n, n, 0}) {
+	if n := defSize("mcp__github__get_issue"); deadSums(r) != [4]int64{1, n, n, 0} {
 		t.Errorf("only github is unused: %+v", r.DeadWeight)
 	}
 	if g, x := findRow(r, "mcp:my-docs", "mcp__my-docs__search"); recent(g.Recent) != fmt.Sprint("used ", now.Unix()) || recent(x.Recent) != recent(g.Recent) {

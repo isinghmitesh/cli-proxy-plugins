@@ -31,32 +31,43 @@ type asked struct {
 	recent  int64             // when the last 30 days began, for what the report says about now
 	person  string            // the one the viewer picked, or empty
 	names   map[string]string // Fair Share people by caller scope
+	former  map[string]string // the same for people who left
 	health  health
-	unsaved *db // the start of a report from the database
+	history *history // empty without a database
+	before  *db      // the hours just before the window, if memory doesn't have them
+	unsaved *db      // the start of a report from the database
 }
 
 // answerReport answers GET /v0/management/pullsweight/report. Query: from and
 // to are Unix seconds; person is a caller scope from people[].id; each name is a
-// Fair Share person, which the core knows only by a hash of their name. A page
-// older than 0.5.0 sends range and tz instead of from and to.
+// Fair Share person, which the core knows only by a hash of their name, and
+// each former is one who left. A page older than 0.5.0 sends range and tz
+// instead of from and to.
 func answerReport(q url.Values, now time.Time) (report, error) {
 	w, err := windowOf(q, now)
 	if err != nil {
 		return report{}, err
 	}
-	a := &asked{w: w, now: now, recent: now.Add(-memorySpan).Unix(), person: q.Get("person"), names: map[string]string{}}
+	a := &asked{w: w, now: now, recent: now.Add(-memorySpan).Unix(), person: q.Get("person"), names: byScope(q["name"]), former: byScope(q["former"]), history: &history{}}
 	if w.rng != "" {
 		a.recent = rangeStart("30d", now, q.Get("tz")).Unix() // the days its page shows
-	}
-	for _, n := range q["name"] {
-		if n = strings.TrimSpace(n); n != "" {
-			a.names[callerScopeFor("fairshare:"+n)] = n
-		}
+	} else {
+		a.lookBack()
 	}
 	if out, ok, err := a.fromMemory(); ok || err != nil {
 		return out, err
 	}
 	return a.fromDatabase()
+}
+
+func byScope(names []string) map[string]string {
+	out := map[string]string{}
+	for _, n := range names {
+		if n = strings.TrimSpace(n); n != "" {
+			out[callerScopeFor("fairshare:"+n)] = n
+		}
+	}
+	return out
 }
 
 // fromMemory answers for now, or for any time in the last 30 days on a system
@@ -71,6 +82,9 @@ func (a *asked) fromMemory() (out report, ok bool, err error) {
 		return out, false, errStopping
 	}
 	a.health = health{Scanned: st.scanned, Dropped: dropped.Load(), Failed: st.failed, LastError: st.lastErr, LastErrorAt: st.lastErrAt, SaveError: st.saveErr, DataFile: st.cfg.dataFile}
+	if a.w.rng == "" {
+		a.health.StartedAt, a.health.SaveErrorAt = st.started, st.saveErrAt
+	}
 	held := a.w.rng != "" || a.w.start >= d.from
 	switch {
 	case a.w.live && (held || d.store == nil), d.store == nil && held:
@@ -99,7 +113,7 @@ func (a *asked) fromDatabase() (report, error) {
 // worth, so the copy takes microseconds. The caller holds st.
 func (d *db) unsaved() *db {
 	o := newDB(d.path)
-	o.since, o.exact, o.from, o.reported, o.chatHours = d.since, d.exact, d.from, maps.Clone(d.reported), map[chatHour]string{}
+	o.since, o.exact, o.reported, o.reports, o.chatHours = d.since, d.exact, maps.Clone(d.reported), maps.Clone(d.reports), map[chatHour]string{}
 	for _, keys := range []dirtySet{d.writing, d.dirty} {
 		copyRows(o.hours, d.hours, keys.hours, func(a *agg) *agg { c := *a; return &c })
 		copyRows(o.denials, d.denials, keys.denials, func(n int64) int64 { return n })
@@ -141,7 +155,8 @@ var readPast = func(d *db, w window) error {
 		return err
 	}
 	from, to := w.start*3600, w.end*3600
-	if err := readHours(s, d, from, to); err != nil {
+	d.from = w.before().start // these hours are for the totals before the window
+	if err := readHours(s, d, d.from*3600, to); err != nil {
 		return err
 	}
 	if d.exact > from {

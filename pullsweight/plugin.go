@@ -50,6 +50,8 @@ var st = struct {
 	lastErr    string
 	lastErrAt  time.Time
 	saveErr    string
+	saveErrAt  time.Time // when saving began to fail
+	started    time.Time // when the core loaded the plugin, so when scanned began
 }{}
 
 // dropped counts requests skipped because the queue was full, and queued
@@ -127,6 +129,9 @@ func configure(body []byte) ([]byte, error) {
 	st.Lock()
 	st.cfg = cfg
 	st.configured = true
+	if st.started.IsZero() {
+		st.started = time.Now()
+	}
 	st.Unlock()
 	startWorker()
 	return okEnvelope(registration(min(req.SchemaVersion, maxSchema)))
@@ -390,10 +395,14 @@ func (d *db) save(now time.Time) {
 	st.Lock()
 	defer st.Unlock()
 	d.finish(b, err, now)
-	if err != nil {
+	switch {
+	case err == nil:
+		st.saveErr, st.saveErrAt = "", time.Time{}
+	case st.saveErr == "":
+		st.saveErrAt = now
+		fallthrough
+	default:
 		st.saveErr = err.Error()
-	} else {
-		st.saveErr = ""
 	}
 }
 

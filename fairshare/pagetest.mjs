@@ -22,11 +22,14 @@ function matches(n, sel) {
     return !chain.length;
   });
 }
+// The page draws a chart once its box has a size.
+class Sized { constructor(draw) { this.draw = draw; } observe(box) { box.clientWidth = 800; this.draw(); } }
 // The element that last took focus, and the page's document.
 let focused = null, doc = null;
 class Node_ {
   constructor(tag) { this.tagName = tag; this.children = []; this.style = {}; this.hidden = false; this.own = ""; this.listeners = {}; this.parent = null; }
-  setAttribute(name, value) { this[name] = String(value); }
+  // A style stays an object, so the page can set one part of it later.
+  setAttribute(name, value) { this[name] = name === "style" ? new String(value) : String(value); }
   getAttribute(name) { const v = this[name] ?? this[{ tabindex: "tabIndex", class: "className" }[name]]; return v === undefined ? null : String(v); }
   removeAttribute(name) { delete this[name]; if (name === "tabindex") delete this.tabIndex; }
   get textContent() { return this.own + this.children.map(c => c.textContent).join(""); }
@@ -65,11 +68,11 @@ class Node_ {
   querySelectorAll(s) { return all(this, n => n !== this && n.matches(s)); }
   querySelector(s) { return this.querySelectorAll(s)[0] || null; }
 }
-function makeEnv({ timers = false, follows = false, stored, usageStatus = 200, putStatus = 200, weakEtag = false, conflict = false, users, me, accepted = true, prices, prefs = {}, framed = false, sized, top = {}, last, fullStorage = false, now = Date.now(), hidden = false, faults = {} }) {
+function makeEnv({ timers = false, follows = false, stored, usageStatus = 200, putStatus = 200, weakEtag = false, conflict = false, users, me, accepted = true, prices, prefs = {}, framed = false, sized = Sized, session = {}, top = {}, last, fullStorage = false, now = Date.now(), hidden = false, faults = {} }) {
   // The page's clock. Tests move it.
   const clock = { now };
   class Clock extends Date { constructor(...a) { super(...(a.length ? a : [clock.now])); } static now() { return clock.now; } }
-  // faults says what requests do, by path: "down", an HTTP status, a promise to
+  // faults says what requests do, by path: "down", an HTTP status, { status, error }, a promise to
   // wait for, { body: promise } to answer and send the body later, or "hang" to
   // never answer.
   const ids = {}, hanging = [];
@@ -98,6 +101,7 @@ function makeEnv({ timers = false, follows = false, stored, usageStatus = 200, p
       createElementNS: (ns, tag) => new Node_(tag),
     },
     localStorage: { getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { if (fullStorage) throw new Error("QuotaExceededError"); store[k] = String(v); }, removeItem: k => { delete store[k]; } },
+    sessionStorage: { getItem: k => session[k] ?? null, setItem: (k, v) => { session[k] = String(v); }, removeItem: k => { delete session[k]; } },
     location: { origin: "http://127.0.0.1:8317", host: "127.0.0.1:8317", pathname: "/v0/resource/plugins/fairshare/usage", href: "http://127.0.0.1:8317/v0/resource/plugins/fairshare/usage" },
     fetch: async (path, opts = {}) => {
       calls.push({ path, method: opts.method || "GET", ifMatch: opts.headers?.["If-Match"], auth: opts.headers?.Authorization, usage: opts.headers?.["X-Fairshare-Usage"], body: opts.body });
@@ -105,6 +109,7 @@ function makeEnv({ timers = false, follows = false, stored, usageStatus = 200, p
       const fault = faults[path];
       if (fault === "down") throw new TypeError("Failed to fetch");
       if (typeof fault === "number") return resp(fault, { error: "bad" });
+      if (fault?.status) return resp(fault.status, { error: fault.error });
       if (fault === "hang") await new Promise((_, stop) => hanging.push({ ends: opts.signal.ends, stop }));
       await fault;
       // The plugin answers a Fair Share key's model-list request with that
@@ -139,7 +144,7 @@ function makeEnv({ timers = false, follows = false, stored, usageStatus = 200, p
   // Lets time pass the way a browser does, with a tick each second.
   const pass = async ms => { for (const end = clock.now + ms; clock.now < end;) { clock.now = Math.min(end, clock.now + 1000); due(); for (const h of hanging) if (h.ends <= clock.now) h.stop(new Error("timed out")); handlers.tick(); await flush(); } };
   doc = env.document;
-  return { env, ids, calls, handlers, cfg, store, media, copied, clock, pass, faults };
+  return { env, ids, calls, handlers, cfg, store, session, media, copied, clock, pass, faults };
 }
 async function run(name, opts, check, { asIs } = {}) {
   focused = null;
@@ -155,7 +160,7 @@ const MK = JSON.stringify({ state: { managementKey: "mgmt-key-123" }, version: 0
 
 const flush = () => new Promise(r => setImmediate(r));
 // Times and dates the way the page writes them, in this computer's language.
-const local = (t, o) => new Date(t).toLocaleString(undefined, o), HM = { hour: "2-digit", minute: "2-digit" };
+const local = (t, o) => new Date(t).toLocaleString(undefined, o).replace(/(\d)\s(?=\p{L})/gu, "$1\u00a0"), HM = { hour: "2-digit", minute: "2-digit" };
 const hm = t => local(t, HM), weekday = t => local(t, { weekday: "short" }), weekdayTime = t => local(t, { weekday: "short", ...HM });
 const brief = t => new Date(t).toDateString() === new Date(T0).toDateString() ? hm(t) : weekdayTime(t);
 const shortDate = t => local(t, { month: "short", day: "numeric" }), fullDate = t => local(t, { weekday: "short", month: "short", day: "numeric" });
@@ -286,6 +291,8 @@ await run("name with a space gets a message", { stored: MK }, async ({ ids, call
   assert(!calls.some(c => c.method === "PUT"), "should not save");
 });
 
+const signIn = async (ids, key, admin = false) => { ids.key.value = key; ids.admin.checked = admin; ids.signin.listeners.submit({ preventDefault() {} }); await flush(); await flush(); };
+
 const byTag = (ids, tag) => ids.out.find(n => n.tagName === tag);
 const seriesUser = (name, multiplier) => ({
   name, as_of_ms: 1700000250000, costs_15m: Array(97).fill(multiplier), requests_15m: Array(97).fill(10 * multiplier), series_end_ms: 1700000400000, bucket_seconds: 600,
@@ -294,12 +301,18 @@ const seriesUser = (name, multiplier) => ({
   spend_7d: 50 * multiplier, requests_7d: 500 * multiplier, limit_7d: 200
 });
 const team = [seriesUser("alice", 1), seriesUser("bob", 2)];
-const slider = ids => ids.out.find(n => n.type === "range");
-
-const day = node => node.find(n => n.className === "day");
-const line = node => day(node).find(n => n.tagName === "polyline").points.split(" ");
-const bars = (node, cls = "trace") => day(node).find(n => n.className === cls).find(n => n.tagName === "svg").children;
-const hours = node => day(node).find(n => n.type === "range");
+// The chart in a part of the page: its box, what the box says about the moment it is on, its
+// tooltip, its keys, and what it draws.
+const boxIn = node => node.find(n => n.className === "tc-box"), tipIn = node => node.find(n => n.className === "tip");
+const says = node => boxIn(node)["aria-valuetext"], drawing = node => boxIn(node).children[0];
+const press = (node, ...keys) => { for (const key of keys) boxIn(node).onkeydown({ key, preventDefault() {} }); };
+const point = (node, type, x, pointerType = "mouse") => drawing(node)["on" + type]({ clientX: 10 + x, pointerType, button: 0 });
+const use = ids => ids.out.find(n => n.className === "use");
+const barsIn = node => all(drawing(node), n => n.class === "bar"), rects = bar => bar.children.filter(n => n.tagName === "rect");
+const line = node => drawing(node).find(n => n.tagName === "polyline").points.split(" ").map(p => p.split(",").map(Number));
+const texts = node => all(drawing(node), n => n.tagName === "text").map(n => n.text);
+// The overview's 24 bars are hours by the clock: 23 whole ones, and the quarters so far.
+const quarters = t => 92 + Math.ceil(new Date(t).getMinutes() / 15);
 const people = ids => ids.out.find(n => n.className === "people").children.slice(1);
 
 const fast = { ...team[0], spend_5h: 30, limit_5h: 40, dollars_per_hour: 20, projected_5h_ms: 1700002050000 };
@@ -345,141 +358,164 @@ await run("teammate sees their own pace in every chart view", { me: fast }, asyn
 });
 
 await run("daily totals share a dollar scale and stay visible when filtering", { stored: MK, users: team }, async ({ ids }) => {
-  const [alice, bob] = people(ids);
-  assert(button(ids, "24h")["aria-pressed"] === "true" && day(ids.out).text.includes("$291.00"), "default team total");
-  assert(line(alice)[0] === "0,100" && line(alice).at(-1) === "100,50" && line(bob).at(-1) === "100,0", "independent scales");
-  assert(day(alice).text.includes("$97.00") && day(bob).text.includes("$194.00"), "daily totals");
+  const [alice, bob] = people(ids), n = quarters(team[0].as_of_ms), high = node => 47 - line(node).at(-1)[1];
+  assert(button(ids, "24h")["aria-pressed"] === "true" && use(ids).text.includes("Last 24 hours $" + 3 * n + ".00"), "default team total: " + use(ids).text.slice(0, 200));
+  assert(line(alice)[0][1] === 47 && Math.abs(high(bob) - 2 * high(alice)) < .3 && high(bob) > 22, "independent scales: " + high(alice) + " " + high(bob));
+  assert(alice.text.includes("$" + n + ".00") && bob.text.includes("$" + 2 * n + ".00"), "daily totals");
   const picker = byTag(ids, "select");
   picker.value = "bob"; picker.onchange();
-  assert(day(ids.out).text.includes("$194.00") && people(ids).length === 2, "filter affected the people list");
+  assert(use(ids).text.includes("Last 24 hours $" + 2 * n + ".00") && people(ids).length === 2, "filter affected the people list");
 });
 
-await run("the 24-hour chart shows dollars and requests per local hour as bars", { stored: MK, users: team }, async ({ ids }) => {
-  const overview = day(ids.out), s = hours(overview), area = s.parent;
-  const spend = overview.find(n => n.className === "trace"), costs = bars(ids.out);
-  assert(costs.length === s.max + 1 && costs.every(r => r.tagName === "rect") && !overview.find(n => n.tagName === "polyline"), "one dollar bar per hour, no running total");
-  assert(spend.text === "$0$7.5$15" && Math.abs(Number(costs[1].height) - 80) < 1e-9, "dollar scale: " + spend.text + ", " + costs[1].height);
-  assert(shown(overview).includes("Use at API prices per hourLast 24 hours $291.00"), "heading: " + shown(overview));
-  assert(bars(people(ids)[0]).every(n => n.tagName !== "rect"), "the people rows changed");
-  const requests = overview.find(n => n.className === "trace volume"), rects = bars(ids.out, "trace volume");
-  const label = overview.find(n => n.className === "line volume").find(n => n.tagName === "output");
-  const [spendBand, barBand] = [overview, requests].map(node => node.find(n => n.className === "hour"));
-  assert(area.className === "plots" && area.children.includes(requests), "bars share the hover area");
-  assert(rects.length === s.max + 1 && rects.every(r => r.tagName === "rect"), "one bar per hour: " + rects.length);
-  assert(requests.text === "0150" && Math.abs(Number(rects[1].height) - 80) < 1e-9, "request scale: " + requests.text + ", " + rects[1].height);
-  assert(label.text === "Per hour" && barBand.hidden, "initial state");
-  area.onpointermove({ clientX: 130 });
-  assert(label.text === "120 requests" && s["aria-valuetext"].endsWith(", $12.00, 120 requests"), "hover: " + s["aria-valuetext"]);
-  assert(!barBand.hidden && barBand.style.left === spendBand.style.left && barBand.style.width === spendBand.style.width, "bands differ");
-  area.onpointerleave({ pointerType: "mouse" });
-  assert(label.text === "Per hour" && barBand.hidden && spendBand.hidden, "leave");
-  assert(people(ids).every(p => !p.find(n => n.className === "trace volume")), "people rows have no request bars");
+await run("the 24-hour chart stacks the people of each local hour, over its requests", { stored: MK, users: team }, async ({ ids }) => {
+  const node = use(ids), bars = barsIn(node), near = (a, b) => Math.abs(a - b) < 1e-9;
+  assert(bars.length === 24 && bars.every(b => rects(b).length === 3), "a bar per hour with alice, bob and the requests: " + bars.length);
+  // An hour is $12 of 15: bob's $8 at the bottom, then alice's $4, with a line of a pixel between them.
+  const [bob, alice, requests] = rects(bars[1]).map(r => ({ fill: r.fill, y: +r.y, height: +r.height }));
+  assert(bob.fill === "var(--c2)" && alice.fill === "var(--c1)" && near(bob.height, 160 * 8 / 15 - 1) && near(alice.height, 160 * 4 / 15 - 1) && near(alice.y + alice.height + 1, bob.y), "the stack: " + JSON.stringify([bob, alice]));
+  assert(requests.fill === "var(--volume)" && near(requests.height, 48 * 120 / 150), "requests: " + JSON.stringify(requests));
+  for (const t of ["$0", "$7.5", "$15", "0", "150", "Requests per hour", "Now"]) assert(texts(node).includes(t), "no " + t + ": " + texts(node));
+  assert(shown(node).startsWith("Use at API prices per hourLast 24 hours $"), "heading: " + shown(node));
+  assert(!node.find(n => n.tagName === "polyline") && people(ids).every(p => !drawing(p).find(n => n.class === "bar")), "bars and lines are mixed up");
+  // The running hour is lighter and says so.
+  assert(bars.every((b, i) => b.opacity === (i < 23 ? "1" : "0.5")) && says(node).includes(" to now, so far, $"), "the hour that isn't over: " + says(node));
+  point(node, "pointermove", 400);
+  const [when, sum, first, second] = tipIn(node).children.map(c => c.text);
+  assert(!tipIn(node).hidden && /, .* to /.test(when) && sum === "$12.00, 120 requests" && first === "$8.00bob" && second === "$4.00alice", "hover: " + tipIn(node).text);
+  point(node, "pointerleave");
+  assert(tipIn(node).hidden, "leave");
+});
+await run("after a hover the chart is back on the running hour, where the arrow keys begin", { stored: MK, users: team }, async ({ ids, handlers }) => {
+  for (const node of [use(ids), people(ids)[0]]) {
+    const start = says(node);
+    assert(start.includes("to now, so far"), "it starts at " + start);
+    point(node, "pointermove", 300);
+    assert(says(node) !== start, "the hover says nothing");
+    point(node, "pointerleave");
+    assert(says(node) === start, "a screen reader would hear " + says(node));
+    press(node, "ArrowLeft");
+    const before = says(node);
+    press(node, "ArrowRight");
+    assert(before !== start && says(node) === start, "the arrows began somewhere else: " + before);
+    press(node, "ArrowLeft", "Escape");
+    assert(tipIn(node).hidden && says(node) === start, "Escape");
+    // The page scrolls under a mouse that rests, and WebKit calls that a move.
+    handlers.pointermove({ clientX: 310, pointerType: "mouse" });
+    point(node, "pointermove", 300);
+    assert(tipIn(node).hidden && says(node) === start, "a mouse that rests isn't pointing at the chart");
+    handlers.pointermove({ clientX: 311, pointerType: "mouse" });
+  }
+});
+await run("dragging zooms the use chart to whole bars, and a refresh keeps the zoom", { stored: MK, users: team }, async ({ ids, api }) => {
+  const reset = () => use(ids).find(n => n.text === "Reset zoom");
+  assert(reset().hidden, "zoomed at the start");
+  point(use(ids), "pointerdown", 300); point(use(ids), "pointermove", 420); point(use(ids), "pointerup", 420);
+  // 120 of 752 pixels are close to 4 hours, so the bars become quarters of an hour.
+  const n = barsIn(use(ids)).length;
+  assert(!reset().hidden && n >= 16 && n <= 20 && texts(use(ids)).includes("Requests per 15 minutes"), n + " bars: " + texts(use(ids)));
+  await api.refresh();
+  assert(!reset().hidden && barsIn(use(ids)).length === n, "the refresh lost the zoom");
+  drawing(use(ids)).ondblclick();
+  assert(reset().hidden && barsIn(use(ids)).length === 24, "double click");
 });
 
-await run("local hours support hover, tap, arrows and partial hours",{ stored: MK, users: team }, async ({ ids }) => {
-  const alice = people(ids)[0], s = hours(alice), tip = day(alice).find(n => n.tagName === "output");
-  const now = new Date(team[0].as_of_ms), hour = now.getHours();
-  const sharp = h => new Date(now).setHours(h, 0, 0, 0), clock = h => hm(sharp(h)), from = h => weekday(sharp(h)) + " " + clock(h);
-  const current = Math.ceil(now.getMinutes() / 15);
-  assert(s.max === 24 && s.ariaLabel.includes("alice") && tip.hidden, "initial state");
-  const trace = s.parent;
-  trace.onpointermove({ clientX: 250 });
-  assert(!tip.hidden && tip.text === from(hour) + " to now · $" + current + ".00", "latest: " + tip.text);
-  trace.onpointerleave({ pointerType: "mouse" });
+await run("local hours support hover, tap, arrows and partial hours", { stored: MK, users: team }, async ({ ids }) => {
+  const alice = people(ids)[0], tip = tipIn(alice);
+  const now = new Date(team[0].as_of_ms), hour = now.getHours(), sharp = h => new Date(now).setHours(h, 0, 0, 0);
+  const whole = h => fullDate(sharp(h)) + ", " + hm(sharp(h)) + " to " + hm(sharp(h + 1)), current = quarters(now) - 92;
+  assert(boxIn(alice)["aria-label"].startsWith("alice, ") && tip.hidden, "initial state");
+  const latest = fullDate(sharp(hour)) + ", " + hm(sharp(hour)) + " to now, so far";
+  point(alice, "pointermove", 799);
+  assert(!tip.hidden && tip.text === latest + "$" + current + ".00, " + 10 * current + " requests", "latest: " + tip.text);
+  point(alice, "pointerleave");
   assert(tip.hidden, "tooltip stayed open");
-  trace.onpointerdown({ clientX: 130, preventDefault() {} });
-  assert(tip.text === from(hour - 12) + " to " + clock(hour - 11) + " · $4.00", "tap: " + tip.text);
-  s.value = "23"; s.oninput();
-  assert(s["aria-valuetext"] === from(hour - 1) + " to " + clock(hour) + ", $4.00", "keyboard: " + s["aria-valuetext"]);
-  s.value = "0"; s.oninput();
-  assert(tip.text === weekdayTime(now - 864e5) + " to " + clock(hour + 1) + " · $" + (5 - current) + ".00", "oldest: " + tip.text);
-  s.onblur();
+  point(alice, "pointerdown", 380, "touch"); point(alice, "pointerup", 380, "touch"); point(alice, "pointerleave", 380, "touch");
+  assert(!tip.hidden && tip.text === whole(hour - 12) + "$4.00, 40 requests", "a tap stays: " + tip.text);
+  press(alice, "End", "ArrowLeft");
+  assert(says(alice) === whole(hour - 1) + ", $4.00, 40 requests", "keyboard: " + says(alice));
+  press(alice, "Home");
+  assert(tip.text === whole(hour - 23) + "$4.00, 40 requests", "oldest: " + tip.text);
+  press(alice, "ArrowLeft");
+  assert(tip.text.startsWith(whole(hour - 23)), "past the first hour");
+  boxIn(alice).onblur();
   assert(tip.hidden, "blur");
-  const labels = day(ids.out).find(n => n.className === "axis").children;
-  assert(labels.length >= 5 && labels.slice(0, -1).every(n => /\d:00/.test(n.text)), "axis missed whole hours");
+  const hours = texts(use(ids)).filter(t => /\d:\d\d/.test(t));
+  assert(hours.length >= 5 && hours.every(t => /\d:00/.test(t)), "axis missed whole hours: " + hours);
 });
 
 const onHour = new Date(1700002800000);
 onHour.setMinutes(0);
-await run("a day ending on the hour has 24 intervals and no empty lead", { stored: MK,
+await run("a day read on the hour has 24 intervals and no empty lead", { stored: MK,
   users: [{ ...team[0], as_of_ms: onHour.getTime(), costs_15m: [0, ...Array(96).fill(.001)] }] }, async ({ ids }) => {
-  const s = slider(ids);
-  assert(s.max === 23 && s["aria-valuetext"].endsWith("to now, <$0.01, 40 requests"), "boundary hour");
-  assert(bars(ids.out).length === 24 && line(people(ids)[0]).length === 25 && day(ids.out).text.includes("$0.10"), "lost sub-cent spend");
+  assert(barsIn(use(ids)).length === 24 && line(people(ids)[0]).length === 25, "intervals");
+  press(use(ids), "Home");
+  assert(says(use(ids)).endsWith("<$0.01, 40 requests, alice <$0.01"), "the first hour: " + says(use(ids)));
+  // 23 whole hours of $0.004. The next one has just begun.
+  assert(use(ids).text.includes("Last 24 hours $0.09"), "lost sub-cent spend: " + use(ids).text.slice(0, 160));
 });
 
 await run("the autumn clock change keeps both hours", { stored: MK, users: [
   { ...team[0], as_of_ms: new Date(2024, 10, 3, 3).getTime(), costs_15m: [0, ...Array(96).fill(1)] }
 ] }, async ({ ids }) => {
-  const s = slider(ids);
-  assert(s.max === 23 && day(ids.out).text.includes("$96.00"), "lost an elapsed hour");
-  s.value = "21"; s.oninput();
-  const when = s["aria-valuetext"];
-  assert(when.endsWith("$4.00, 40 requests"), "combined two hours");
-  if (new Date(Date.UTC(2024, 10, 3, 5)).getTimezoneOffset() === 240 && new Date(Date.UTC(2024, 10, 3, 6)).getTimezoneOffset() === 300) {
-    assert(when === "01:00 GMT-0400 to 01:00 GMT-0500, $4.00, 40 requests", "ambiguous repeated hour: " + when);
-  }
+  assert(barsIn(use(ids)).length === 24 && use(ids).text.includes("$92.00"), "lost an elapsed hour");
+  press(use(ids), "Home");
+  const read = [says(use(ids))];
+  for (let i = 0; i < 23; i++) { press(use(ids), "ArrowRight"); read.push(says(use(ids))); }
+  assert(read.slice(0, 23).every(t => t.includes("$4.00, 40 requests")) && new Set(read).size === 24, "combined two hours: " + read.join(" / "));
+  // Where the clocks change in that night, the hour before says which zone each end is in.
+  const [before, after] = [1, 3].map(h => new Date(2024, 10, 3, h).getTimezoneOffset());
+  assert(read.filter(t => /GMT/.test(t)).length === (before === after ? 0 : 1), "ambiguous repeated hour: " + read.filter(t => /GMT/.test(t)));
 });
 
 await run("empty day draws a flat line", { stored: MK, users: [seriesUser("idle", 0)] }, async ({ ids }) => {
   const row = people(ids)[0];
-  assert(line(row).every(p => p.endsWith(",100")) && hours(row)["aria-valuetext"].endsWith("$0.00"), "invalid zero history");
-  assert(hours(ids.out)["aria-valuetext"].endsWith("$0.00, 0 requests"), "invalid zero hour");
-  for (const [cls, scale] of [["trace", "$0$0.5$1"], ["trace volume", "01"]]) {
-    assert(day(ids.out).find(n => n.className === cls).text === scale && bars(ids.out, cls).every(r => Number(r.height) === 0), "empty bars: " + cls);
-  }
+  assert(line(row).every(([, y]) => y === 47) && says(row).endsWith("$0.00, 0 requests"), "invalid zero history: " + says(row));
+  assert(says(use(ids)).endsWith("$0.00, 0 requests") && barsIn(use(ids)).every(b => !rects(b).length), "empty bars");
+  for (const t of ["$0", "$0.5", "$1", "0", "1", "No requests in this time"]) assert(texts(use(ids)).includes(t), "no " + t + ": " + texts(use(ids)));
 });
 
 await run("admin chart sums the last four hours and inspects aligned intervals", { stored: MK, users: team }, async ({ ids }) => {
   button(ids, "4h").onclick();
-  const s = slider(ids);
-  assert(s.max === 24 && s.ariaLabel.includes("4 hours"), "expected 25 intervals, the newest still filling");
-  assert(byTag(ids, "polyline").points.split(" ").length === 25, "spend series length");
-  assert(ids.out.find(n => n.tagName === "rect").parent.children.length === 25, "request series length");
-  assert(s["aria-valuetext"].endsWith("$9.00, 90 requests"), "latest team sum");
-  assert(s["aria-valuetext"].includes(" to now, "), "newest interval should end now");
-  const labels = ids.out.find(n => n.className === "axis").children.map(c => c.text);
-  // Whole hours, or hourly back from now where the time zone is off the ten-minute grid.
-  const onGrid = new Date(1700000400000).getTimezoneOffset() % 10 === 0;
-  const minutes = new Set(labels.slice(0, -1).map(t => t.match(/:(\d\d)/)?.[1]));
-  assert(labels.length >= 4 && labels.at(-1) === "Now" && labels.slice(0, -1).every(t => /\d\d:\d\d/.test(t)) &&
-    minutes.size === 1 && (!onGrid || minutes.has("00")), "hour labels: " + labels.join(" "));
-  s.value = "0"; s.oninput();
-  assert(s["aria-valuetext"].endsWith("$1.80, 18 requests"), "first four-hour bucket");
-  s.onpointerdown({ preventDefault() {}, clientX: 25 });
-  assert(s["aria-valuetext"].endsWith("$2.10, 21 requests"), "tap readout");
-  s.onpointermove({ clientX: 500 });
-  assert(s.value === 24, "right edge not clamped");
-  s.onblur();
-  assert(byTag(ids, "output").textContent === "Per 10 min", "readout did not reset");
+  const node = use(ids);
+  assert(barsIn(node).length === 24 && shown(node).startsWith("Use at API prices per 10 minutes") && !shown(node).includes("Last"), "24 intervals, the newest still filling: " + shown(node).slice(0, 90));
+  assert(says(node).includes(" to now, so far, $9.00, 90 requests"), "latest team sum: " + says(node));
+  // Round local times, also where the time zone is half an hour off.
+  const hours = texts(node).filter(t => /\d:\d\d/.test(t));
+  assert(hours.length >= 4 && hours.every(t => /:[03]0/.test(t)) && texts(node).includes("Now"), "hour labels: " + texts(node));
+  press(node, "Home");
+  assert(says(node).includes("$2.10, 21 requests"), "first four-hour bucket: " + says(node));
+  point(node, "pointermove", 5000);
+  assert(says(node).includes("to now, so far"), "right edge not clamped");
+  point(node, "pointermove", 0);
+  assert(says(node).includes("$2.10, 21 requests"), "left edge not clamped");
 });
 
 await run("five-hour view and person selection survive a refresh", { stored: MK, users: team }, async ({ ids, api }) => {
   button(ids, "5h").onclick();
-  assert(slider(ids).max === 30 && button(ids, "5h")["aria-pressed"] === "true", "five-hour range");
+  assert(barsIn(use(ids)).length === 30 && button(ids, "5h")["aria-pressed"] === "true", "five-hour range");
   const picker = byTag(ids, "select");
   picker.value = "bob"; picker.onchange();
-  assert(slider(ids)["aria-valuetext"].endsWith("$6.00, 60 requests"), "person totals");
+  assert(says(use(ids)).includes("$6.00, 60 requests"), "person totals: " + says(use(ids)));
   assert(ids.out.find(n => n.className === "totals").text.includes("$87.00"), "wrong five-hour spend");
   await api.refresh();
-  assert(byTag(ids, "select").value === "bob" && slider(ids).max === 30, "lost filters");
+  assert(byTag(ids, "select").value === "bob" && barsIn(use(ids)).length === 30, "lost filters");
   button(ids, "4h").onclick();
-  assert(slider(ids).max === 24, "range did not reset");
+  assert(barsIn(use(ids)).length === 24, "range did not reset");
 });
 
 await run("empty history has an explicit message and finite coordinates", { stored: MK, users: [seriesUser("idle", 0)] }, async ({ ids }) => {
   button(ids, "4h").onclick();
-  assert(ids.out.text.includes("No requests in the last 4 hours"), "idle message missing");
-  assert(!/NaN|Infinity/.test(byTag(ids, "polyline").points), "invalid chart");
+  assert(texts(use(ids)).includes("No requests in this time"), "idle message missing: " + texts(use(ids)));
+  assert(!all(ids.out, n => [n.points, n.d, n.x, n.y, n.width, n.height].some(v => /NaN|Infinity|undefined/.test(String(v ?? "")))).length, "invalid chart");
 });
 await run("empty team still has admin controls", { stored: MK, users: [] }, async ({ ids }) => {
   assert(ids.out.text.includes("No usage history") && button(ids, "+ Add person"), "empty team");
 });
 await run("teammate chart uses only me, with no admin controls", {}, async ({ ids, calls }) => {
   ids.key.value = "sk-team-abc"; ids.signin.listeners.submit({ preventDefault() {} }); await flush();
-  assert(slider(ids).ariaLabel.startsWith("zoe, hourly") && slider(ids)["aria-valuetext"].endsWith("to now, $1.00, 1 request"), "personal day missing");
+  assert(boxIn(use(ids))["aria-label"].includes(" of zoe, ") && says(use(ids)).endsWith("to now, so far, $1.00, 1 request"), "personal day missing: " + says(use(ids)));
   button(ids, "4h").onclick();
-  assert(slider(ids)["aria-valuetext"].endsWith("$1.00, 1 request"), "personal history missing");
+  assert(says(use(ids)).endsWith("$1.00, 1 request"), "personal history missing");
   assert(!byTag(ids, "select") && !button(ids, "Defaults") && calls.length === 1, "unexpected admin access");
   ids.signout.listeners.click();
   assert(!ids.signin.hidden && !ids.out.text && ids.bar.hidden, "sign out");
@@ -761,8 +797,6 @@ const pickOf = (ids, name) => inBurn(ids, n => n.className === "pick" && n.find(
 // What a text with a moment in it says now.
 const said = m => m.say ? m.say(m.at, Date.now()) : m;
 const paths = ids => { const out = []; burnOf(ids).find(n => { if (n.tagName === "path" && String(n.class).startsWith("ln")) out.push(n); return false; }); return out; };
-// The page draws a chart once its box has a size.
-class Sized { constructor(draw) { this.draw = draw; } observe(box) { box.clientWidth = 800; this.draw(); } }
 
 await run("burn-up shows each person against their 7-day limit", { stored: MK, sized: Sized, users: [
   burner("alice"),
@@ -784,9 +818,9 @@ await run("burn-up hover, pin and keys read a moment, and a refresh keeps the pi
   const press = key => box().onkeydown({ key, preventDefault() {} });
   assert(tip().hidden, "tooltip open at the start");
   press("Enter");
-  assert(!tip().hidden && /^\w+.*now, pinned50%\$168.00 alice25%\$168.00 bob$/.test(tip().text), "at now: " + tip().text);
+  assert(!tip().hidden && /^\w+.*now50%\$168.00 alice25%\$168.00 bobPinned$/.test(tip().text), "at now: " + tip().text);
   await api.refresh();
-  assert(!tip().hidden && tip().text.includes("pinned"), "refresh lost the pin");
+  assert(!tip().hidden && tip().text.includes("Pinned"), "refresh lost the pin");
   press("Escape");
   assert(tip().hidden, "Escape should close it");
   press("End");
@@ -812,15 +846,53 @@ await run("the burn-up cards stay scrolled through a pick, a toggle and a refres
   await api.refresh();
   assert(row().scrollLeft === 120, "a refresh moved the row to " + row().scrollLeft);
 });
-await run("burn-up over 5 hours uses the plugin's projection, and a blocked person has none", { stored: MK, sized: Sized, users: [
-  burner("alice", { projected_5h_ms: T0 + 2 * HR }), burner("bob", { blocked_until: new Date(T0 + HR).toISOString(), dollars_per_hour: 0 }),
+await run("burn-up over 5 hours uses the plugin's projection, and a blocked person sees what comes back", { stored: MK, sized: Sized, users: [
+  burner("alice", { projected_5h_ms: T0 + 2 * HR }),
+  // $0.50 every quarter of an hour is $10 in 5 hours, all of the limit.
+  burner("bob", { spend_5h: 10, costs_15m: [0, ...Array(96).fill(.5)], rolling_5h: Array(97).fill(10), blocked_until: new Date(T0 + HR / 4).toISOString(), dollars_per_hour: 0 }),
 ] }, async ({ ids }) => {
   burnButton(ids, "5-hour limit").onclick();
   assert(pickOf(ids, "alice").text.includes("$5.00 of $10, reaches the limit around " + brief(T0 + 2 * HR)), pickOf(ids, "alice").text);
-  assert(paths(ids).length === 3, "a blocked person should have no dashed line");
+  // An hour after the first request fits again, five quarters of an hour are out of the 5 hours.
+  assert(pickOf(ids, "bob").text.includes("$10.00 of $10, $2.50 free by " + brief(T0 + 5 * HR / 4)), pickOf(ids, "bob").text);
+  burnButton(ids, "7-day limit").onclick();
+  assert(pickOf(ids, "bob").text.includes("$2.50 of the 5h limit free by "), "beside the 7-day numbers: " + pickOf(ids, "bob").text);
+  burnButton(ids, "5-hour limit").onclick();
+  assert(paths(ids).length === 4 && paths(ids)[3].class === "ln dash", "a blocked person should have the dashed line of what comes back");
   burnButton(ids, "Table").onclick();
   const t = burnOf(ids).text;
-  assert(t.includes("(at this pace)") && t.includes("At limit") && t.includes("No projection"), "table: " + t.slice(0, 200));
+  assert(t.includes("(at this pace)") && t.includes("At limit"), "table: " + t.slice(0, 200));
+});
+await run("different limits show in dollars, and use far above a limit isn't cut off", { stored: MK, users: [burner("alice"), burner("bob", { limit_7d: 100 })] }, async ({ ids }) => {
+  const limits = () => all(drawing(burnOf(ids)), n => n.class === "limit own"), marks = () => all(drawing(burnOf(ids)), n => n.tagName === "text" && /limit/.test(n.text));
+  // bob used $168 of $100, so the axis goes to a round number above that.
+  assert(texts(burnOf(ids)).includes("200%") && !texts(burnOf(ids)).includes("112%"), "percent axis: " + texts(burnOf(ids)));
+  burnButton(ids, "Dollars").onclick();
+  assert(limits().length === 2 && marks().map(n => n.text).sort().join() === "alice's limit, $336,bob's limit, $100", "limits: " + marks().map(n => n.text));
+  pickOf(ids, "bob").onclick();
+  const whole = marks().filter(n => n.parent.opacity === "1").map(n => n.text);
+  assert(whole.join() === "bob's limit, $100", "bob's whole line shows, and nobody else's: " + whole);
+});
+await run("the person picker applies to the whole page, and the view outlives it", { stored: MK, users: [burner("alice"), burner("bob")] }, async ({ ids, store }) => {
+  const picker = byTag(ids, "select");
+  picker.value = "bob"; picker.onchange();
+  const [a, , b] = paths(ids);
+  assert(a.opacity === "0.16" && b.opacity === "1" && pickOf(ids, "bob")["aria-pressed"] === "true", "bob's line: " + a.opacity + " " + b.opacity);
+  button(ids, "5h").onclick(); burnButton(ids, "Dollars").onclick(); burnButton(ids, "5-hour limit").onclick();
+  assert(store["fairshare-view"] === '{"person":"bob","span":"5h","limit":"5h","unit":"usd"}', "kept: " + store["fairshare-view"]);
+});
+await run("a kept view is back after a reload", { stored: MK, users: [burner("alice"), burner("bob")], prefs: { "fairshare-view": '{"person":"bob","span":"5h","limit":"5h","unit":"usd"}' } }, async ({ ids }) => {
+  assert(byTag(ids, "select").value === "bob" && ["5h"].every(t => button(ids, t)["aria-pressed"] === "true") && pickOf(ids, "bob")["aria-pressed"] === "true"
+    && burnButton(ids, "Dollars")["aria-pressed"] === "true" && burnButton(ids, "5-hour limit")["aria-pressed"] === "true", "the view is lost");
+});
+await run("time before the first record is hatched, and isn't taken for zero", { stored: MK, users: [{ ...burner("new", { since_ms: T0 - 30 * HR }), costs_15m: Array(97).fill(0) }, burner("none", { since_ms: 0 })], top: { since_ms: T0 - 6 * HR } }, async ({ ids }) => {
+  const hatched = node => all(drawing(node), n => String(n.fill).startsWith("url(#stripes") && n.opacity === "0.45");
+  assert(hatched(use(ids)).length === 1 && texts(use(ids)).includes("No data before " + shortDate(T0 - 6 * HR)), "the team: " + texts(use(ids)));
+  const burn = ids.out.find(n => n.className === "burn");
+  assert(hatched(burn).length === 1 && texts(burn).includes("No data before " + shortDate(T0 - 30 * HR)), "the burn-up: " + texts(burn));
+  const picker = byTag(ids, "select");
+  picker.value = "none"; picker.onchange();
+  assert(hatched(use(ids)).length === 1 && texts(use(ids)).includes("No requests yet"), "someone without a request: " + texts(use(ids)));
 });
 await run("burn-up without any limit is in dollars", { stored: MK, sized: Sized, users: [burner("alice", { limit_5h: 0, limit_7d: 0 })] }, async ({ ids }) => {
   const t = burnOf(ids).text;
@@ -1026,7 +1098,7 @@ await run("a missing subscription cost is added in the team defaults", { stored:
 // ---------- caching ----------
 const savedBox = node => node.find(n => n.className === "saved");
 const parts = bar => bar.find(n => n.className === "split").children;
-const grow = i => Number(i.style.match(/flex-grow:([\d.]+)/)[1]);
+const grow = i => Math.round(i.style.flexGrow * 1e6) / 1e6;
 await run("caching savings show for the team and for one person", { stored: MK, users: [{ ...team[0], caching_saved_7d: 150 }, team[1]],
   top: { caching_saved_7d: 600, unlisted: { cost_5h: 0, cost_7d: 50, requests_7d: 4, caching_saved_7d: 10 } } }, async ({ ids }) => {
   const box = savedBox(totals(ids));
@@ -1096,18 +1168,18 @@ await run("the team view splits the last 7 days by person and by model", { store
   assert(labels(models).join("|") === "<img src=x onerror=alert(1)> $199.00 100%|small $1.00 <1%", labels(models).join("|"));
   assert(!ids.out.find(n => n.tagName === "img") && !/innerHTML|insertAdjacentHTML|document\.write/.test(js), "server text could become markup");
   assert(parts(people_).map(grow).join() === "60,30,10", "widths: " + parts(people_).map(grow));
-  // The first person in the config has the first burn-up color. bob is the fifth, so he is gray.
-  assert(parts(people_)[1].style.startsWith("--k:var(--c1);") && pickOf(ids, "alice").style === "--k:var(--c1)" && parts(people_)[0].style.startsWith("--k:var(--muted);"), "colors differ from the burn-up");
+  // Everyone has the color they have in the burn-up, by their place in the config.
+  for (const [name, i, color] of [["alice", 1, "--k:var(--c1)"], ["bob", 0, "--k:var(--c2)"]]) assert(parts(people_)[i].style.startsWith(color + ";") && String(pickOf(ids, name).style) === color, "colors differ from the burn-up: " + name);
   assert(shown(totals(ids)).includes("Plus $5.00 by keys not on the list") && shown(totals(ids)).includes("Plus $20.00 by keys not on the list"), "the total and the bar disagree: " + shown(totals(ids)));
   const picker = byTag(ids, "select");
   picker.value = "alice"; picker.onchange();
   assert(!shareOf(ids, "Last 7 days by person") && !shareOf(ids, "Last 7 days by model") && !shown(totals(ids)).includes("not on the list"), "team bars in one person's view");
 });
-await run("the smallest people and models become Others", { stored: MK, users: Array.from({ length: 8 }, (_, i) => ({ ...seriesUser("p" + i, 1), spend_7d: 80 - i * 10 })), top: {
+await run("the smallest people and models become Others", { stored: MK, users: Array.from({ length: 10 }, (_, i) => ({ ...seriesUser("p" + i, 1), spend_7d: 100 - i * 10 })), top: {
   by_model: Array.from({ length: 6 }, (_, i) => ({ model: "m" + i, cost_7d: 10, requests_7d: 1 })) } }, async ({ ids }) => {
-  assert(labels(shareOf(ids, "Last 7 days by person")).join("|") === "p0 $80.00 22%|p1 $70.00 19%|p2 $60.00 17%|p3 $50.00 14%|p4 $40.00 11%|Others $60.00 17%", labels(shareOf(ids, "Last 7 days by person")).join("|"));
+  assert(labels(shareOf(ids, "Last 7 days by person")).join("|") === "p0 $100.00 18%|p1 $90.00 16%|p2 $80.00 15%|p3 $70.00 13%|p4 $60.00 11%|p5 $50.00 9%|p6 $40.00 7%|Others $60.00 11%", labels(shareOf(ids, "Last 7 days by person")).join("|"));
   assert(labels(shareOf(ids, "Last 7 days by model")).length === 6 && !shareOf(ids, "Last 7 days by model").text.includes("Others"), "six models all fit");
-  const styles = parts(shareOf(ids, "Last 7 days by model")).map(i => i.style.split(";flex")[0]);
+  const styles = parts(shareOf(ids, "Last 7 days by model")).map(i => String(i.style));
   assert(new Set(styles).size === 6, "two models look the same: " + styles);
 });
 
@@ -1136,11 +1208,10 @@ await run("signing out forgets the team's numbers", { stored: MK, users: team, t
 // ---------- when the page reads ----------
 const USAGE = "/v0/management/fairshare/usage", CONFIG = "/v8/management/config/plugins/configs/fairshare";
 const NOON = new Date(2026, 11, 23, 14, 32).getTime();
-const signIn = async (ids, key, admin) => { ids.key.value = key; ids.admin.checked = admin; ids.signin.listeners.submit({ preventDefault() {} }); await flush(); await flush(); };
 const kept = store => store["fairshare-last"] && JSON.parse(store["fairshare-last"]);
 const answer = (cost = 7, at = NOON) => ({ users: [{ ...seriesUser("alice", 1), order: 1, spend_7d: cost, as_of_ms: at }, { ...seriesUser("bob", 1), order: 0, as_of_ms: at }] });
 const copy = (age, extra = {}) => ({ version: VERSION, at: NOON - age, data: answer(7, NOON - age), ...extra });
-const chartOf = ids => ids.out.find(n => n.className === "plots");
+const chartOf = ids => boxIn(use(ids));
 
 await run("the page reads by itself every 10 minutes and counts down to it", { stored: MK, now: NOON }, async ({ ids, calls, pass, handlers }) => {
   assert(handlers.delay === 1000 && reads(calls) === 1 && ids.updated.textContent === "Updated " + hm(NOON), "start: " + handlers.delay + ", " + ids.updated.textContent);
@@ -1261,6 +1332,8 @@ await run("every time shows its whole moment, and what happens then", { stored: 
   // The other windows have both ends.
   want("Last 5 hours", fullDate(T0 - 5 * HR) + ", " + hm(T0 - 5 * HR) + " to " + fullDate(T0) + ", " + hm(T0) + ", " + zone + " | What the 5-hour limit counts");
   for (const [text, , n] of times(ids.out)) {
+    // The parts of a bar are for the mouse. The words under the bar say the same.
+    if (n.closest("[aria-hidden]")) continue;
     assert(n.closest("button") ? n.tabindex === undefined : n.tabindex === "0", text + ": in the Tab order " + n.tabindex);
     if (n.tagName === "time") assert(new Date(n.datetime).toISOString() === n.datetime, text + ": no datetime");
   }
@@ -1292,6 +1365,19 @@ await run("times go on between reads, by the plugin's clock", { stored: MK, now:
   await pass(7 * MINUTE);
   assert(reads(calls) === 1 && rowOf(ids, "soon") === line, "the page read or redrew");
   assert(pill("soon") === "5h limit expected at " + hm(NOON + 5 * MINUTE) && pill("stuck") === "Was at limit until " + hm(NOON + 6 * MINUTE), pill("soon") + ", " + pill("stuck"));
+});
+await run("after a failed read, the charts say as of when they are", { stored: MK, now: NOON, users: [burner("alice"), burner("bob")] }, async ({ ids, pass, faults, clock }) => {
+  const nows = () => all(ids.out, n => n.class === "now" || n.className === "nowrow").map(n => n.text).join("|");
+  assert(nows() === "Now|Now" && says(burnOf(ids)).includes(", now, "), "after a read: " + nows() + ", " + says(burnOf(ids)));
+  faults[USAGE] = 502;
+  await pass(10 * MINUTE);
+  assert(nows() === ("As of " + hm(NOON) + "|").repeat(2).slice(0, -1), "after a failed one: " + nows());
+  assert(says(use(ids)).includes(" to " + hm(NOON) + ", so far") && says(burnOf(ids)).includes(", 10m ago, "), "it still says now: " + says(use(ids)) + " / " + says(burnOf(ids)));
+  burnButton(ids, "Table").onclick();
+  assert(ids.out.find(n => n.className === "nowrow").text === "As of ", "the table");
+  delete faults[USAGE];
+  await pass(MINUTE);
+  assert(nows() === "Now|Now, ", "after the next read: " + nows());
 });
 await run("a wrong clock on the viewer's computer changes no time on the page", { stored: MK, now: NOON + 3 * 3600000, users: [{ ...fast, as_of_ms: NOON }] }, async ({ ids, pass, env }) => {
   env.document.hidden = false;
@@ -1441,10 +1527,11 @@ for (const [what, target] of [["a chart", chartOf], ["the burn-up chart", ids =>
   });
 }
 await run("a refresh that is due waits for the keyboard, and then keeps its place", { stored: MK, now: NOON, sized: Sized, users: [burner("alice"), burner("bob")] }, async ({ ids, calls, pass, env }) => {
-  const box = ids => inBurn(ids, n => n.className === "tc-box"), charts = [ids => hours(ids.out), ids => hours(people(ids)[1])];
-  for (const [i, node] of [ids => byTag(ids, "select"), box, ...charts].entries()) {
-    const old = env.document.activeElement = Object.assign(node(ids), { ring: true });
-    if (charts.includes(node)) old.value = "7";
+  const charts = [ids => use(ids), ids => people(ids)[1], ids => burnOf(ids)];
+  for (const [i, node] of [ids => byTag(ids, "select"), ...charts.map(c => ids => boxIn(c(ids)))].entries()) {
+    const old = env.document.activeElement = Object.assign(node(ids), { ring: true }), chart = charts[i - 1];
+    if (chart) press(chart(ids), "ArrowLeft", "ArrowLeft", "ArrowLeft");
+    const heard = chart && says(chart(ids)).split(", ").slice(0, 3).join();
     await pass(9 * MINUTE + 30000);
     ids.out.listeners.keydown({ target: old });
     await pass(59000);
@@ -1452,7 +1539,8 @@ await run("a refresh that is due waits for the keyboard, and then keeps its plac
     focused = null;
     await pass(1000);
     assert(reads(calls) === i + 2 && focused === node(ids) && focused !== old, old.tagName + ": the new copy didn't get the focus");
-    assert(!charts.includes(node) || String(focused.value) === "7", "the chart went to another hour: " + focused.value);
+    assert(!chart || (says(chart(ids)).startsWith(heard.split(",").join(", ")) && !tipIn(chart(ids)).hidden), "the chart went to another moment: " + heard + " / " + (chart && says(chart(ids))));
+    if (chart) boxIn(chart(ids)).onblur();
   }
   env.document.activeElement = Object.assign(byTag(ids, "select"), { ring: false });
   focused = null;

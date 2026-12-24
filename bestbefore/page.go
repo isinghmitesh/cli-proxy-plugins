@@ -2221,7 +2221,7 @@ nameButton.addEventListener("click", () => {
   dateInput.min = dateValue(began() || now);
   dateInput.max = dateValue(now);
   dateInput.value = dateValue(win.end == null ? now : midnight(win.end, -1));
-  closeHint();
+  if (!finger) closeHint();
   try { dateInput.showPicker(); } catch (e) { dateInput.focus(); }
 });
 dateInput.addEventListener("change", () => {
@@ -2593,7 +2593,7 @@ $("#out").addEventListener("pointerout", flush);
 $("#out").addEventListener("focusout", flush);
 // The small tooltip shows at once on hover, on keyboard focus and on a tap. Leaving,
 // Escape, scrolling and a tap elsewhere close it. The pointer can move onto it.
-let keyed = false, tapped = null;
+let keyed = false, tapped = null, finger = false;
 const hintOf = e => e.target && e.target.closest ? e.target.closest("[data-hint]") : null;
 function leaveHint() {
   clearTimeout(hintTimer);
@@ -2608,6 +2608,9 @@ document.addEventListener("pointerover", e => {
 document.documentElement.addEventListener("pointerleave", leaveHint);
 document.addEventListener("pointerup", e => {
   if (e.pointerType !== "touch" || !tapped || hintOf(e) !== tapped) return;
+  // A tap on a button does what it says. Its tooltip shows only if the button is off,
+  // or gives the exact ends of the time shown.
+  if (tapped.closest("button") === tapped && tapped !== nameButton && tapped.getAttribute("aria-disabled") !== "true") return;
   if (hinted === tapped) closeHint(); else openHint(tapped, "tap");
 });
 document.addEventListener("focusin", e => {
@@ -2626,6 +2629,7 @@ window.addEventListener("scroll", () => {
 document.addEventListener("pointerdown", e => {
   const inside = sel => e.target && e.target.closest && e.target.closest(sel);
   keyed = false;
+  finger = e.pointerType === "touch";
   tapped = hintOf(e);
   if (hinted && hinted !== tapped && !inside("#hint")) closeHint();
   const ab = inside(".about");

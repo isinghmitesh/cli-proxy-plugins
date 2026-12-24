@@ -1304,6 +1304,15 @@ await test("both ends: no arrow past now or before the first reading", async () 
   assert.deepEqual([shownName(none), control(none, "back").attrs["aria-disabled"], hintAt(none, "back")], ["Last 7 days, next 7", "true", ["Nothing is stored to go back to"]]);
 });
 
+await test("on touch, a button's tooltip shows only what a tap doesn't", async () => {
+  const p = await loaded({ ...live, history_since: unix(days(-10)) }, [], undefined, was), box = p.els["#hint"];
+  const tap = fk => { const target = control(p, fk); for (const type of ["pointerdown", "pointerup"]) p.doc.listeners[type]({ target, pointerType: "touch" }); target.listeners.click({}); return box.hidden ? "" : box.children[0].textContent; };
+  assert.equal(tap("back"), "", "no word about Shift");
+  await tick(25);
+  assert.equal(tap("back"), "No data before " + dateAt(days(-10)), "why it's off now");
+  assert.match(tap("name"), /, 12:00 AM to .*, GMT/, "the exact ends, beside the calendar");
+});
+
 await test("Shift with an arrow key moves the time, and the date picker goes to a day", async () => {
   const p = await loaded(live, [], undefined, was), press = (target, extra = {}) => p.doc.listeners.keydown({ key: "ArrowLeft", shiftKey: true, target, preventDefault() {}, ...extra });
   press(p.els["#key"]);

@@ -2,9 +2,9 @@
 # Starts a real CLIProxyAPI core with a built Pulls Weight library, sends it
 # Claude Code and Codex requests whose history holds finished tool calls, and
 # checks through the management API that the plugin counted each call once
-# and flagged the one the user didn't approve. Then it runs local-report.sh
-# against a small rtk log and a context-mode session log and checks the
-# numbers. CI runs it on Mac, Linux and Windows; the local report part needs
+# and flagged the one the user didn't approve. It asks for reports about now and
+# about the past. Then it runs local-report.sh against a small rtk log and a
+# context-mode session log and checks the numbers. CI runs it on Mac, Linux and Windows; the local report part needs
 # sqlite3 and is skipped without it.
 #
 #   scripts/smoke.sh <cli-proxy-api binary> <plugin library> <goos> <goarch>
@@ -190,9 +190,26 @@ get "/v0/management/pullsweight/report?range=30d&tz=0"
 [ "$CODE" = 200 ] && [ "$(js 'd.range + ":" + d.totals.calls')" = "30d:4" ] || fail "30-day report: ${BODY:0:300}"
 echo "ok: the 30-day report has the same calls"
 
+# Any time between from and to, in Unix seconds. The last day has the same
+# calls. github was offered minutes ago, so it is new and not dead weight.
+ts=$(date +%s)
+get "/v0/management/pullsweight/report?from=$((ts - 86400))&to=$((ts + 3600))"
+[ "$CODE" = 200 ] && [ "$(js '[d.window.to - d.window.from, d.totals.calls, d.totals.chats, d.dead_weight.tools, (d.groups.find(g => g.id === "mcp:github") || {}).new].join(",")')" = "90000,4,2,0,true" ] \
+  || fail "the last day by from and to: ${BODY:0:600}"
+# A day in the past comes from the database. This one was before the plugin.
+get "/v0/management/pullsweight/report?from=$((ts - 6 * 86400))&to=$((ts - 5 * 86400))"
+[ "$CODE" = 200 ] && [ "$(js '[d.window.from, d.totals.calls, d.totals.chats, d.groups.length, "dead_weight" in d].join(",")')" = "$((ts - 6 * 86400)),0,0,0,false" ] \
+  || fail "a day before the plugin was there: HTTP $CODE: ${BODY:0:600}"
+for q in "from=abc&to=$ts" "from=$ts" "from=$ts&to=$((ts - 60))" "from=$((ts - 40 * 86400))&to=$ts" "from=$((ts + 7200))&to=$((ts + 9000))"; do
+  get "/v0/management/pullsweight/report?$q"
+  [ "$CODE" = 400 ] && [ -n "$(js 'd.error')" ] || fail "$q: HTTP $CODE: ${BODY:0:300}"
+done
+echo "ok: reports by from and to, now and in the past, and an error for each bad value"
+
 # Local reports: a small rtk log for the Claude Code chat above, where rtk
-# rewrote two git commands, let make through and saved 900 tokens, and a
-# context-mode session log where it kept two reads out of context.
+# rewrote two git commands, let make through and saved 900 tokens, and one
+# command from two days ago. And a context-mode session log where it kept two
+# reads out of context.
 if command -v sqlite3 >/dev/null 2>&1 && [ "$(sqlite3 :memory: "select json_array(1)" 2>/dev/null)" = "[1]" ]; then
   H="$W/home"
   mkdir -p "$H/.config/fairshare"
@@ -207,10 +224,12 @@ CREATE TABLE hook_decisions (id INTEGER PRIMARY KEY, timestamp TEXT NOT NULL, se
 INSERT INTO hook_decisions (timestamp, session_id, tool_use_id, raw_cmd, decision, rewritten_cmd, rtk_version) VALUES
   ('$now.000000+00:00', 'smoke-session-1', 'toolu_rtk_1', 'git status', 'ask', 'rtk git status', '0.50.0'),
   ('$now.000000+00:00', 'smoke-session-1', 'toolu_rtk_2', 'cd /repo && git diff', 'ask', 'cd /repo && rtk git diff', '0.50.0'),
-  ('$now.000000+00:00', 'smoke-session-1', 'toolu_rtk_3', 'make build', 'defer', NULL, '0.50.0');
+  ('$now.000000+00:00', 'smoke-session-1', 'toolu_rtk_3', 'make build', 'defer', NULL, '0.50.0'),
+  (strftime('%Y-%m-%dT%H:%M:%S', $ts - 172800, 'unixepoch') || '.000000+00:00', 'smoke-session-0', 'toolu_rtk_0', 'git log', 'ask', 'rtk git log', '0.50.0');
 INSERT INTO commands (timestamp, original_cmd, rtk_cmd, input_tokens, output_tokens, saved_tokens, savings_pct) VALUES
   ('$now.000000+00:00', 'git status', 'rtk git status', 1000, 400, 600, 60),
-  ('$now.000000+00:00', 'git diff', 'rtk git diff', 500, 200, 300, 60);
+  ('$now.000000+00:00', 'git diff', 'rtk git diff', 500, 200, 300, 60),
+  (strftime('%Y-%m-%dT%H:%M:%S', $ts - 172800, 'unixepoch') || '.000000+00:00', 'git log', 'rtk git log', 300, 180, 120, 40);
 SQL
   mkdir -p "$W/ctx"
   ctxnow=$(date -u '+%Y-%m-%d %H:%M:%S')
@@ -256,6 +275,12 @@ SQL
   [ "$(js '[d.context_mode.bytes_kept_out, d.context_mode.chats, d.context_mode.kinds.map(k => k.name + ":" + k.events).join("+")].join(",")')" = "125000,1,read-redirected:2+Bash:1+ctx_search:1" ] \
     || fail "context-mode numbers: $(js 'JSON.stringify(d.context_mode)')"
   echo "ok: local-report.sh sent rtk's rewrites and savings and context-mode's, from both its log formats, and a second run counted nothing twice"
+  # The command from two days ago is in the report for that time, also in the
+  # minute before the plugin saves it.
+  get "/v0/management/pullsweight/report?from=$((ts - 172800 - 7200))&to=$((ts - 172800 + 7200))"
+  [ "$(js '[d.rtk.rewritten, d.saved.rtk_tokens, d.saved.hours.length, d.totals.calls, "dead_weight" in d].join(",")')" = "1,120,1,0,false" ] \
+    || fail "two days ago: HTTP $CODE: ${BODY:0:600}"
+  echo "ok: a report for two days ago has the command and the savings of that hour"
 else
   echo "skip: no sqlite3 with JSON functions, so the rtk reporter wasn't tested"
 fi

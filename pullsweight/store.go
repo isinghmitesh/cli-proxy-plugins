@@ -193,7 +193,7 @@ type db struct {
 	// exact is the first hour, in Unix time, from which chat_hours has every
 	// chat. 0 without a database.
 	exact int64
-	// history is guarded by reading, not by st.
+	// history is guarded by looking, not by st.
 	history *history
 	// chatHours are the rows of chat_hours for one report, each with the chat's
 	// tool set at the time. nil in the plugin's own db.

@@ -2,13 +2,17 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math/rand"
+	"net/http"
 	"net/url"
 	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -743,6 +747,231 @@ func ask(t *testing.T, q url.Values) (code int, body string) {
 		t.Fatal(err)
 	}
 	return resp.StatusCode, string(resp.Body)
+}
+
+// The page asks for whole local days. When the clocks change a day has 23, 25 or
+// 23.5 hours, and in some zones midnight is at half past or a quarter to. Every
+// hour still counts in exactly one day, and the days add up to the month.
+func TestWindowsOfLocalDays(t *testing.T) {
+	for _, x := range []struct {
+		zone string
+		day  time.Time // the first of 28 days, with a clock change among them
+		odd  int       // how many hours one of them has instead of 24
+	}{
+		{"America/New_York", time.Date(2026, 10, 20, 0, 0, 0, 0, time.UTC), 25},
+		{"America/New_York", time.Date(2027, 3, 1, 0, 0, 0, 0, time.UTC), 23},
+		{"Australia/Lord_Howe", time.Date(2026, 9, 20, 0, 0, 0, 0, time.UTC), 23}, // half an hour less, so one hour starts less or not
+		{"Asia/Kolkata", time.Date(2026, 10, 20, 0, 0, 0, 0, time.UTC), 24},
+		{"Asia/Kathmandu", time.Date(2026, 10, 20, 0, 0, 0, 0, time.UTC), 24},
+	} {
+		zone, err := time.LoadLocation(x.zone)
+		if err != nil {
+			t.Skip(err)
+		}
+		midnight := func(day int) int64 {
+			return time.Date(x.day.Year(), x.day.Month(), x.day.Day()+day, 0, 0, 0, 0, zone).Unix()
+		}
+		now := time.Unix(midnight(29), 0)
+		d := reopen(t, filepath.Join(t.TempDir(), "usage.db"), now).use(t)
+		// A call of its own size and some savings in every hour, half an hour in.
+		first := midnight(0)/3600 - 24
+		for h := first; h < midnight(29)/3600; h++ {
+			d.record(time.Unix(h*3600+1800, 0), "ann", "Claude Code", scanned{Session: "s", Calls: []call{{ID: fmt.Sprint(h), Name: "Bash", Bytes: int(h - first)}}})
+			if err := d.recordReport(now, "ann", localReport{V: 1, S: []json.RawMessage{json.RawMessage(fmt.Sprintf("[%d, %d, 1]", h*3600, h-first))}}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		persist(t, d, now)
+		var sum report
+		odd := 0
+		for day := range 28 {
+			r := buildReport(between(midnight(day), midnight(day+1)), now)
+			if hours := len(r.Series.Hours); hours != int(r.Totals.Calls) || len(r.Saved.Hours) != hours {
+				t.Errorf("%s, day %d: %d calls in %d bars, and %d hours with savings", x.zone, day, r.Totals.Calls, hours, len(r.Saved.Hours))
+			} else if hours != 24 {
+				odd = hours
+			}
+			if h := r.Series.Hours[0][0]; h < midnight(day) || h >= midnight(day)+3600 {
+				t.Errorf("%s, day %d starts at %d, and its first bar at %d", x.zone, day, midnight(day), h)
+			}
+			sum.Totals.Calls += r.Totals.Calls
+			sum.Totals.Bytes += r.Totals.Bytes
+			sum.Saved.RTK += r.Saved.RTK
+		}
+		all := buildReport(between(midnight(0), midnight(28)), now)
+		if sum.Totals.Calls != all.Totals.Calls || sum.Totals.Bytes != all.Totals.Bytes || sum.Saved.RTK != all.Saved.RTK || all.Totals.Bytes != all.Saved.RTK {
+			t.Errorf("%s: the days have %d calls, %d bytes and %d tokens, and the month %+v, %d", x.zone, sum.Totals.Calls, sum.Totals.Bytes, sum.Saved.RTK, all.Totals, all.Saved.RTK)
+		}
+		if odd != 0 && odd != x.odd || odd == 0 && x.odd != 24 && x.zone != "Australia/Lord_Howe" {
+			t.Errorf("%s: a day with %d hours, want %d", x.zone, odd, x.odd)
+		}
+		// A window in which no hour starts has nothing in it.
+		if r := buildReport(between(midnight(3)/3600*3600+600, midnight(3)/3600*3600+3000), now); r.Totals != (totals{}) || len(r.Series.Hours)+len(r.Groups)+len(r.People) != 0 {
+			t.Errorf("%s: 40 minutes without the start of an hour: %+v", x.zone, r.Totals)
+		}
+	}
+}
+
+// soon fails the test if f doesn't finish, instead of hanging with it.
+func soon(t *testing.T, what string, f func()) {
+	t.Helper()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		f()
+	}()
+	select {
+	case <-done:
+	case <-time.After(20 * time.Second):
+		t.Fatalf("%s waits for a report about the past", what)
+	}
+}
+
+// A report about the past that takes forever holds nothing up: not counting,
+// not saving, not the page about now, and not the next version of the plugin.
+func TestSlowPastReport(t *testing.T) {
+	path, turn := quiesceable(t)
+	begun, release := make(chan struct{}), make(chan struct{})
+	read := readPast
+	readPast = func(d *db, w window) error {
+		close(begun)
+		<-release
+		return read(d, w)
+	}
+	defer func() { readPast = read }()
+	now := time.Now().Unix()
+	answer := make(chan int, 1)
+	go func() {
+		code, _ := ask(t, between(now-30*86400, now-86400))
+		answer <- code
+	}()
+	<-begun
+
+	soon(t, "counting", func() {
+		turn("a_")
+		for counted := int64(0); counted == 0; time.Sleep(time.Millisecond) {
+			st.Lock()
+			counted = st.scanned
+			st.Unlock()
+		}
+	})
+	soon(t, "saving", func() { flush(time.Now()) })
+	soon(t, "a report about now", func() {
+		for _, q := range []url.Values{between(now-86400, now+3600), between(now-29*86400, now+3600), {"range": {"30d"}}} {
+			if code, body := ask(t, q); code != 200 || !strings.Contains(body, `"calls":2,`) {
+				t.Errorf("now: %d %.200s", code, body)
+			}
+		}
+	})
+	soon(t, "the next version", func() { invoke(t, "plugin.quiesce", nil) })
+	next := reopen(t, path, time.Now())
+	next.record(time.Now(), "alice", "Claude Code", mustScan(t, claudeBody, http.Header{"X-Claude-Code-Session-Id": {"s2"}}))
+	persist(t, next, time.Now())
+	close(release)
+	if code := <-answer; code != 200 {
+		t.Errorf("the slow report got %d", code)
+	}
+}
+
+// Several people page through the past while the worker counts and saves and
+// the core loads the plugin again and again. go test -race looks for races here.
+func TestPastReportsWhileCounting(t *testing.T) {
+	path, _ := quiesceable(t)
+	// Forty days of history that no longer change.
+	now := time.Now()
+	st.Lock()
+	for back := 40; back > 0; back-- {
+		at := now.Add(-time.Duration(back) * 24 * time.Hour)
+		st.db.record(at, "ann", "Claude Code", scanned{Session: fmt.Sprint(back / 3), Tools: definitions([]string{"Bash", "Edit"}), Calls: []call{{ID: fmt.Sprint(back), Name: "Bash", Detail: "git", Bytes: 5}}})
+	}
+	st.Unlock()
+	flush(now)
+	windows := []url.Values{between(now.Unix()-39*86400, now.Unix()-10*86400), between(now.Unix()-9*86400, now.Unix()-2*86400), between(now.Unix()-3*86400, now.Unix()-2*86400, "person", "ann")}
+	numbersOf := func(q url.Values) string {
+		r := buildReport(q, now)
+		return string(mustJSON(t, []any{r.Totals, r.Groups, r.People, r.Clients, r.Series, r.Before}))
+	}
+	var want []string
+	for _, q := range windows {
+		want = append(want, numbersOf(q))
+	}
+	st.Lock()
+	before := st.scanned
+	st.Unlock()
+
+	var all sync.WaitGroup
+	var end atomic.Bool
+	var answers, stopped atomic.Int64
+	loop := func(n int, f func(i int)) {
+		for range n {
+			all.Go(func() {
+				for i := 0; !end.Load(); i++ {
+					f(i)
+				}
+			})
+		}
+	}
+	var id atomic.Int64
+	loop(2, func(int) {
+		body := strings.ReplaceAll(claudeBody, "toolu_", fmt.Sprintf("n%d_", id.Add(1)))
+		_, _ = interceptBefore(mustJSON(t, map[string]any{"Body": []byte(body), "CallerScope": "bob", "Headers": http.Header{"X-Claude-Code-Session-Id": {fmt.Sprint(id.Load() % 7)}}}), time.Now())
+		time.Sleep(200 * time.Microsecond)
+	})
+	loop(4, func(i int) {
+		q := windows[i%len(windows)]
+		r, err := answerReport(q, now)
+		if errors.Is(err, errStopping) {
+			stopped.Add(1)
+			time.Sleep(time.Millisecond)
+			return
+		}
+		if err != nil {
+			t.Errorf("%v: %v", q, err)
+			return
+		}
+		if got := string(mustJSON(t, []any{r.Totals, r.Groups, r.People, r.Clients, r.Series, r.Before})); got != want[i%len(windows)] {
+			t.Errorf("%v changed:\n%s\nwas:\n%s", q, got, want[i%len(windows)])
+			end.Store(true)
+		}
+		answers.Add(1)
+	})
+	loop(1, func(i int) {
+		at := now.Unix()
+		q := []url.Values{between(at-86400, at+3600), between(at-29*86400, at+3600), between(at-31*86400, at+3600), {"range": {"7d"}}}[i%4]
+		if code, body := ask(t, q); code != 200 && code != 503 {
+			t.Errorf("now: %d %.200s", code, body)
+		}
+	})
+	loop(1, func(int) { flush(time.Now()); time.Sleep(time.Millisecond) })
+	loop(1, func(int) {
+		time.Sleep(20 * time.Millisecond)
+		config := map[string]any{"schema_version": 16, "config_yaml": []byte("data_file: " + path)}
+		for _, x := range []struct {
+			method string
+			body   any
+		}{{"plugin.quiesce", nil}, {"plugin.register", config}} {
+			if e := invoke(t, x.method, x.body); !e.OK {
+				t.Errorf("%s: %+v", x.method, e.Error)
+			}
+		}
+	})
+	time.Sleep(1500 * time.Millisecond)
+	end.Store(true)
+	all.Wait()
+
+	stopWorker()
+	st.Lock()
+	defer st.Unlock()
+	if st.failed != 0 || st.lastErr != "" || st.saveErr != "" {
+		t.Errorf("%d failed, last error %q, save error %q", st.failed, st.lastErr, st.saveErr)
+	}
+	if calls, want := count(t, st.db, "SELECT sum(calls) FROM tool_calls WHERE person = 'bob'"), 2*(st.scanned-before); calls != want || want == 0 {
+		t.Errorf("the database has %d calls, and the worker counted %d", calls, want)
+	}
+	if answers.Load() == 0 {
+		t.Error("nobody got an answer")
+	}
+	t.Logf("%d answers about the past, %d while the plugin was stopped, %d requests counted", answers.Load(), stopped.Load(), st.scanned-before)
 }
 
 func TestReportErrors(t *testing.T) {

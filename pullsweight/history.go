@@ -2,8 +2,13 @@ package main
 
 import (
 	"strings"
+	"sync"
 	"time"
 )
+
+// looking guards every db's history, and lets one lookBack read at a time. It
+// isn't reading, so the page about now never waits for a report about the past.
+var looking sync.Mutex
 
 // historyAge is how long a history is good for. Memory has the 30 days before
 // now, so together they leave no gap.
@@ -100,8 +105,8 @@ func (a *asked) lookBack() {
 	if d == nil {
 		return
 	}
-	reading.Lock()
-	defer reading.Unlock()
+	looking.Lock()
+	defer looking.Unlock()
 	if d.history == nil || a.now.Sub(d.history.at) > historyAge {
 		if h, err := readHistory(d.path, a.now); err == nil {
 			d.history = h

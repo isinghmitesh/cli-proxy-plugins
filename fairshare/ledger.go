@@ -9,8 +9,10 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -44,6 +46,7 @@ type event struct {
 // can't take it, so the next load picks it up.
 type ledger struct {
 	path   string // data_file
+	file   string // the database's
 	lines  string
 	db     *sqliteDB // nil without a SQLite library, and once closed
 	insert *sqliteStmt
@@ -59,6 +62,11 @@ type ledger struct {
 	added    map[string]int64
 	unsaved  bool // whether saving added failed
 	badMarks bool // whether the database can't keep times
+
+	// first is when the first request under each name finished, in unix
+	// milliseconds. It covers the whole database once learnNames has read it.
+	first   map[string]int64
+	learned bool
 }
 
 const ledgerSchema = `
@@ -109,7 +117,7 @@ func ledgerFiles(dataFile string) (db, lines string) {
 
 func loadLedger(path string, now time.Time) (*ledger, error) {
 	dbPath, lines := ledgerFiles(path)
-	l := &ledger{path: path, lines: lines, hour: hourColumn, since: now.UnixMilli()}
+	l := &ledger{path: path, file: dbPath, lines: lines, hour: hourColumn, since: now.UnixMilli(), first: map[string]int64{}}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, fmt.Errorf("fairshare: create data folder: %w", err)
 	}
@@ -271,8 +279,16 @@ func (l *ledger) setPeople(users []*user, now time.Time) {
 // no spaces.
 func earlier(name string) string { return name + " " }
 
+// currentName is the name that an earlier name belongs to. It leaves other
+// names as they are.
+func currentName(name string) string { return strings.TrimSuffix(name, " ") }
+
 // part moves the events from before a name was last added to its earlier name.
 func (l *ledger) part(name string) {
+	if at, ok := l.first[name]; ok && at <= l.added[name] {
+		delete(l.first, name)
+		l.sent(earlier(name), at)
+	}
 	evs := l.events[name]
 	i := sort.Search(len(evs), func(i int) bool { return evs[i].T > l.added[name] })
 	if i == 0 {
@@ -373,9 +389,50 @@ func importEvents(db *sqliteDB, evs []event) error {
 	})
 }
 
+// sent keeps the time of a request if it is the first under that name.
+func (l *ledger) sent(name string, at int64) {
+	if first, ok := l.first[name]; !ok || at < first {
+		l.first[name] = at
+	}
+}
+
+// firstRequest is when the first request under any of these names finished, in
+// unix milliseconds. It is 0 if there is none, and nil if the database couldn't
+// be read. Without a database only the last 7 days are left.
+func (l *ledger) firstRequest(names ...string) *int64 {
+	if l.db != nil && !l.learned {
+		return nil
+	}
+	var first int64
+	for _, name := range names {
+		at := l.first[name]
+		if evs := l.events[name]; l.db == nil {
+			at = 0
+			if len(evs) > 0 {
+				at = evs[0].T
+			}
+		}
+		if at > 0 && (first == 0 || at < first) {
+			first = at
+		}
+	}
+	return &first
+}
+
+// names are all names with a request, earlier ones and the empty one included.
+func (l *ledger) names() []string {
+	if l.db == nil {
+		return slices.Collect(maps.Keys(l.events))
+	}
+	return slices.Collect(maps.Keys(l.first))
+}
+
 func (l *ledger) add(e event, now time.Time) error {
+	l.sent(e.User, e.T)
 	evs := append(l.events[e.User], e)
 	if n := len(evs); n > 1 && evs[n-1].T < evs[n-2].T {
+		// In a new list, because a history read may be using this one.
+		evs = slices.Clone(evs)
 		sort.SliceStable(evs, func(i, j int) bool { return evs[i].T < evs[j].T })
 	}
 	l.events[e.User] = evs
@@ -656,8 +713,11 @@ func (l *ledger) perAccount(now time.Time) (from int64, list []accountCosts) {
 	return first * hour, list
 }
 
-// monthCost is what the requests of the last 30 days cost.
+// monthCost is what the requests of the last 30 days cost. Its lock lets one
+// report ask the database, and the others wait for that answer. Take it before
+// st, never after.
 type monthCost struct {
+	sync.Mutex
 	asked time.Time // when the database answered
 	cost  float64
 	from  int64 // when the first of them finished, 0 if there is nothing to report
@@ -666,24 +726,31 @@ type monthCost struct {
 // sumRequests is served by the requests_at index.
 const sumRequests = "SELECT total(cost), min(at) FROM requests WHERE at > ? AND at <= ?"
 
-// last30d asks the database at most once a minute, because reports hold the
-// lock that requests wait for.
-func (l *ledger) last30d(now time.Time) monthCost {
-	if l.db == nil {
-		return monthCost{}
+// last30d asks the database at most once a minute. st must not be locked, and
+// l can be nil.
+func (l *ledger) last30d(now time.Time) (cost float64, from int64) {
+	st.Lock()
+	open := l != nil && l.db != nil
+	st.Unlock()
+	if !open {
+		return 0, 0
 	}
-	if age := now.Sub(l.month.asked); age >= 0 && age < time.Minute {
-		return l.month
+	m := &l.month
+	m.Lock()
+	defer m.Unlock()
+	if age := now.Sub(m.asked); age >= 0 && age < time.Minute {
+		return m.cost, m.from
 	}
-	m := monthCost{asked: now}
-	err := l.db.query(sumRequests, func(r sqliteRow) { m.cost, m.from = r.float(0), r.int(1) },
-		now.Add(-30*window24h).UnixMilli(), now.UnixMilli())
+	m.asked, m.cost, m.from = now, 0, 0
+	err := readFile(l.file, func(db *sqliteDB) error {
+		return db.query(sumRequests, func(r sqliteRow) { m.cost, m.from = r.float(0), r.int(1) },
+			now.Add(-30*window24h).UnixMilli(), now.UnixMilli())
+	})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "fairshare: add up the last 30 days: %v\n", err)
-		m = monthCost{asked: now}
+		m.cost, m.from = 0, 0
 	}
-	l.month = m
-	return m
+	return m.cost, m.from
 }
 
 // freesUpAt is when enough old usage of the models match accepts leaves the

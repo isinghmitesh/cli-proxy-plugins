@@ -144,8 +144,10 @@ func configure(body []byte) ([]byte, error) {
 	if err := use(cfg, schema); err != nil {
 		return nil, err
 	}
-	// Without the lock: after a failed update this version still checks keys, and
-	// reading the app's prices takes 2 seconds while its database is locked.
+	// Without the lock: after a failed update this version still checks keys,
+	// going through the whole database takes a while, and reading the app's
+	// prices takes 2 seconds while its database is locked.
+	learnNames()
 	startPriceSync(cfg.pricing)
 	return okEnvelope(registration(schema))
 }
@@ -454,22 +456,11 @@ func interceptResponse(body []byte) ([]byte, error) {
 		return pass()
 	}
 	scope, _ := req.Metadata["caller_scope"].(string)
-	now := time.Now()
-	st.Lock()
-	var u *user
-	var r teammateReport
-	if st.cfg != nil {
-		u = st.byScope[scope]
-	}
-	if u != nil {
-		c := st.cfg.cfg
-		r = teammateReport{reportFor(u, now), setupSettings{strings.TrimRight(strings.TrimSpace(c.PublicURL), "/"), c.AgyModel, c.AgyModels}}
-	}
-	st.Unlock()
-	if u == nil {
+	answer := ownUsage(scope)
+	if answer == nil {
 		return pass()
 	}
-	raw, err := json.Marshal(r)
+	raw, err := json.Marshal(answer)
 	if err != nil {
 		return nil, err
 	}
@@ -477,6 +468,18 @@ func interceptResponse(body []byte) ([]byte, error) {
 	h.Set("Cache-Control", "no-store")
 	h.Set(usageHeader, "1")
 	return okEnvelope(map[string]any{"Headers": h, "Body": raw})
+}
+
+// ownUsage is a teammate's usage now, nil for a key that isn't a teammate's.
+func ownUsage(scope string) *teammateReport {
+	st.Lock()
+	defer st.Unlock()
+	u := st.byScope[scope]
+	if u == nil || st.cfg == nil {
+		return nil
+	}
+	c := st.cfg.cfg
+	return &teammateReport{reportFor(u, time.Now()), setupSettings{strings.TrimRight(strings.TrimSpace(c.PublicURL), "/"), c.AgyModel, c.AgyModels}}
 }
 
 func money(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) }
@@ -712,6 +715,10 @@ type report struct {
 
 	CachingSaved7d float64     `json:"caching_saved_7d"`
 	ByModel        []modelCost `json:"by_model"`
+
+	// SinceMS is when their first request ever finished, 0 without any. A
+	// teammate's own report leaves out what someone else did under the name.
+	SinceMS *int64 `json:"since_ms,omitempty"`
 }
 
 // modelCost is one model's cost and requests over the last 7 days.
@@ -750,6 +757,7 @@ func reportFor(u *user, now time.Time) report {
 	if st.led != nil {
 		used := st.led.perModel(window7d, now, func(person string) bool { return person == u.Name })
 		r.ByModel, r.CachingSaved7d = costsByModel(used), cachingSaved(st.cfg, used)
+		r.SinceMS = st.led.firstRequest(u.Name)
 		r.AsOfMS = now.UnixMilli()
 		r.Costs15m, r.Requests15m = st.led.quarters(u.Name, now)
 		r.Costs1h, _ = st.led.split(u.Name, window7d, time.Hour, now)
@@ -807,11 +815,45 @@ type teamReport struct {
 		HoursFromMS     int64          `json:"hours_from_ms"`
 		List            []accountCosts `json:"list"`
 	} `json:"accounts"`
+	SinceMS *int64   `json:"since_ms,omitempty"` // the first request ever, 0 without any
+	Former  []string `json:"former"`             // names with requests that aren't on the list any more
+}
+
+// usageReport is the management response.
+type usageReport struct {
+	Users  []memberReport `json:"users"`
+	Prices priceStatus    `json:"prices"`
+	teamReport
+}
+
+func teamUsage(now time.Time) usageReport {
+	st.Lock()
+	led := st.led
+	st.Unlock()
+	cost30d, from := led.last30d(now)
+	st.Lock()
+	defer st.Unlock()
+	out := usageReport{Users: []memberReport{}, teamReport: teamReportFor(now)}
+	if from > 0 {
+		out.Cost30d, out.Cost30dFromMS = &cost30d, from
+	}
+	if st.cfg != nil {
+		for i, u := range st.cfg.users {
+			m := memberReport{reportFor(u, now), i}
+			if st.led != nil {
+				m.SinceMS = st.led.firstRequest(u.Name, earlier(u.Name))
+			}
+			out.Users = append(out.Users, m)
+		}
+	}
+	out.Prices = priceReport(now)
+	sort.Slice(out.Users, func(i, j int) bool { return out.Users[i].Spend7d > out.Users[j].Spend7d })
+	return out
 }
 
 // teamReportFor needs st locked.
 func teamReportFor(now time.Time) teamReport {
-	r := teamReport{ByModel: []modelCost{}}
+	r := teamReport{ByModel: []modelCost{}, Former: []string{}}
 	r.Accounts.List = []accountCosts{}
 	if st.cfg == nil || st.led == nil {
 		return r
@@ -836,9 +878,14 @@ func teamReportFor(now time.Time) teamReport {
 	}
 	r.Unlisted.CachingSaved7d = cachingSaved(st.cfg, used)
 
-	if m := st.led.last30d(now); m.from > 0 {
-		r.Cost30d, r.Cost30dFromMS = &m.cost, m.from
+	names := st.led.names()
+	r.SinceMS = st.led.firstRequest(names...)
+	for _, name := range names {
+		if name = currentName(name); name != "" && !listed[name] && !slices.Contains(r.Former, name) {
+			r.Former = append(r.Former, name)
+		}
 	}
+	slices.Sort(r.Former)
 	r.SubscriptionsPerMonth = st.cfg.cfg.SubscriptionsPerMonth
 	r.Accounts.CompleteSinceMS = st.led.since
 	r.Accounts.HoursFromMS, r.Accounts.List = st.led.perAccount(now)
@@ -886,26 +933,11 @@ func handleManagement(body []byte) ([]byte, error) {
 	if err := json.Unmarshal(body, &req); err != nil {
 		return nil, err
 	}
-	now := time.Now()
 	path := strings.TrimRight(req.Path, "/")
 	switch {
+	// The core checked the management key before calling us.
 	case strings.HasPrefix(path, "/v0/management/") && strings.HasSuffix(path, "/fairshare/usage"):
-		// The core checked the management key before calling us.
-		st.Lock()
-		out := struct {
-			Users  []memberReport `json:"users"`
-			Prices priceStatus    `json:"prices"`
-			teamReport
-		}{Users: []memberReport{}, teamReport: teamReportFor(now)}
-		if st.cfg != nil {
-			for i, u := range st.cfg.users {
-				out.Users = append(out.Users, memberReport{reportFor(u, now), i})
-			}
-		}
-		out.Prices = priceReport(now)
-		st.Unlock()
-		sort.Slice(out.Users, func(i, j int) bool { return out.Users[i].Spend7d > out.Users[j].Spend7d })
-		return jsonResponse(http.StatusOK, out)
+		return jsonResponse(http.StatusOK, teamUsage(time.Now()))
 	case strings.HasSuffix(path, "/plugins/"+pluginID+"/usage"):
 		h := http.Header{}
 		h.Set("Content-Type", "text/html; charset=utf-8")

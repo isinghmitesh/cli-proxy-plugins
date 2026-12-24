@@ -431,7 +431,7 @@ func TestLinesFileKeepsUnlisted(t *testing.T) {
 	if err := openLedger(t, path, now).add(e, now); err != nil {
 		t.Fatal(err)
 	}
-	if l := openLedger(t, path, now); len(l.events[""]) != 1 || l.events[""][0] != e || l.last30d(now).from != 0 {
+	if l := openLedger(t, path, now); len(l.events[""]) != 1 || l.events[""][0] != e || month30(l, now).from != 0 {
 		t.Errorf("without SQLite: %+v", l.events)
 	}
 	sqliteAvailable = true
@@ -444,11 +444,21 @@ func TestLinesFileKeepsUnlisted(t *testing.T) {
 	}
 }
 
+type sum30 struct {
+	cost float64
+	from int64
+}
+
+func month30(l *ledger, now time.Time) (m sum30) {
+	m.cost, m.from = l.last30d(now)
+	return m
+}
+
 func TestLast30Days(t *testing.T) {
 	now := time.Now()
 	l := openLedger(t, filepath.Join(t.TempDir(), "usage.db"), now)
 	stored(t, l)
-	if m := l.last30d(now); m.from != 0 {
+	if m := month30(l, now); m.from != 0 {
 		t.Errorf("without requests: %+v", m)
 	}
 	add := func(ago time.Duration, person string, cost float64) int64 {
@@ -462,10 +472,10 @@ func TestLast30Days(t *testing.T) {
 	add(31*window24h, "alice", 100)
 	first := add(29*window24h, "", 2)
 	add(time.Hour, "alice", 3)
-	if m := l.last30d(now.Add(59 * time.Second)); m.from != 0 {
+	if m := month30(l, now.Add(59*time.Second)); m.from != 0 {
 		t.Errorf("the database was asked twice within a minute: %+v", m)
 	}
-	if m := l.last30d(now.Add(time.Minute)); m.cost != 5 || m.from != first {
+	if m := month30(l, now.Add(time.Minute)); m.cost != 5 || m.from != first {
 		t.Errorf("got %+v, want 5 dollars from %d", m, first)
 	}
 	plan := ""

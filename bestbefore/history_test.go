@@ -688,6 +688,102 @@ func TestDecisionsAreStored(t *testing.T) {
 	}
 }
 
+// After a start the page still has the last 40 new sessions, and it knows how
+// far back the history goes.
+func TestHistoryKeepsDecisions(t *testing.T) {
+	now := at("Dec 19 20:00")
+	path := filepath.Join(t.TempDir(), "history.db")
+	openTestHistory(t, path, now)
+	if s := report(now); len(s.Decisions) != 0 || s.HistorySince != 0 {
+		t.Errorf("a new database: %d decisions, since %d", len(s.Decisions), s.HistorySince)
+	}
+	ago := func(min int) time.Time { return now.Add(-time.Duration(min) * time.Minute) }
+	stored := func(min int, picked string) storedDecision {
+		return storedDecision{at: ago(min), cands: cands("a", "left"), picked: picked, week: -1}
+	}
+	var rows []storedDecision
+	for min := 60; min > 3; min-- {
+		rows = append(rows, stored(min, "a"))
+	}
+	if err := insertDecisions(st.historyDB, append(rows, stored(3, "left"), stored(2, ""), stored(1, "a"))); err != nil {
+		t.Fatal(err)
+	}
+	restart := func(path string, kept []decision) {
+		closeHistory()
+		st.Lock()
+		st.decisions = kept
+		st.Unlock()
+		openHistory(path, now)
+	}
+	restart(path, nil)
+	if s := report(now); len(s.Decisions) != maxDecisions || s.Decisions[0].Chosen != "a" || s.Decisions[0].Label != "" {
+		t.Errorf("before the first account list: %+v", s.Decisions)
+	}
+	setSnapshot(now, account{id: "a", provider: "claude", label: "a@example.com", week: window{known: true, used: 10, resetAt: now.Add(time.Hour)}})
+	raw, err := json.Marshal(report(now).Decisions[:3])
+	if err != nil {
+		t.Fatal(err)
+	}
+	stamp := func(min int) string { return time.Unix(ago(min).Unix(), 0).Format(time.RFC3339) }
+	want := fmt.Sprintf(`[{"at":%q,"providers":"claude","candidates":["a","left"],"chosen":"a","label":"a@example.com","reason":""},`+
+		`{"at":%q,"providers":"claude","candidates":["a","left"],"reason":""},`+
+		`{"at":%q,"providers":"claude","candidates":["a","left"],"chosen":"left","reason":""}]`, stamp(1), stamp(2), stamp(3))
+	if string(raw) != want {
+		t.Errorf("decisions from the database:\n got %s\nwant %s", raw, want)
+	}
+
+	// The next one goes on top, with its reason. When the core takes this
+	// version back after a stop, the ones in memory don't come in twice.
+	st.Lock()
+	st.configured, st.cfg.rules, st.cfg.refresh = true, defaults, time.Hour
+	st.Unlock()
+	list := func() string {
+		var out []string
+		for _, d := range report(now).Decisions {
+			out = append(out, fmt.Sprintf("%v %s %s", now.Sub(d.At), d.Chosen, d.Reason))
+		}
+		return strings.Join(out, "\n")
+	}
+	for _, when := range []time.Time{ago(1).Add(10 * time.Second), now.Add(-500 * time.Millisecond)} {
+		if _, err := advise([]byte(`{"Candidates": [{"ID": "a", "Provider": "claude"}]}`), when); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before := list()
+	if n := strings.Count(before, "\n") + 1; n != maxDecisions || !strings.HasPrefix(before, "500ms a Ordered by weekly reset\n50s a Ordered") {
+		t.Errorf("%d decisions after two more:\n%s", n, before)
+	}
+	st.Lock()
+	kept := st.decisions
+	st.Unlock()
+	restart(path, kept)
+	if after := list(); after != before {
+		t.Errorf("after a stop and a start:\n%s\nwant:\n%s", after, before)
+	}
+	restart(path, kept[:2])
+	if after := list(); after != before {
+		t.Errorf("two in memory, the others from the database:\n%s\nwant:\n%s", after, before)
+	}
+
+	// The first reading is known from the first save on, and after a start.
+	saveRead := func(when time.Time) {
+		setSnapshot(when, account{id: "a", provider: "claude", week: window{known: true, used: 10}})
+		st.Lock()
+		recordHistory(st.snap)
+		st.Unlock()
+		saveHistory()
+	}
+	saveRead(now)
+	saveRead(now.Add(time.Hour))
+	if s := report(now); s.HistorySince != now.Unix() {
+		t.Errorf("since %d after the first save, want %d", s.HistorySince, now.Unix())
+	}
+	restart(path, nil)
+	if raw, _ := json.Marshal(report(now)); !strings.Contains(string(raw), fmt.Sprintf(`"history_since":%d,`, now.Unix())) {
+		t.Errorf("since after a start: %s", raw)
+	}
+}
+
 // A database that is locked or failing changes neither a pick nor how long it
 // takes.
 func TestDatabaseNeverHoldsUpAPick(t *testing.T) {

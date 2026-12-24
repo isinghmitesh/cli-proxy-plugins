@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -244,8 +245,8 @@ func closeHistoryDB() {
 }
 
 // readHistory opens the database, copies the JSON file into it and loads the
-// last 7 days. Samples already in memory are newer, so the files only add what
-// came before them. The caller holds historyFiles.
+// last 7 days and the last decisions. What is in memory already is newer, so
+// the files only add what came before it. The caller holds historyFiles.
 func readHistory(path string, now time.Time) {
 	var saved map[string][]sample
 	var db *sqliteDB
@@ -278,10 +279,22 @@ func readHistory(path string, now time.Time) {
 			err = jsErr
 		}
 	}
+	var since int64
+	var decisions []decision
+	if db != nil {
+		var readErr error
+		if since, readErr = firstSample(db); readErr == nil {
+			decisions, readErr = loadDecisions(db)
+		}
+		if err == nil {
+			err = readErr
+		}
+	}
 	st.Lock()
 	defer st.Unlock()
 	st.historyOpen, st.historyPath, st.historyDB, st.historyErr = true, path, db, ""
-	st.expired, st.expiredDue = nil, time.Time{}
+	st.historySince, st.expired, st.expiredDue = since, nil, time.Time{}
+	addDecisions(decisions)
 	if err != nil {
 		st.historyErr = err.Error()
 	}
@@ -465,6 +478,9 @@ func saveHistory() {
 		return
 	}
 	for _, r := range rows {
+		if at := r.at.Unix(); st.historySince == 0 || at < st.historySince {
+			st.historySince = at
+		}
 		if !r.weekResetAt.IsZero() && r.weekResetAt.Before(st.expiredDue) {
 			st.expiredDue = r.weekResetAt
 		}
@@ -550,6 +566,29 @@ func insertDecisions(db *sqliteDB, rows []storedDecision) error {
 		}
 		return nil
 	})
+}
+
+// loadDecisions reads the last decisions for the status page, newest first.
+// The database has neither their reasons nor the accounts' labels.
+func loadDecisions(db *sqliteDB) ([]decision, error) {
+	var out []decision
+	err := db.query("SELECT at, provider, COALESCE(picked, ''), candidates FROM decisions ORDER BY at DESC, rowid DESC LIMIT ?", func(r sqliteRow) {
+		d := decision{At: time.Unix(r.int(0), 0), Providers: r.text(1), Chosen: r.text(2), Candidates: []string{}}
+		_ = json.Unmarshal([]byte(r.text(3)), &d.Candidates)
+		out = append(out, d)
+	}, int64(maxDecisions))
+	return out, err
+}
+
+// addDecisions puts stored decisions behind the ones in memory. The database
+// can have those too, so it takes only what is older. The caller holds st.
+func addDecisions(stored []decision) {
+	if n := len(st.decisions); n > 0 {
+		oldest := st.decisions[n-1].At.Unix()
+		stored = slices.DeleteFunc(stored, func(d decision) bool { return d.At.Unix() >= oldest })
+	}
+	all := slices.Concat(st.decisions, stored)
+	st.decisions = all[:min(len(all), maxDecisions)]
 }
 
 // ---------- quota that expired unused ----------

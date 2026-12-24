@@ -61,6 +61,7 @@ var st = struct {
 	historyDB      *sqliteDB
 	historyNew     []storedSample
 	historyErr     string
+	historySince   int64            // the database's first sample, in unix seconds; 0 when it has none
 	historyChanged bool             // saveHistory has something to do
 	decisionsNew   []storedDecision // decisions the database doesn't have yet, oldest first
 	expired        *expiredView     // the ended weeks as last read, without labels; replaced, never changed
@@ -313,6 +314,7 @@ type status struct {
 	ErrorAt       time.Time         `json:"error_at,omitzero"`
 	Checking      int               `json:"checking,omitempty"`      // accounts that still wait for a check, see nextUsage
 	HistoryError  string            `json:"history_error,omitempty"` // history_file couldn't be read or written
+	HistorySince  int64             `json:"history_since,omitempty"` // the first reading ever, in unix seconds
 	ManagementURL string            `json:"management_url"`
 	KeySource     string            `json:"key_source"`
 	Rules         map[string]any    `json:"rules"`
@@ -348,13 +350,18 @@ func report(now time.Time) status {
 		out.ErrorAt = st.lastErrAt
 	}
 	_, out.Checking = nextUsage(now)
-	out.HistoryError = st.historyErr
+	out.HistoryError, out.HistorySince = st.historyErr, st.historySince
 	if st.historyOpen && st.historyPath == "" {
 		out.HistoryError = "The core has no home folder, so history lasts only until it restarts. Set history_file to keep it."
 	}
 	if st.snap == nil {
 		st.Unlock()
 		return out
+	}
+	for i, d := range out.Decisions {
+		if a, ok := st.snap.accounts[d.Chosen]; ok && d.Label == "" {
+			out.Decisions[i].Label = a.label // from the database, which has only the ID
+		}
 	}
 	r := st.cfg.rules
 	accounts := make(map[string]account, len(st.snap.accounts))

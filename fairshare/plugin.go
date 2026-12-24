@@ -368,8 +368,8 @@ func interceptBefore(body []byte) ([]byte, error) {
 					what, other = " Fable", " Other models still work."
 				}
 				return reject(req.SourceFormat, http.StatusTooManyRequests, "rate_limit_error", w.code,
-					fmt.Sprintf("fairshare: %s has used $%.2f of the $%s%s limit for the last %s. Usage frees up from %s.%s",
-						u.Name, used, money(w.limit), what, w.label, at.Local().Format("Mon 15:04 MST"), other), max(wait, 1), false)
+					fmt.Sprintf("fairshare: %s has used $%.2f of the $%s%s limit for the last %s. Usage frees up in %s.%s",
+						u.Name, used, money(w.limit), what, w.label, waitUntil(at.Local(), now), other), max(wait, 1), false)
 			}
 		}
 	}
@@ -473,6 +473,21 @@ func interceptResponse(body []byte) ([]byte, error) {
 }
 
 func money(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) }
+
+// waitUntil says how long it is until at, and its date: "4h 10m, Fri 25 Dec
+// 02:42 IST". People read it in other time zones than this computer's, where
+// only the first half is right. Both are rounded up, so nobody tries too early.
+func waitUntil(at, now time.Time) string {
+	m := max(int(math.Ceil(at.Sub(now).Minutes())), 1)
+	wait := fmt.Sprintf("%dm", m)
+	if h := m / 60; h >= 24 {
+		h = (m + 59) / 60
+		wait = strings.TrimSuffix(fmt.Sprintf("%dd %dh", h/24, h%24), " 0h")
+	} else if h > 0 {
+		wait = strings.TrimSuffix(fmt.Sprintf("%dh %dm", h, m%60), " 0m")
+	}
+	return wait + ", " + at.Add(time.Minute-1).Truncate(time.Minute).Format("Mon 2 Jan 15:04 MST")
+}
 
 // reject ends the request with an error in the client's own API format.
 func reject(format string, status int, typ, code, msg string, retryAfter int, shouldRetry bool) ([]byte, error) {

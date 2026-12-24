@@ -10,8 +10,8 @@ const statusPage = `<!doctype html>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Best Before</title>
 <style>
-:root{color-scheme:light;--bg:#f3f5f9;--wash:#e2ebfa;--panel:#fff;--ink:#0f1b2d;--muted:#53657b;--line:#e2e8f0;--track:#e8edf4;--sh:0 1px 2px rgba(15,27,45,.05),0 14px 34px -18px rgba(15,27,45,.2);--bar:#257de0;--accent:#1757ac;--soft:#ebf3ff;--warn:#8c440c;--notice:#fff3dc;--good:#11644a;--ok:#e4f6ed;--g:#0aac23;--a:#fbb315;--r:#dc3c3d;--g-ink:#0b6b1d;--a-ink:#7a4800;--r-ink:#b0201c;--n-ink:#53657b;--g-bg:#e3f5e6;--a-bg:#fff1d1;--r-bg:#fde4e3;--n-bg:#eef1f5;--x:#7a1583;--x-bg:#f7e6f9;--c1:#257de0;--c2:#ee7fac;--c3:#6a4ce2;--c4:#00b894;--grid:#e9eef4;--axis:#c9d3df;--tip:rgba(15,27,45,.93);--tip-ink:#fff;--tip-muted:#b8c4d4;--on-accent:#fff}
-:root[data-theme=dark]{color-scheme:dark;--bg:#0b1018;--wash:#15233a;--panel:#131a26;--ink:#f1f5fa;--muted:#a3b3c8;--line:#253043;--track:#293448;--sh:inset 0 1px 0 rgba(255,255,255,.045),0 18px 40px -22px rgba(0,0,0,.8);--bar:#338ced;--accent:#94c7ff;--soft:#213a57;--warn:#ffca88;--notice:#402f21;--good:#92e6bd;--ok:#173c35;--g-ink:#7fe0a0;--a-ink:#ffd27a;--r-ink:#ff9e9b;--n-ink:#aebdd0;--g-bg:#173a26;--a-bg:#3d2f10;--r-bg:#4a1d20;--n-bg:#263142;--x:#f0abfc;--x-bg:#46204e;--c1:#338ced;--c2:#e24d8b;--c3:#9887ef;--c4:#00a888;--grid:#202a3a;--axis:#3a475c;--tip:rgba(238,243,249,.95);--tip-ink:#101620;--tip-muted:#4c5d72;--on-accent:#0b1018}
+:root{color-scheme:light;--bg:#f3f5f9;--wash:#e2ebfa;--panel:#fff;--ink:#0f1b2d;--muted:#53657b;--line:#e2e8f0;--track:#e8edf4;--sh:0 1px 2px rgba(15,27,45,.05),0 14px 34px -18px rgba(15,27,45,.2);--bar:#257de0;--accent:#1757ac;--soft:#ebf3ff;--warn:#8c440c;--notice:#fff3dc;--good:#11644a;--ok:#e4f6ed;--g:#0aac23;--a:#fbb315;--r:#dc3c3d;--g-ink:#0b6b1d;--a-ink:#7a4800;--r-ink:#b0201c;--n-ink:#53657b;--g-bg:#e3f5e6;--a-bg:#fff1d1;--r-bg:#fde4e3;--n-bg:#eef1f5;--x:#7a1583;--x-bg:#f7e6f9;--c1:#257de0;--c2:#b10b69;--c3:#4f42c9;--c4:#219576;--c5:#a14206;--c6:#a09600;--c7:#2e6386;--c8:#8791af;--grid:#e9eef4;--axis:#c9d3df;--tip:rgba(15,27,45,.93);--tip-ink:#fff;--tip-muted:#b8c4d4;--on-accent:#fff}
+:root[data-theme=dark]{color-scheme:dark;--bg:#0b1018;--wash:#15233a;--panel:#131a26;--ink:#f1f5fa;--muted:#a3b3c8;--line:#253043;--track:#293448;--sh:inset 0 1px 0 rgba(255,255,255,.045),0 18px 40px -22px rgba(0,0,0,.8);--bar:#338ced;--accent:#94c7ff;--soft:#213a57;--warn:#ffca88;--notice:#402f21;--good:#92e6bd;--ok:#173c35;--g-ink:#7fe0a0;--a-ink:#ffd27a;--r-ink:#ff9e9b;--n-ink:#aebdd0;--g-bg:#173a26;--a-bg:#3d2f10;--r-bg:#4a1d20;--n-bg:#263142;--x:#f0abfc;--x-bg:#46204e;--c1:#338ced;--c2:#fc65b6;--c3:#a4a1ee;--c4:#33a182;--c5:#fe6a00;--c6:#b8e45c;--c7:#6edbfc;--c8:#6c7587;--grid:#202a3a;--axis:#3a475c;--tip:rgba(238,243,249,.95);--tip-ink:#101620;--tip-muted:#4c5d72;--on-accent:#0b1018}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:radial-gradient(1100px 420px at 50% -140px,var(--wash),transparent) no-repeat var(--bg);-webkit-font-smoothing:antialiased;color:var(--ink);font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .wrap{max-width:1560px;margin:auto;padding:24px 32px 48px}
@@ -21,11 +21,27 @@ header,.spread{justify-content:space-between}
 header{border-bottom:1px solid var(--line);padding-bottom:16px;margin-bottom:24px}
 .brand{font-weight:700;font-size:17px;gap:9px;letter-spacing:-.2px}.brand svg{color:var(--on-accent);background:linear-gradient(140deg,var(--accent),var(--c3));width:29px;height:29px;padding:5px;border-radius:9px}
 .version,#updated,.sub,.keys{font-size:13px;font-weight:400;color:var(--muted)}
+.time{position:sticky;top:8px;z-index:40;display:flex;align-items:center;flex-wrap:wrap;gap:6px 14px;margin:-12px -10px 6px;padding:7px 9px;border:1px solid transparent;border-radius:18px;transition:background .15s,box-shadow .15s}
+.time[hidden]{display:none}.time.stuck{background:color-mix(in srgb,var(--panel) 88%,transparent);border-color:var(--line);box-shadow:var(--sh);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
+/* The Management Center's floating buttons are 24 to 76px from the top, and on a phone 12 to
+   60px. The bar shares their line where it's wide enough, and goes under them where it isn't. */
+[data-embedded] .time{top:22px}@media(max-width:900px){[data-embedded] .time{top:82px}}@media(max-width:600px){[data-embedded] .time{top:66px}}
+.seg{display:flex;flex:none;gap:2px;padding:3px;border:1px solid var(--line);border-radius:13px;background:var(--panel)}
+.seg button{display:inline-flex;align-items:center;justify-content:center;min-width:36px;height:32px;padding:0 13px;border:0;border-radius:9px;background:none}
+.seg button:hover{background:var(--bg)}.seg [aria-pressed=true],.seg [aria-pressed=true]:hover{color:var(--accent);background:var(--soft)}
+.shown{position:relative;display:flex;align-items:center;gap:10px;min-height:38px}
+.shown button{white-space:nowrap}#name{display:inline-flex;align-items:center;gap:7px;padding:5px 9px;border-color:transparent;background:none;font-size:15px;letter-spacing:-.1px}#name .ic{width:15px;height:15px;color:var(--muted)}
+.seg .ic{width:15px;height:15px}.seg button[aria-disabled=true],.seg button[aria-disabled=true]:hover{background:none;color:var(--axis)}
+.turn{position:relative;display:inline-flex}.turn i{position:absolute;inset:0;border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%;opacity:0}
+.busy .turn .ic{opacity:0;transition:opacity 0s .3s}.busy .turn i{opacity:1;transition:opacity 0s .3s;animation:turn .8s linear infinite}@keyframes turn{to{transform:rotate(1turn)}}
+.shown>span{position:relative;display:inline-flex}.shown input{position:absolute;left:0;bottom:0;width:100%;height:100%;padding:0;border:0;opacity:0;pointer-events:none}
+.shown [data-fk=tonow]{padding:5px 12px;color:var(--accent)}.shown [hidden]{display:none}
+main{transition:opacity .15s}main:not(:empty){min-height:100vh}main.waiting{opacity:.4;pointer-events:none;transition:opacity .2s .6s}
 h1,h2,h3,p{margin:0}h2{font-size:18px;font-weight:700;letter-spacing:-.35px}h3{font-size:15px}
 h2.lead{font-size:27px;letter-spacing:-.85px}.after-top{margin-top:30px}
 button,input{font:inherit;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink);padding:7px 14px;transition:border-color .15s,background .15s,color .15s}
-button,summary{cursor:pointer;font-weight:600}button:hover:not(:disabled){border-color:var(--accent)}button:hover,summary:hover{color:var(--accent)}
-button:disabled,button:disabled:hover{cursor:default;color:var(--muted)}#refresh{min-width:6.5em}
+button,summary{cursor:pointer;font-weight:600}button:hover{border-color:var(--accent)}button:hover,summary:hover{color:var(--accent)}
+button[aria-disabled=true],button[aria-disabled=true]:hover{cursor:default;color:var(--muted);border-color:var(--line)}#refresh{min-width:6.5em}
 #next{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--muted);white-space:nowrap}#next[hidden]{display:none}
 #next svg{flex:none;width:14px;height:14px;transform:rotate(-90deg)}
 #next circle{fill:none;stroke:var(--line);stroke-width:2.5}
@@ -46,7 +62,7 @@ main>section,main>details{margin-top:18px}
 .keys i{display:inline-block;background:var(--bar);height:8px;width:20px;border-radius:0 3px 3px 0}
 .routing{display:grid;grid-template-columns:1fr 1fr;gap:12px 28px}.routing p{margin-top:5px}.routing .statuskey{margin-bottom:8px}
 .split{display:flex;gap:2px;height:12px;margin:9px 0 10px;border-radius:99px;overflow:hidden}
-.split>i{min-width:4px;background:var(--k)}
+.split>i{min-width:4px;background:var(--k)}.went h2{font-size:21px}.went .split{height:14px;margin-top:14px}.went .statuskey{margin-bottom:8px}
 .accounts{margin-top:26px}.accounts>h2{font-size:21px}.accounts .panel{margin-top:14px}.accounts h3{font-size:17px}
 .choice,.otherrow{display:grid;grid-template-columns:100px 100px 1fr 1.35fr;align-items:baseline;gap:14px;padding:12px 0;border-top:1px solid var(--line)}
 .otherrow{grid-template-columns:1fr 2fr 1fr}.choice:last-child,.otherrow:last-child{padding-bottom:0}.choices h2,details[open]>summary{margin-bottom:12px}
@@ -70,13 +86,14 @@ summary{font-size:15px}details details{margin-top:12px}.choices summary{font-siz
 .tc-box{position:relative;display:block;line-height:0;border-radius:6px;outline-offset:2px;touch-action:pan-y}
 .tc-box svg{display:block;overflow:visible}
 .tc text{font:500 10.5px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;letter-spacing:.1px;fill:var(--muted)}
-.tc .tc-lab{font-size:11.5px;font-weight:650;fill:var(--ink)}
+.tc .tc-lab{font-size:11.5px;font-weight:650;fill:var(--ink);paint-order:stroke;stroke:var(--panel);stroke-width:3px;stroke-linejoin:round}
+.tc .blank{paint-order:stroke;stroke:var(--panel);stroke-width:5px;stroke-linejoin:round}
 .tc .gl{stroke:var(--grid);stroke-width:1}.tc .gl.v{stroke-dasharray:1 4;stroke:var(--axis);opacity:.7}
 .tc .ax{stroke:var(--axis);stroke-width:1}
 .tc .ref{stroke:var(--muted);stroke-width:1;stroke-dasharray:5 4;opacity:.7}
 .tc .pace{stroke:var(--muted);stroke-width:1.25;stroke-dasharray:2 4;opacity:.8}
 .tc .nowl{stroke:var(--ink);stroke-width:1;opacity:.32}
-.tc .rstl{stroke:var(--accent);stroke-width:1.5;stroke-dasharray:3 3}
+.tc .rstl{stroke:var(--accent);stroke-width:1.5;stroke-dasharray:3 3}.tc .endl{stroke:var(--muted);stroke-width:1;stroke-dasharray:2 3;opacity:.8}
 .tc .plate{fill:var(--ink)}.tc .plate.rs{fill:var(--accent)}
 .tc .pl{font-size:10px;font-weight:700;fill:var(--panel)}.tc .pl.rs{fill:var(--on-accent)}
 .tc .ln{fill:none;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
@@ -87,30 +104,38 @@ summary{font-size:15px}details details{margin-top:12px}.choices summary{font-siz
 .tc-cross{stroke:var(--ink);stroke-width:1;stroke-dasharray:2 2;opacity:.6}
 .tc-hdot{stroke:var(--panel);stroke-width:2}
 .tc .tc-vlab{font-size:11.5px;font-weight:700;fill:var(--ink);paint-order:stroke;stroke:var(--panel);stroke-width:3px;stroke-linejoin:round}
-.tc .strip-track{fill:var(--track)}.tc .strip-gap{fill:var(--panel)}
+.tc .old{fill:none;stroke-width:2;stroke-dasharray:.1 5;stroke-linecap:round}.tc .ln.alt{stroke-dasharray:11 5}.sw-line.alt{border-top-style:dashed}
+.tc .spare{display:none}.tc.focus .spare:not(.off){display:inline}
+.tc .strip-track{fill:var(--track);opacity:.75}.tc .strip-gap{fill:var(--panel)}
 .tc .strip-key{stroke-width:3;stroke-linecap:round}
 .tc .nowlab,.tc .rstlab{font-weight:650;fill:var(--ink)}
 .tip{position:absolute;z-index:20;pointer-events:none;min-width:150px;max-width:260px;background:var(--tip);color:var(--tip-ink);border-radius:12px;padding:10px 12px 11px;font-size:12px;line-height:1.5;box-shadow:0 14px 34px -8px rgba(8,16,28,.45);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
 .tip[hidden]{display:none}
-.tip .tt{color:var(--tip-muted);font-weight:600;margin-bottom:4px;white-space:nowrap}
+.tip .tt{font-weight:650;white-space:nowrap}.tip .ta{color:var(--tip-muted);margin-bottom:4px}
 .tip .tr{display:grid;grid-template-columns:14px auto 1fr;align-items:center;gap:7px;white-space:nowrap}
-.tip .tr b{font-size:13px}.tip .tr span{color:var(--tip-muted);white-space:normal}
+.tip .tr b{font-size:13px}.tip .tr span{color:var(--tip-muted);white-space:normal;overflow-wrap:anywhere}
 .tip .k{height:2.5px;border-radius:2px;background:var(--tip-muted)}.tip .k.dash{background:repeating-linear-gradient(90deg,var(--tip-muted) 0 4px,transparent 4px 7px)}
 .tip .k.g{background:var(--g)}.tip .k.a{background:var(--a)}.tip .k.r{background:var(--r)}
 .tip .k.dash.g{background:repeating-linear-gradient(90deg,var(--g) 0 4px,transparent 4px 7px)}.tip .k.dash.a{background:repeating-linear-gradient(90deg,var(--a) 0 4px,transparent 4px 7px)}.tip .k.dash.r{background:repeating-linear-gradient(90deg,var(--r) 0 4px,transparent 4px 7px)}
 .tip .tn{margin-top:5px;color:var(--tip-muted);white-space:normal}
-.tbtn{font-size:12px;padding:3px 10px;border-radius:8px;font-weight:600;color:var(--muted)}
+.when:hover,.when:focus-visible{cursor:help;text-decoration:underline dotted 1px;text-underline-offset:3px}.when:focus-visible{outline-offset:1px;border-radius:3px}
+.hint{position:fixed;z-index:60;left:0;top:0;width:max-content;max-width:min(300px,calc(100vw - 16px));padding:8px 11px;border-radius:10px;background:var(--tip);color:var(--tip-ink);font-size:12.5px;font-weight:400;line-height:1.45;letter-spacing:0;text-align:left;white-space:normal;box-shadow:0 12px 30px -8px rgba(8,16,28,.45)}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.hint[hidden]{display:none}.hint b,.hint span{display:block}#hint b{font-size:inherit;font-weight:650}.hint b+span,.hint span+span{color:var(--tip-muted)}
+.tbtn{flex:none;font-size:12px;padding:3px 10px;border-radius:8px;font-weight:600;color:var(--muted);white-space:nowrap}
 .tc.as-table .tc-box{display:none}
 .tc-tablewrap{display:none;max-height:260px;overflow:auto}
 .tc.as-table .tc-tablewrap{display:block}
 .tc-table{width:100%;border-collapse:collapse;font-size:12.5px}
 .tc-table th,.tc-table td{text-align:right;padding:4px 8px;border-top:1px solid var(--line);white-space:nowrap}
 .tc-table th:first-child,.tc-table td:first-child{text-align:left}
+.tc-table th:not(:first-child),.tc-table td:last-child{white-space:normal}.tc-table th{vertical-align:bottom}
+.tc-table th:last-child,.tc-table td:last-child{min-width:130px;padding-left:20px;text-align:left}
 .tc-table thead th{color:var(--muted);font-weight:600;border-top:0;position:sticky;top:0;background:var(--panel)}
 .prov-h{display:flex;align-items:baseline;gap:10px;margin-top:22px}
 .prov-h h3{font-size:17px}
 .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,500px),1fr));gap:14px;margin-top:10px}
-.card{display:flex;flex-direction:column;scroll-margin-top:96px}
+.card{display:flex;flex-direction:column}
 .card.next{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset,0 22px 44px -28px var(--accent),var(--sh)}
 .card-h{display:flex;justify-content:space-between;align-items:flex-start;gap:8px 12px;flex-wrap:wrap}
 .card-h .who b{font-size:16px}
@@ -127,7 +152,7 @@ summary{font-size:15px}details details{margin-top:12px}.choices summary{font-siz
 .card.flash{animation:flash 1.8s ease-out}
 @keyframes flash{0%,35%{outline:3px solid var(--accent);outline-offset:3px}100%{outline:3px solid transparent;outline-offset:3px}}
 .lk{display:inline-block;width:22px;height:0;border-top:2px solid var(--g)}
-.lk.dash{border-top-style:dashed}.lk.dot{border-top:2px dotted var(--muted)}.lk.gatek{border-top:2px dashed var(--muted);opacity:.8}
+.lk.dash{border-top-style:dashed}.lk.dot{border-top:2px dotted var(--muted)}.lk.dot.g{border-top-color:var(--g)}.lk.gatek{border-top:2px dashed var(--muted);opacity:.8}
 .lk.ink{border-top-color:var(--ink)}
 .sw-line{display:inline-block;flex:none;width:18px;height:0;border-top:3px solid var(--k);border-radius:2px;vertical-align:middle}
 .who .nm{display:inline-flex;align-items:center;gap:8px}
@@ -139,7 +164,7 @@ summary{font-size:15px}details details{margin-top:12px}.choices summary{font-siz
 .sum>.tc{margin-top:12px}
 .sum-order{margin-top:16px}
 .sum-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:27px;margin-bottom:6px}
-.sum-bar h3{font-size:14px}
+.sum-bar h3{font-size:14px;white-space:nowrap}
 .sum-legend{display:flex;gap:22px;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x proximity}
 .sum-legend.more{padding-bottom:10px}.sum-legend.more::-webkit-scrollbar{height:6px}.sum-legend.more::-webkit-scrollbar-thumb{background:var(--axis);border-radius:3px}
 @supports not selector(::-webkit-scrollbar){.sum-legend.more{scrollbar-width:thin}}
@@ -147,7 +172,7 @@ summary{font-size:15px}details details{margin-top:12px}.choices summary{font-siz
 .sum-prov{display:flex;flex-direction:column;align-items:flex-start;flex:var(--n) 0 calc(var(--n)*266px - 10px)}
 .sum-prov>.sub{position:sticky;left:0;display:inline-block;font-size:12.5px;margin-bottom:5px}
 .sum-row{display:flex;flex:1;align-self:stretch;gap:10px}
-.sum-more{display:inline-flex;align-items:center;gap:4px;padding:3px 10px;font-size:12.5px;color:var(--muted)}
+.sum-more{display:inline-flex;align-items:center;gap:4px;white-space:nowrap;padding:3px 10px;font-size:12.5px;color:var(--muted)}
 .sum-more[hidden]{display:none}.sum-more.lose{color:var(--x);border-color:var(--x)}
 .sum-more .ic{width:12px;height:12px}.sum-more.end .ic{transform:rotate(180deg)}
 .sum-item{position:relative;flex:1 1 0;min-width:0;max-width:400px;scroll-snap-align:start;border:1px solid var(--line);border-radius:13px;transition:border-color .15s,opacity .15s}
@@ -170,23 +195,23 @@ summary{font-size:15px}details details{margin-top:12px}.choices summary{font-siz
 .pinchip{display:inline-flex;align-items:center;gap:7px;padding:3px 4px 3px 9px;border-radius:8px;background:var(--soft);color:var(--accent);font-size:12.5px;font-weight:650}
 .pinchip[hidden]{display:none}
 .pinchip .tbtn{padding:1px 8px}
-.sum .tc .dlab{font-weight:650;fill:var(--ink);paint-order:stroke;stroke:var(--panel);stroke-width:4px;stroke-linejoin:round}
+.tc .dlab line{stroke-width:3;stroke-linecap:round}.tc .dlab line.alt,.tc .strip-key.alt{stroke-dasharray:4 3;stroke-linecap:butt}.sum .tc .dlab text{font-weight:650;fill:var(--ink);paint-order:stroke;stroke:var(--panel);stroke-width:4px;stroke-linejoin:round}
 .sum .tc .areas path.ar{opacity:0;transition:opacity .15s}
 .sum .tc.focus .areas path.ar.on{opacity:1}
-.sum .tc .lines path,.sum .tc .marks circle,.sum .tc .labels text,.sum .tc .strip{transition:opacity .15s}
+.sum .tc .lines path,.sum .tc .marks circle,.sum .tc .labels g,.sum .tc .strip{transition:opacity .15s}
 .sum .tc.focus .off{opacity:.16}.sum .tc.focus .glow.off,.sum .tc.focus .halo.off{opacity:.03}
 .sum .tc.focus .lines path:not(.off):not(.glow){stroke-width:2.75}
 .sum .tc .xbands text{paint-order:stroke;stroke:var(--panel);stroke-width:4px;stroke-linejoin:round}
 .keys .rdot{width:8px;height:8px;border-radius:50%;background:var(--ink)}
-.keys .lanek{display:inline-flex;flex-direction:column;gap:2px;width:20px;height:auto;background:none}.keys .lanek b{display:block;height:3px;border-radius:2px;background:linear-gradient(90deg,var(--g) 0 55%,var(--a) 55% 80%,var(--r) 80%)}
+.keys .lanek{display:inline-flex;align-items:flex-end;gap:1px;width:20px;height:9px;border-radius:0;background:none}.keys .lanek b{flex:1;height:2.5px;background:var(--g)}.keys .lanek b:nth-child(2){height:5px;background:var(--a)}.keys .lanek b:nth-child(3){height:9px;background:var(--r)}
 .titled{display:flex;align-items:center;gap:4px}
 .about{position:relative;display:inline-flex;vertical-align:middle;font-size:13px;font-weight:400;letter-spacing:0;line-height:1.5}
 .eye{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;padding:0;border:0;border-radius:50%;background:none;color:var(--muted)}
 .eye:hover,.about.open .eye{color:var(--accent);background:var(--soft)}
 .eye .ic{width:16px;height:16px;stroke-width:1.7}
-.about .pop{position:absolute;z-index:30;top:100%;left:-6px;margin-top:6px;width:max-content;max-width:min(360px,82vw);padding:11px 13px;border:1px solid var(--line);border-radius:14px;background:var(--panel);color:var(--ink);box-shadow:0 18px 44px -10px rgba(8,16,28,.35);visibility:hidden;opacity:0;transition:opacity .12s,visibility .12s;text-align:left}
+.about .pop{position:absolute;z-index:30;top:100%;left:-6px;margin-top:6px;width:max-content;max-width:min(360px,82vw);padding:11px 13px;border:1px solid var(--line);border-radius:14px;background:var(--panel);color:var(--ink);box-shadow:0 18px 44px -10px rgba(8,16,28,.35);display:none;text-align:left}
 .about .pop::before{content:"";position:absolute;left:0;right:0;top:-8px;height:8px}
-.about:hover .pop,.eye:focus-visible+.pop,.about.open .pop{visibility:visible;opacity:1}
+.about:hover .pop,.about.linger .pop,.eye:focus-visible+.pop,.pop:focus-within,.about.open .pop{display:block;animation:pop .12s ease-out}@keyframes pop{from{opacity:0}}
 .pop p+p,.pop p+div,.pop div+p{margin-top:7px}
 .pop .keys,.pop .statuskey{flex-direction:column;align-items:flex-start;gap:5px;margin-top:9px;font-size:12.5px}
 .name-row .about{margin-left:-4px}
@@ -196,10 +221,12 @@ summary{font-size:15px}details details{margin-top:12px}.choices summary{font-siz
 .lmeter i.pj{opacity:.35}
 .lmeter i.lose{border-radius:0;background:repeating-linear-gradient(135deg,var(--x) 0 3px,transparent 3px 6px)}
 .lmeter b{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--r);border-radius:1px}
-.sum-pick .n.m{display:flex;justify-content:space-between;gap:8px}
-.lose-r .n.m .left{color:var(--x);font-weight:650}
+.sum-pick .n.m{display:flex;justify-content:space-between;gap:5px}.sum-pick .n.m>:first-child{flex:none}.sum-pick .n.m>:last-child{text-align:right}
+.lose-r .n.m .left,.sum-pick .n.gone{color:var(--x);font-weight:650}
 .keys .losek{height:8px;width:20px;border-radius:0;background:repeating-linear-gradient(135deg,var(--x) 0 3px,transparent 3px 6px)}
 .tc .loss{fill:none;stroke-width:5;opacity:.85}
+/* A month has about 30 of these bars, so there each is faint until its account is picked. */
+.tc .loss.thin{stroke-width:3;opacity:.2}.sum .tc.focus .loss.thin:not(.off){opacity:.85}
 .sum .tc-tablewrap{max-height:var(--list,260px)}
 .tc-brush{fill:var(--accent);fill-opacity:.13;stroke:var(--accent);stroke-opacity:.55;stroke-width:1;pointer-events:none}
 .tc-zoom{position:absolute;top:0;right:14px;z-index:5;background:var(--panel)}
@@ -226,14 +253,16 @@ summary{font-size:15px}details details{margin-top:12px}.choices summary{font-siz
 .expired .lmeter{height:12px;margin:0;overflow:hidden}.expired .lmeter i{border-radius:0}
 .expired .sum-head+.rs-row{margin-top:12px}.expired details{margin-top:10px}.expired summary{font-size:14px;color:var(--accent)}
 .ex-say b{font-size:14px;color:var(--x)}.ex-say b.none{color:var(--muted)}.ex-say .sub{font-size:12.5px}
+.rs-row.total{border-top:0;padding-top:6px}.total .rs-who .sub{padding-left:0}.total .ex-say b,.total .rs-who b{font-size:17px;letter-spacing:-.2px}
 .pill.act{color:var(--on-accent);background:var(--accent)}
 .card .alert.usenow{color:var(--accent);background:var(--soft)}
+.alert.missing{display:flex;align-items:center;justify-content:space-between;gap:8px 14px;flex-wrap:wrap;margin-top:14px}
 a{color:var(--accent);font-weight:600;text-underline-offset:2px}
 @media(max-width:900px){.rs-row{grid-template-columns:1fr;gap:6px}.rs-axis{grid-template-columns:1fr}.rs-days{grid-column:1}.rs-who .sub{padding-left:0}}
 @media(max-width:800px){.wrap{padding:18px 16px 36px}.panel,.signin{padding:17px 16px}.routing{grid-template-columns:1fr}.choice{grid-template-columns:80px 1fr 2fr;gap:5px}.choice>:last-child{grid-column:2/-1}}
-@media(max-width:600px){h2.lead{font-size:22px}.after-top{margin-top:24px}header{margin-bottom:16px;gap:8px}header,header .row{flex-wrap:nowrap}header .row{gap:6px}.version,#updated,#words{display:none}#next{font-size:12px}#next>span{overflow:hidden;text-overflow:ellipsis}#refresh{flex:none;min-width:6em}.brand{flex:none;font-size:15px}.brand svg{width:19px}button{padding:6px 10px}.choice{grid-template-columns:1fr 1fr}.choice>:nth-child(n+3){grid-column:1/-1}.otherrow{grid-template-columns:1fr auto;gap:4px}.otherrow>:nth-child(2){grid-row:2;grid-column:1/-1}.keys{font-size:12px}.summary .event{padding:10px}.card-h .row{width:100%}}
+@media(max-width:600px){.time{gap:2px;margin:-8px -8px 0;padding:7px}.seg{width:100%}.seg button{flex:1;height:40px;padding:0}.shown{width:100%;justify-content:space-between;min-height:34px}h2.lead{font-size:22px}.after-top{margin-top:24px}header{margin-bottom:16px;gap:8px}header,header .row{flex-wrap:nowrap}header .row{gap:6px}.version,#next:not(.work)>span,#updated:has(+#next.work){display:none}#updated,#next{font-size:12px;white-space:nowrap}#next>span{overflow:hidden;text-overflow:ellipsis}#refresh{flex:none;min-width:6em}.brand{flex:none;font-size:15px}.brand svg{flex:none;width:25px;height:25px;padding:4px}button{padding:6px 10px}.choice{grid-template-columns:1fr 1fr}.choice>:nth-child(n+3){grid-column:1/-1}.otherrow{grid-template-columns:1fr auto;gap:4px}.otherrow>:nth-child(2){grid-row:2;grid-column:1/-1}.keys{font-size:12px}.summary .event{padding:10px}.card-h .row{width:100%}}
 @media(prefers-reduced-motion:no-preference){.pulse{animation:pulse 2.4s ease-out infinite}@keyframes pulse{0%{r:4.5;opacity:.55}70%{r:11;opacity:0}100%{r:11;opacity:0}}}
-@media(prefers-reduced-motion:reduce){.card.flash{animation:none;outline:3px solid var(--accent);outline-offset:3px}}
+@media(prefers-reduced-motion:reduce){.busy .turn i{animation:none}.card.flash{animation:none;outline:3px solid var(--accent);outline-offset:3px}}
 @media(forced-colors:active){.split>i{background:Highlight!important}.tc .ln,.tc .proj{stroke:CanvasText!important}}
 </style>
 </head>
@@ -249,9 +278,12 @@ a{color:var(--accent);font-weight:600;text-underline-offset:2px}
 <label for="key">Management key</label>
 <div class="row"><input id="key" type="password" autocomplete="current-password"><button class="primary" type="submit">Sign in</button></div>
 </form>
+<div id="time" class="time" role="group" aria-label="Time shown" hidden></div>
 <p id="msg" role="status"></p>
 <main id="out"></main>
 </div>
+<div id="hint" class="hint" role="tooltip" hidden></div>
+<div id="say" class="vh" role="status"></div>
 <script>
 "use strict";
 const $ = s => document.querySelector(s);
@@ -265,7 +297,7 @@ try { key = sessionStorage.getItem("bestbefore-key") || ""; typed = !!key; } cat
 let last = null;
 const opened = {};
 // What the viewer picked, pinned, zoomed into or switched to a table outlives each refresh.
-const ui = { pick: null, pin: null, tables: {}, zoom: {}, scroll: 0 };
+const ui = { picks: [], pin: null, tables: {}, zoom: {}, scroll: 0 };
 function applyTheme() {
   let t = "auto";
   try { t = JSON.parse(localStorage.getItem("cli-proxy-theme") || "{}").state.theme || "auto"; } catch (e) {}
@@ -278,7 +310,7 @@ try { if (window.self !== window.top) document.documentElement.setAttribute("dat
 try {
   window.addEventListener("storage", e => { if (e.key === "cli-proxy-theme") applyTheme(); });
   let redraw = 0;
-  window.addEventListener("resize", () => { clearTimeout(redraw); redraw = setTimeout(() => drawIn($("#out")), 120); });
+  window.addEventListener("resize", () => { closeHint(); clearTimeout(redraw); redraw = setTimeout(() => drawIn($("#out")), 120); });
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", applyTheme);
 } catch (e) {}
 
@@ -302,7 +334,11 @@ function appKey() {
 function el(tag, cls, ...kids) {
   const e = document.createElement(tag);
   if (cls) e.className = cls;
-  for (const k of kids) if (k != null && k !== "") e.append(k);
+  return fill(e, ...kids);
+}
+// A moment among the kids becomes a <time>, and empty ones are left out.
+function fill(e, ...kids) {
+  for (const k of kids) if (k != null && k !== "") e.append(k.say ? timeOf(k) : k);
   return e;
 }
 const div = (cls, ...kids) => el("div", cls, ...kids);
@@ -315,6 +351,8 @@ function button(cls, fk, ...kids) {
   const b = el("button", cls, ...kids);
   b.type = "button";
   b.dataset.fk = fk;
+  // The button takes the focus, and shows the tooltip of the time in it.
+  for (const t of b.querySelectorAll("time")) t.removeAttribute("tabindex");
   return b;
 }
 function disclose(cls, title, ...body) {
@@ -326,10 +364,11 @@ function disclose(cls, title, ...body) {
   return d;
 }
 // An eye button that keeps an explanation off the page until the viewer
-// hovers, focuses or taps it. Strings become paragraphs; nodes go in as they are.
+// hovers, focuses or taps it. Strings become paragraphs, and so do lists of
+// strings and moments. Nodes go in as they are.
 let aboutId = 0;
 function about(topic, ...body) {
-  const pop = div("pop", ...body.map(b => typeof b === "string" ? el("p", "", b) : b));
+  const pop = div("pop", ...body.map(b => typeof b === "string" || Array.isArray(b) ? el("p", "", ...listed(b)) : b));
   pop.setAttribute("id", "about" + ++aboutId);
   pop.setAttribute("role", "tooltip");
   const b = button("eye", "about:" + topic, icon("eye"));
@@ -347,6 +386,14 @@ function about(topic, ...body) {
   };
   b.addEventListener("pointerenter", place);
   b.addEventListener("focus", place);
+  // It stays for a moment, because the way to it can cross what's beside it.
+  let stay;
+  w.addEventListener("pointerleave", e => {
+    if (e.pointerType !== "mouse") return;
+    w.classList.add("linger");
+    clearTimeout(stay);
+    stay = setTimeout(() => w.classList.remove("linger"), 400);
+  });
   b.addEventListener("click", () => { w.classList.toggle("open"); place(); });
   return w;
 }
@@ -354,24 +401,120 @@ const titled = (tag, cls, text, ab) => div("titled", el(tag, cls, text), ab);
 const brands = {claude:"Claude",codex:"Codex",antigravity:"Antigravity",gemini:"Gemini",qwen:"Qwen",iflow:"iFlow",kimi:"Kimi",minimax:"MiniMax",xai:"xAI",vertex:"Vertex"};
 const brand = p => brands[p] || p;
 const all = p => [...p.places, ...(p.not_offered || [])];
+const listed = v => [].concat(v ?? []);
+
+// ---------- times ----------
 const ms = t => typeof t === "number" ? t : Date.parse(t);
-const clock = t => new Date(ms(t)).toLocaleString(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" });
-const longWhen = t => new Date(t).toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+const form = o => { const f = new Intl.DateTimeFormat(undefined, o); return t => f.format(ms(t)); };
+const HM = { hour: "2-digit", minute: "2-digit" };
+const clock = form({ weekday: "short", ...HM }), shortDay = form({ month: "short", day: "numeric" });
 const fmt = {
-  day: t => new Date(t).toLocaleDateString(undefined, { weekday: "short" }),
-  time: t => new Date(t).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" }),
+  day: form({ weekday: "short" }), time: form(HM), second: form({ ...HM, second: "2-digit" }),
   pct: v => v == null ? "?" : (v < 10 && v % 1 ? v.toFixed(1) : Math.round(v)) + "%",
 };
+const dates = [form({ weekday: "short", month: "short", day: "numeric" }), form({ weekday: "short", month: "short", day: "numeric", year: "numeric" })];
+const zone = new Intl.DateTimeFormat(undefined, { timeZoneName: "shortOffset" });
+function zoneName(t) {
+  const part = zone.formatToParts(new Date(t)).find(p => p.type === "timeZoneName");
+  return part ? part.value : "local time";
+}
+// The plugin's clock, so a wrong clock on the viewer's computer doesn't matter:
+// the time in the last answer plus what has passed since it came.
+let drift = 0;
+const serverNow = () => Date.now() + drift;
+// A moment without doubt: weekday, date and time, and the year when it isn't this one.
+const longWhen = t => dates[new Date(ms(t)).getFullYear() === new Date(serverNow()).getFullYear() ? 0 : 1](t) + ", " + fmt.time(t);
+// The same with the time zone. A moment less than two minutes off has seconds.
+function exact(t, now = serverNow()) {
+  t = ms(t);
+  return (Math.abs(t - now) < 2 * M ? longWhen(t).replace(fmt.time(t), fmt.second(t)) : longWhen(t)) + " " + zoneName(t);
+}
 function duration(span) {
   const m = Math.max(0, Math.round(span / 60000));
   if (m >= 1440) return Math.floor(m / 1440) + "d " + Math.floor(m % 1440 / 60) + "h";
   if (m >= 60) return Math.floor(m / 60) + "h " + m % 60 + "m";
   return m ? m + "m" : "under 1m";
 }
-const until = (t, now) => duration(ms(t) - now);
 function ago(t, now) {
   const span = Math.max(0, now - ms(t));
   return (span < 60000 ? Math.floor(span / 1000) + "s" : duration(span)) + " ago";
+}
+// How far off a moment is: "in 1d 15h" or "3m ago".
+const away = (t, now) => t > now ? "in " + duration(t - now) : ago(t, now);
+// The same with a verb, which changes once the moment has passed.
+const verb = (soon, past) => (t, now) => (t > now ? soon : past) + " " + away(t, now);
+
+// A moment in a text. say(at, now) writes it, and goes on counting between reads.
+// what says what happens then, for the tooltip. est marks an estimate, note adds
+// a sentence, and quiet keeps the time out of the Tab order.
+const moment = (t, say, what, more) => ({ at: ms(t), say, what, ...more });
+// The text itself when there is no time to show for it.
+const dated = (t, text, what) => t ? moment(t, () => text, what) : text;
+const moments = text => listed(text).filter(p => p.say);
+const words = (text, now) => listed(text).map(p => p.say ? p.say(p.at, now) : p).join("");
+const inFull = (m, now) => (m.est ? "About " : "") + exact(m.at, now);
+// A <time> shows its moment in full on hover, focus or tap, with what happens then.
+function timeOf(m) {
+  const e = el("time", "when");
+  e.textContent = e._said = m.say(m.at, serverNow());
+  e.setAttribute("datetime", new Date(m.at).toISOString());
+  if (!m.quiet) e.tabIndex = 0;
+  e._moment = m;
+  return hint(e, now => [inFull(m, now), m.what + ", " + away(m.at, now) + (m.note ? ". " + m.note : "")]);
+}
+// A name that shows in full when it's cut off.
+function cutName(name) {
+  const b = bold(name);
+  return hint(b, () => b.scrollWidth > b.clientWidth ? [name] : []);
+}
+// The tooltip of a text with moments in it: each one in full, then the text.
+const explain = text => now => [...moments(text).map(m => inFull(m, now)), words(text, now)];
+// Rewrites each time whose text has changed, and the open tooltip.
+function tickTimes(root) {
+  const now = serverNow();
+  for (const e of root.querySelectorAll("time")) {
+    const s = e._moment && e._moment.say(e._moment.at, now);
+    if (s && s !== e._said) e.textContent = e._said = s;
+  }
+  if (hinted) showHint();
+}
+
+// The page's one small tooltip. lines(now) are its texts, and the first stands out.
+function hint(e, lines) {
+  e.dataset.hint = "";
+  e._hint = lines;
+  return e;
+}
+let hinted = null, hintBy = "", hintTimer = 0, described = null;
+function showHint() {
+  const box = $("#hint"), lines = hinted._hint(serverNow()).filter(Boolean);
+  if (box._said !== lines.join("|")) box.replaceChildren(...lines.map((s, i) => el(i || lines.length < 2 ? "span" : "b", "", s)));
+  box._said = lines.join("|");
+  box.hidden = false;
+  // Above its text, or below it when there is no room, and always inside the window. One
+  // that belongs to the time control stays off all of it, so it never covers the arrows.
+  const r = hinted.getBoundingClientRect(), off = (hinted.closest("#time") || hinted).getBoundingClientRect(), w = box.offsetWidth, above = off.top - box.offsetHeight - 7;
+  const vw = document.documentElement.clientWidth || window.innerWidth;
+  box.style.left = Math.max(8, Math.min(vw - w - 8, (r.left + r.right - w) / 2)) + "px";
+  box.style.top = (above >= 4 ? above : off.bottom + 7) + "px";
+}
+function openHint(e, by) {
+  clearTimeout(hintTimer);
+  if (e === hinted) return;
+  closeHint();
+  if (!e._hint(serverNow()).some(Boolean)) return;
+  hinted = e;
+  hintBy = by;
+  // Inside an explanation, so pointing at the tooltip doesn't close that.
+  (e.closest(".about") || document.body).append($("#hint"));
+  showHint();
+  if (by === "key") (described = document.activeElement).setAttribute("aria-describedby", "hint");
+}
+function closeHint() {
+  clearTimeout(hintTimer);
+  if (described) described.removeAttribute("aria-describedby");
+  hinted = described = null;
+  $("#hint").hidden = true;
 }
 function selected(p, d) {
   if (d.stale || (d.routing.read && !d.routing.session_affinity)) return null;
@@ -393,34 +536,99 @@ const RANK = { n: 0, g: 1, x: 1.5, a: 2, r: 3 };
 const VAR = { g: "var(--g)", x: "var(--x)", a: "var(--a)", r: "var(--r)" };
 const levelOf = (v, gate) => v == null ? null : v >= gate ? "r" : v >= gate - WARN ? "a" : "g";
 const worst = (...lv) => lv.filter(Boolean).reduce((a, b) => !a || RANK[b] > RANK[a] ? b : a, null);
+// Local midnight some days after the day t is in. Built from the date, because
+// adding 24 hours is wrong when the clocks change and some zones skip midnight.
+function midnight(t, days = 0) {
+  const d = new Date(t);
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + days).getTime();
+}
 function dayTicks(x0, x1) {
-  const out = [], d = new Date(x0);
-  d.setHours(0, 0, 0, 0);
-  while (d.getTime() <= x1) {
-    if (d.getTime() >= x0) out.push(d.getTime());
-    d.setDate(d.getDate() + 1);
+  const out = [];
+  for (let i = 0, t; (t = midnight(x0, i)) <= x1; i++) if (t >= x0) out.push(t);
+  return out;
+}
+// Round local times every so many minutes. An hour the clocks skip has none.
+function hourTicks(x0, x1, every) {
+  const out = [];
+  for (let i = 0, day; (day = midnight(x0, i)) <= x1; i++) {
+    const d = new Date(day);
+    for (let m = 0; m < 1440; m += every) {
+      const t = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, m);
+      if (t >= x0 && t <= x1 && t.getHours() * 60 + t.getMinutes() === m) out.push(t.getTime());
+    }
   }
   return out;
 }
-function hourTicks(x0, x1, every) {
-  const out = [], d = new Date(x0);
-  d.setMinutes(0, 0, 0);
-  for (let t = d.getTime(); t <= x1; t += H) if (t >= x0 && new Date(t).getHours() % every === 0) out.push(t);
-  return out;
+// The ticks of a time axis: the start of each day, with its date, or round hours on a
+// chart of a few days, as close as their labels allow. The first date and the first
+// one in a month name the month, and on a month's axis all do.
+function timeTicks(x0, x1, pw) {
+  const day = pw * D / (x1 - x0), step = x1 - x0 < 4 * D && [10, 15, 30, 60, 120, 180, 360, 720].find(m => day * m / 1440 >= 66);
+  const every = step ? 1 : [1, 2, 3, 5, 7, 14].find(n => n * day >= 50) || 30;
+  let month = null;
+  const dated = t => {
+    const m = new Date(t).getMonth(), named = m !== month || x1 - x0 > 16 * D;
+    month = m;
+    return { at: t, label: named ? shortDay(t) : fmt.day(t) + " " + new Date(t).getDate(), day: true };
+  };
+  if (!step) return dayTicks(x0, x1).filter((t, i) => i % every === 0).map(dated);
+  return hourTicks(x0, x1, step).map(t => t === midnight(t) ? { ...dated(t), cls: "rstlab" } : { at: t, label: fmt.time(t) });
 }
 // Readings further apart than this leave a break in a line: a half-hourly
 // sample, or one poll when polls are slower.
 const gapOf = d => Math.max(45 * M, 1500 * (d.rules.refresh_seconds || 30));
-// History as [{t, w, s}] in ms, oldest first.
-const series = x => (x.history || []).map(h => ({ t: h[0] * 1000, w: h[1], s: h[2] }));
+// Rows of [unix seconds, weekly %, 5-hour %] as the charts use them.
+const rowsAsPoints = rows => rows.map(h => ({ t: h[0] * 1000, w: h[1], s: h[2] }));
+// An account's readings as [{t, w, s}] in ms, oldest first, up to its use now. A
+// stretch without readings has one with nothing in it, where lines, tooltips and
+// tables break. older are rows from the database, which has them marked already.
+function readings(x, d, older) {
+  const now = ms(d.now), w = x.week, s = x.five_hour, live = rowsAsPoints(x.history || []).filter(q => q.t <= now);
+  const out = rowsAsPoints(older || []).filter(q => !live.length || q.t < live[0].t), joined = out.length;
+  const add = q => {
+    const last = out[out.length - 1];
+    // The database's rows are up to an hour apart, so the first live one can be too.
+    if (last && last.w !== null && q.t - last.t > (out.length === joined ? Math.max(gapOf(d), 90 * M) : gapOf(d))) out.push({ t: (last.t + q.t) / 2, w: null, s: null });
+    out.push(q);
+  };
+  live.forEach(add);
+  const last = out[out.length - 1];
+  if ((w || s) && !(last && last.t >= now)) add({ t: now, w: w && !w.missing_use ? w.used_percent : null, s: s && !s.missing_use ? s.used_percent : null });
+  return out;
+}
+// A line falls at its reset, and not on the way to the next reading, which can be an
+// hour later.
+function fallAt(pts, resets) {
+  return pts.flatMap((q, i) => {
+    const next = pts[i + 1], fell = next && q[1] != null && next[1] != null && next[1] < q[1] - 1;
+    const reset = fell && resets.find(r => r > q[0] && r < next[0]);
+    return reset ? [q, [reset, q[1]], [reset + 1, next[1]]] : [q];
+  });
+}
+// The use at a moment, between the readings around it. It's unknown beside a
+// missing one, and where it falls at an unknown moment it's the nearer one's.
 function interp(pts, t) {
   if (!pts.length || t < pts[0][0] || t > pts[pts.length - 1][0]) return null;
   let lo = 0, hi = pts.length - 1;
   while (hi - lo > 1) { const m = (lo + hi) >> 1; if (pts[m][0] <= t) lo = m; else hi = m; }
   const [ta, va] = pts[lo], [tb, vb] = pts[hi];
-  if (va == null || vb == null) return va ?? vb;
-  if (tb === ta || vb < va - 1) return t - ta < tb - t ? va : vb; // a reset: don't blend across the drop
+  if (t === tb) return vb;
+  if (t === ta) return va;
+  if (va == null || vb == null) return null;
+  if (vb < va - 1) return t - ta < tb - t ? va : vb;
   return va + (vb - va) * (t - ta) / (tb - ta);
+}
+// What stands out in a line: the highest use before each reset, and where it reaches
+// the gate. name is whose line it is, in a chart with several.
+function peaks(pts, gate, name) {
+  const out = [];
+  pts.forEach(([t, v], i) => {
+    const next = pts[i + 1], prev = pts[i - 1];
+    if (v == null) return;
+    if (v >= gate && prev && prev[1] != null && prev[1] < gate) out.push({ t, text: (name ? name + " " : "") + "reaches " + gate + "%" });
+    if (next && next[1] != null && next[1] < v - 1) out.push({ t, text: name ? name + "'s highest before its reset" : "highest before the reset" });
+  });
+  return out;
 }
 function nearest(arr, t) {
   let lo = 0, hi = arr.length - 1;
@@ -444,35 +652,46 @@ function thresholdGrad(id, Y, gate) {
   for (const [o, c] of [[0, "g"], [a, "g"], [a, "a"], [r, "a"], [r, "r"], [1, "r"]]) g.append(S("stop", { offset: o, style: "stop-color:" + VAR[c] }));
   return g;
 }
-function runs(pts, gap) {
+// A line's parts between the missing readings.
+function runs(pts) {
   const out = [];
-  let run = [], prev = null;
-  for (const [t, v] of pts) {
-    if (v == null || (prev != null && t - prev > gap)) { if (run.length) out.push(run); run = []; if (v == null) { prev = null; continue; } }
-    run.push([t, v]);
-    prev = t;
+  let run = [];
+  for (const q of pts) {
+    if (q[1] != null) run.push(q);
+    else if (run.length) { out.push(run); run = []; }
   }
   if (run.length) out.push(run);
   return out;
 }
-const pathOf = (pts, X, Y, gap) => runs(pts, gap).map(r => r.map(([t, v], i) => (i ? "L" : "M") + X(t).toFixed(1) + " " + Y(v).toFixed(1)).join("")).join("");
-const areaOf = (pts, X, Y, base, gap) => runs(pts, gap).map(r =>
+const pathOf = (pts, X, Y) => runs(pts).map(r => r.map(([t, v], i) => (i ? "L" : "M") + X(t).toFixed(1) + " " + Y(v).toFixed(1)).join("")).join("");
+const areaOf = (pts, X, Y, base) => runs(pts).map(r =>
   "M" + X(r[0][0]).toFixed(1) + " " + base + r.map(([t, v]) => "L" + X(t).toFixed(1) + " " + Y(v).toFixed(1)).join("") + "L" + X(r[r.length - 1][0]).toFixed(1) + " " + base + "Z").join("");
-
-// Tooltip content: {title, rows: [{v, l, k: "g"|"a"|"r"|"m", color, dash}], note}.
-// color is a series color for the key. Text goes in with textContent.
-function tipFill(tip, c) {
-  tip.replaceChildren(div("tt", c.title));
+// Tooltip content: {rows: [{v, l, k: "g"|"a"|"r"|"m", color, dash}], note (one or a list), ahead}, under
+// the moment in full and how far off it is. ahead means the numbers are projected. color
+// is a series color for the key. Text goes in with textContent.
+function tipFill(tip, c, t) {
+  const now = serverNow();
+  tip.replaceChildren(div("tt", exact(t, now)), div("ta", (Math.abs(t - now) < M ? "now" : away(t, now)) + (c.ahead ? ", at this pace" : "")));
   for (const r of c.rows || []) {
     const k = el("i", "k " + (r.k || "m") + (r.dash ? " dash" : ""));
     if (r.color) k.style.background = r.dash ? "repeating-linear-gradient(90deg," + r.color + " 0 4px,transparent 4px 7px)" : r.color;
     tip.append(div("tr", k, bold(r.v), el("span", "", r.l || "")));
   }
-  if (c.note) tip.append(div("tn", c.note));
+  for (const s of listed(c.note)) if (s) tip.append(div("tn", s));
 }
-function tipPlace(host, tip, px, py) {
+// tall is the chart's height. A narrow chart would be hidden behind its tooltip, so
+// there it goes below the chart, or above it at the bottom of the window.
+function tipPlace(host, tip, px, py, tall) {
   tip.hidden = false;
-  const hw = host.clientWidth, tw = tip.offsetWidth;
+  const hw = host.clientWidth, tw = tip.offsetWidth, th = tip.offsetHeight;
+  if (hw < 520) {
+    const { top } = host.getBoundingClientRect(), high = window.innerHeight || 0;
+    if (top + tall + th + 8 <= high || top - th - 8 < 0) py = tall + 4;
+    else py = -th - 4;
+    tip.style.left = Math.max(0, Math.min(hw - tw, px - tw / 2)) + "px";
+    tip.style.top = py + "px";
+    return;
+  }
   let left = px + 14;
   if (left + tw > hw) left = px - 14 - tw;
   tip.style.left = Math.max(0, left) + "px";
@@ -507,9 +726,15 @@ function hover(o) {
   const hit = S("rect", { x: o.x0px, y: 0, width: Math.max(0, o.x1px - o.x0px), height: o.svg.getAttribute("height"), fill: "transparent", style: "cursor:crosshair" });
   o.svg.append(brush, hit);
   const px = e => Math.max(o.x0px, Math.min(o.x1px, e.clientX - o.svg.getBoundingClientRect().left));
-  const at = e => nearest(o.snaps, o.xInv(px(e)));
-  let drag = null, dragged = false;
+  // An event, such as a reset, draws the pointer from a few pixels away.
+  const at = e => {
+    const t = o.xInv(px(e)), near = o.events[nearest(o.events, t)];
+    return nearest(o.snaps, near != null && Math.abs(o.X(near) - px(e)) <= 6 ? near : t);
+  };
+  let drag = null, dragged = false, before = null, finger = false;
   hit.addEventListener("pointerdown", e => {
+    if (e.button) return;
+    finger = e.pointerType === "touch";
     drag = px(e);
     dragged = false;
     try { hit.setPointerCapture(e.pointerId); } catch (err) {}
@@ -534,9 +759,19 @@ function hover(o) {
   hit.addEventListener("pointerup", e => endDrag(e, true));
   hit.addEventListener("pointercancel", e => { dragged = false; endDrag(e, false); });
   hit.addEventListener("pointerleave", e => { if (e.pointerType === "mouse" && drag == null) hide(); });
-  // A drag ends in a click too; only a plain click pins.
-  hit.addEventListener("click", () => { if (dragged) { dragged = false; return; } if (grp) togglePin(); });
-  hit.addEventListener("dblclick", () => { if (o.unzoom) o.unzoom(); });
+  // A drag ends in a click too; only a plain click pins. Both clicks of a
+  // double-click pin, so that puts the pin back as it was. A tap needs no pin,
+  // because its tooltip stays until the next tap.
+  hit.addEventListener("click", e => {
+    if (dragged) { dragged = false; return; }
+    if (!o.pins || finger) return;
+    if (!(e.detail > 1)) before = [grp.pin, grp.owner];
+    togglePin();
+  });
+  hit.addEventListener("dblclick", () => {
+    if (o.pins && before) grp.setPin(...before);
+    o.zoom(null);
+  });
   const tip = o.tip;
   let idx = -1;
   // A ghost draws the crosshair and labelled dots without the tooltip.
@@ -554,8 +789,8 @@ function hover(o) {
     ].filter(Boolean)));
     g.style.display = "";
     if (ghost) { tip.hidden = true; return; }
-    tipFill(tip, o.content(t));
-    tipPlace(o.host, tip, px, o.tipY || 0);
+    tipFill(tip, o.content(t), t);
+    tipPlace(o.host, tip, px, o.tipY || 0, +o.svg.getAttribute("height"));
   }
   function clear() {
     g.style.display = "none";
@@ -588,25 +823,37 @@ function hover(o) {
     grp.setPin(grp.pin === t && grp.owner === o.host ? null : t, o.host);
     show(i);
   }
+  const start = () => nearest(o.snaps, o.focusAt ?? o.snaps[o.snaps.length - 1]);
+  // Reads the moment out while the keyboard moves the crosshair.
+  function go(i) {
+    show(i);
+    const t = o.snaps[idx], c = o.content(t);
+    $("#say").textContent = [exact(t), ...(c.rows || []).map(r => r.v + " " + (r.l || "")), ...listed(c.note)].filter(Boolean).join(". ");
+  }
+  // A zoom by keyboard keeps the crosshair on its moment.
+  function zoomKey(a, b) {
+    const t = o.snaps[idx < 0 ? start() : idx];
+    o.zoom(a, b, t);
+  }
   const ctl = {
     show, hide, ghost, rest,
+    at: t => go(nearest(o.snaps, t)),
     key(e) {
-      const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
-      if (step) { e.preventDefault(); e.stopPropagation(); show((idx < 0 ? nearest(o.snaps, o.focusAt ?? o.snaps[o.snaps.length - 1]) : idx) + step * (e.shiftKey ? 6 : 1)); }
-      else if (e.key === "Home") { e.preventDefault(); show(0); }
-      else if (e.key === "End") { e.preventDefault(); show(o.snaps.length - 1); }
-      else if (grp && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); if (idx < 0) show(nearest(o.snaps, o.focusAt ?? o.snaps[0])); togglePin(); }
-      else if (e.key === "Escape") { if (grp && grp.pin != null) grp.setPin(null); hide(); }
+      const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key], day = { PageUp: -1, PageDown: 1 }[e.key], [a, b] = o.domain, w = b - a;
+      const i = idx < 0 ? start() : idx, did = () => { e.preventDefault(); e.stopPropagation(); };
+      if (e.shiftKey && step) return; // moves the time shown, not the crosshair
+      if (step) { did(); go(i + step); }
+      else if (day) { did(); go(nearest(o.snaps, sameTime(o.snaps[i], day))); }
+      else if (e.key === "Home") { did(); go(0); }
+      else if (e.key === "End") { did(); go(o.snaps.length - 1); }
+      else if (o.pins && (e.key === "Enter" || e.key === " ")) { did(); if (idx < 0) go(i); togglePin(); }
+      else if (e.key === "Escape") { if (o.pins && grp.pin != null) grp.setPin(null); hide(); }
       // + zooms in around the crosshair, - zooms back out, 0 shows the whole chart.
-      else if (o.zoom && (e.key === "+" || e.key === "=")) {
-        e.preventDefault();
-        const t = idx < 0 ? o.focusAt ?? (o.domain[0] + o.domain[1]) / 2 : o.snaps[idx], half = (o.domain[1] - o.domain[0]) / 4;
-        o.zoom(t - half, t + half);
-      }
-      else if (o.zoom && e.key === "-") { e.preventDefault(); const [a, b] = o.domain, w = b - a; o.zoom(a - w / 2, b + w / 2); }
-      else if (o.zoom && e.key === "0") { e.preventDefault(); o.unzoom(); }
+      else if (e.key === "+" || e.key === "=") { did(); zoomKey(o.snaps[i] - w / 4, o.snaps[i] + w / 4); }
+      else if (e.key === "-") { did(); zoomKey(a - w / 2, b + w / 2); }
+      else if (e.key === "0") { did(); zoomKey(null); }
     },
-    focus() { if (idx < 0) show(nearest(o.snaps, o.focusAt ?? o.snaps[o.snaps.length - 1])); },
+    focus() { if (idx < 0) show(start()); },
   };
   if (grp) grp.add(o.host, ctl);
   if (pinned() != null) rest();
@@ -622,8 +869,10 @@ function tableOf(t) {
   for (const r of t.rows) { const tr = body.insertRow(); for (const c of r) tr.insertCell().textContent = c; }
   return div("tc-tablewrap", table);
 }
-function tableButton(fig, name) {
+// title names the chart, so a page with many of these buttons tells them apart.
+function tableButton(fig, name, title) {
   const b = button("tbtn", "table:" + name);
+  b.setAttribute("aria-label", title + " as a table");
   const set = on => {
     fig.classList.toggle("as-table", on);
     b.textContent = on ? "Chart" : "Table";
@@ -639,24 +888,29 @@ function tableButton(fig, name) {
   return b;
 }
 
-// A time chart. spec: name, x [t0, t1], y [0, 100], height, pad, series [{pts, gate, area,
-// dash, color, key, gap}], bands [{from, to, lv}], xbands, refs, vrefs, dots, texts, strips,
-// xTicks, yTicks, tip(t), hoverDots(t), snaps, group (syncGroup), onDraw(svg), label, table.
-// A series, dot or text with a key carries it as data-k, so the page can pick one out.
+// A time chart. spec: name, title, x [t0, t1], y [0, 100], height, pad, series [{pts, gate, area,
+// dash, alt, cls, color, key}], bands [{from, to, lv}], xbands, refs, vrefs, dots, names(t0, t1), strips,
+// marks (labels on the axis that must show), yTicks, tip(t), hoverDots(t), snaps, events (moments
+// the pointer is drawn to), group (syncGroup), pins, zoomKey (charts with the same one zoom
+// together), onDraw(svg), label, table.
+// A series, dot or name with a key carries it as data-k, so the page can pick one out.
 function timeChart(spec) {
   const fig = div("tc" + (spec.cls ? " " + spec.cls : ""));
   fig.dataset.chart = spec.name;
+  fig._spec = spec;
   const box = div("tc-box");
   box.tabIndex = 0;
   box.dataset.fk = "chart:" + spec.name;
-  box.setAttribute("role", "img");
+  // An application gets the arrow keys from a screen reader, which an image doesn't.
+  box.setAttribute("role", "application");
+  box.setAttribute("aria-roledescription", "chart");
   box.setAttribute("aria-label", spec.label || "Chart");
   box.style.height = (spec.height || 160) + "px";
   const tip = div("tip");
   tip.hidden = true;
   const unzoom = button("tbtn tc-zoom", "zoom:" + spec.name, "Reset zoom");
   unzoom.hidden = true;
-  unzoom.addEventListener("click", () => { zoomTo(fig, spec, null); box.focus({ preventScroll: true }); });
+  unzoom.addEventListener("click", () => { zoomTo(fig, null); box.focus({ preventScroll: true }); });
   fig._unzoom = unzoom;
   fig.append(box, tip, unzoom);
   if (spec.table) fig.append(tableOf(spec.table));
@@ -666,42 +920,46 @@ function timeChart(spec) {
   fig._draw = () => drawTime(fig, box, tip, spec);
   return fig;
 }
+const zoomKey = spec => spec.zoomKey || spec.name;
 // The narrowest a chart zooms: 1/200 of its full span, and never under 15 minutes.
 const minSpan = spec => Math.max(15 * M, (spec.x[1] - spec.x[0]) / 200);
-// The zoomed range inside the chart's full range, or null for the whole chart.
+// The zoomed range, or null for the whole chart. A zoom that is no longer inside
+// what the chart shows is dropped.
 function zoomOf(spec) {
-  const z = ui.zoom[spec.name], [f0, f1] = spec.x;
+  const key = zoomKey(spec), z = ui.zoom[key], [f0, f1] = spec.x;
   if (!z) return null;
-  let a = Math.max(f0, z[0]), b = Math.min(f1, z[1]);
-  if (b - a < minSpan(spec)) {
-    const mid = (a + b) / 2, half = minSpan(spec) / 2;
-    a = Math.max(f0, mid - half);
-    b = Math.min(f1, a + 2 * half);
-    a = b - 2 * half;
-  }
-  return b - a >= f1 - f0 - 1 ? null : [a, b];
+  const a = Math.max(f0, z[0]), b = Math.min(f1, z[1]);
+  if (b - a >= minSpan(spec) - 1 && b - a < f1 - f0 - 1) return [a, b];
+  delete ui.zoom[key];
+  return null;
 }
-function zoomTo(fig, spec, z) {
-  if (z) ui.zoom[spec.name] = z; else delete ui.zoom[spec.name];
-  if (!zoomOf(spec)) delete ui.zoom[spec.name];
+// Zooms a chart from a to b, or back out without them, together with the charts
+// that share its zoom. The crosshair stays at t.
+function zoomTo(fig, a, b, t) {
+  const spec = fig._spec, key = zoomKey(spec), [f0, f1] = spec.x;
+  if (a == null) delete ui.zoom[key];
+  else {
+    const half = Math.max(minSpan(spec), b - a) / 2, mid = Math.max(f0 + half, Math.min(f1 - half, (a + b) / 2));
+    ui.zoom[key] = Object.assign([mid - half, mid + half], { by: spec.name });
+  }
   if (fig._hover) fig._hover.hide();
-  fig._w = 0;
-  fig._draw();
+  for (const f of document.querySelectorAll("#out [data-chart]")) if (zoomKey(f._spec) === key) { f._w = 0; f._draw(); }
+  if (t != null && fig._hover) fig._hover.at(t);
 }
-// Time ticks for a zoomed chart: the widest step that keeps labels 70px apart.
-function autoTicks(x0, x1, pw) {
-  const span = x1 - x0, step = [10 * M, 15 * M, 30 * M, H, 2 * H, 3 * H, 6 * H, 12 * H].find(s => pw * s / span >= 70);
-  if (!step) return dayTicks(x0, x1).map(t => ({ at: t, label: fmt.day(t), anchor: "start", dx: 3 }));
-  const out = [], d = new Date(x0);
-  d.setHours(0, 0, 0, 0);
-  for (let t = d.getTime(); t <= x1; t += step) {
-    if (t < x0) continue;
-    const midnight = new Date(t).getHours() === 0 && new Date(t).getMinutes() === 0;
-    out.push({ at: t, label: midnight ? fmt.day(t) : fmt.time(t), cls: midnight ? "rstlab" : null });
-  }
-  return out;
+// The same time of day some days on, which isn't 24 hours when the clocks change.
+function sameTime(t, days) {
+  const d = new Date(t);
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + days, d.getHours(), d.getMinutes()).getTime();
 }
-
+// About how wide a text is, which is enough to keep labels apart.
+const wide = (s, px = 10.5) => s.length * px * .58;
+// A long name beside a line loses its middle, because names often differ only at the end.
+const clipped = s => s.length > 30 ? s.slice(0, 18) + "\u2026" + s.slice(-11) : s;
+// Where a value beside its dot can go, and a name at the end of its line: [dx, dy, anchor].
+const BESIDE = [[9, -8, "start"], [-9, -8, "end"], [9, 18, "start"], [-9, 18, "end"], [0, -13, "middle"], [0, 23, "middle"], [11, 4, "start"], [-11, 4, "end"], [9, -22, "start"], [-9, -22, "end"], [9, 32, "start"], [-9, 32, "end"]];
+const ATEND = [[9, 4, "start"], [9, -9, "start"], [9, 17, "start"], [-8, -9, "end"], [9, -23, "start"], [32, -9, "start"], [32, -23, "start"], [-8, -23, "end"], [58, -9, "start"], [58, -23, "start"], ...[20, 33, 46, 59, 72, 85].flatMap(dy => [[-8, dy, "end"], [9, dy, "start"]])];
+// How high each level stands in a status strip, so they differ without color.
+const RISE = { g: 2.5, x: 4.5, a: 4.5, r: 7 };
 function drawTime(fig, box, tip, spec) {
   const W = Math.round(box.clientWidth);
   if (!W || W === fig._w) return;
@@ -710,8 +968,15 @@ function drawTime(fig, box, tip, spec) {
   const pad = Object.assign({ l: 36, r: 14, t: 12, b: 24 }, spec.pad || {});
   const zoom = zoomOf(spec);
   fig.classList.toggle("zoomed", !!zoom);
-  fig._unzoom.hidden = !zoom;
+  // Charts that zoom together have one button, on the chart that was dragged. When its
+  // account has left the page, each of them has one.
+  const by = zoom && ui.zoom[zoomKey(spec)].by;
+  fig._unzoom.hidden = !zoom || by !== spec.name && [...document.querySelectorAll("#out [data-chart]")].some(e => e.dataset.chart === by);
   const [x0, x1] = zoom || spec.x, [y0, y1] = spec.y || [0, 100];
+  // Lines that run to the right edge have their names in a margin beside it, where the
+  // chart is wide enough.
+  const names = spec.names ? spec.names(x0, x1).map(m => ({ ...m, text: clipped(m.text) })) : [], beside = W >= 620 ? names.filter(m => m.edge) : [];
+  if (beside.length) pad.r = Math.max(...beside.map(m => wide(m.text))) + 30;
   const inX = t => t >= x0 && t <= x1;
   const pw = W - pad.l - pad.r, ph = HH - pad.t - pad.b;
   const X = t => pad.l + (t - x0) / (x1 - x0) * pw;
@@ -744,12 +1009,13 @@ function drawTime(fig, box, tip, spec) {
   const clip = id + "c";
   defs.append(S("clipPath", { id: clip }, S("rect", { x: pad.l, y: 0, width: pw, height: HH })));
   const layer = (cls, clipped) => { const g = S("g", { class: cls, "clip-path": clipped ? "url(#" + clip + ")" : null }); svg.append(g); return g; };
-  const L = { xb: layer("xbands", 1), bands: layer("bands"), grid: layer("grid"), area: layer("areas", 1), ref: layer("refs", 1), line: layer("lines", 1), mark: layer("marks", 1), lab: layer("labels") };
+  const L = { xb: layer("xbands", 1), bands: layer("bands"), grid: layer("grid"), blank: layer("blanks", 1), area: layer("areas", 1), ref: layer("refs", 1), line: layer("lines", 1), mark: layer("marks", 1), lab: layer("labels") };
 
   for (const b of spec.xbands || []) {
     const a = X(Math.max(x0, b.from)), c = X(Math.min(x1, b.to));
     if (c > a) L.xb.append(S("rect", { x: a, y: pad.t, width: c - a, height: ph, style: "fill:url(#" + (b.hatch ? hatch + ")" : ahead + ");opacity:" + (b.op ?? 0.55)) }));
-    if (b.label && c - a > 60) L.xb.append(S("text", { x: (a + c) / 2, y: pad.t + ph / 2 + 4, "text-anchor": "middle" }, b.label));
+    // Halfway between the axis and the 50% line, which would strike it through.
+    if (b.label && c - a > Math.max(60, wide(b.label))) L.blank.append(S("text", { x: (a + c) / 2, y: pad.t + ph * .75 + 4, "text-anchor": "middle", class: "blank" }, b.label));
   }
   for (const b of spec.bands || []) {
     const top = Y(Math.min(y1, b.to)), bot = Y(b.from);
@@ -759,17 +1025,43 @@ function drawTime(fig, box, tip, spec) {
     L.grid.append(S("line", { class: v === y0 ? "ax" : "gl", x1: pad.l, x2: W - pad.r, y1: Y(v), y2: Y(v) }));
     L.grid.append(S("text", { x: pad.l - 6, y: Y(v) + 3.5, "text-anchor": "end" }, v + "%"));
   }
-  const minGap = spec.tickGap || 34;
-  let lastLab = -Infinity;
-  const xTicks = zoom ? autoTicks(x0, x1, pw) : typeof spec.xTicks === "function" ? spec.xTicks(X, W) : spec.xTicks || [];
-  for (const tk of xTicks) {
-    const px = X(tk.at);
-    if (spec.vgrid) L.grid.append(S("line", { class: "gl v", x1: px, x2: px, y1: pad.t, y2: pad.t + ph }));
-    if (tk.label && px - lastLab >= minGap && px >= pad.l - 1 && px <= W - pad.r + 1) {
-      const anchor = tk.anchor || (px < pad.l + 12 ? "start" : px > W - pad.r - 12 ? "end" : "middle");
-      L.grid.append(S("text", { x: px + (tk.dx || 0), y: HH - 7, "text-anchor": anchor, class: tk.cls || null }, tk.label));
-      lastLab = px;
+  // The labels under the axis. Marks come first, and the others go where there is
+  // room left. A mark too close to another moves right, or takes its place.
+  let axis = [];
+  const clash = (a, b) => axis.find(s => a < s.b + 7 && b + 7 > s.a);
+  for (const tk of [...(spec.marks || []).filter(m => inX(m.at)), ...timeTicks(x0, x1, pw)]) {
+    const px = X(tk.at), w = wide(tk.label) + (tk.cls ? 3 : 0);
+    if (!tk.must) L.grid.append(S("line", { class: "gl v", x1: px, x2: px, y1: pad.t, y2: pad.t + ph }));
+    let a = Math.max(pad.l - 2, Math.min(W - w - 1, tk.day ? px + 3 : px - w / 2));
+    if (tk.day && (px + 3 + w > W || px > W - pad.r - 4)) continue; // the day that begins at the edge isn't shown
+    const met = clash(a, a + w);
+    if (met && !tk.must) continue;
+    if (met && met.b + 8 + w <= W) a = met.b + 8;
+    else if (met) axis = axis.filter(s => s !== met);
+    axis.push({ a, b: a + w, tk });
+  }
+  for (const { a, tk } of axis) L.grid.append(S("text", { x: a, y: HH - 7, class: tk.cls || null }, tk.label));
+  // What the other labels keep clear of: the lines in px, and the boxes of dots,
+  // plates and the labels before them.
+  const tracks = [], taken = [];
+  function covered(b) {
+    let n = b.x < pad.l || b.x + b.w > W || b.y < 1 || b.y + b.h > pad.t + ph ? 1e4 : 0;
+    for (const o of taken) if (b.x < o.x + o.w && o.x < b.x + b.w && b.y < o.y + o.h && o.y < b.y + b.h) n += 1e3;
+    for (const line of tracks) for (let i = 1; i < line.length; i++) {
+      const [px, py] = line[i - 1], [qx, qy] = line[i];
+      if (Math.max(px, qx) > b.x && Math.min(px, qx) < b.x + b.w && Math.max(py, qy) > b.y && Math.min(py, qy) < b.y + b.h) n += Math.min(b.w, Math.max(1, Math.abs(qx - px), Math.abs(qy - py)));
     }
+    return n;
+  }
+  // The first of a label's places that covers nothing, or the one that covers least.
+  function place(w, h, cx, cy, places) {
+    let best = null;
+    places.forEach(([dx, dy, side], i) => {
+      const b = { x: cx + dx - (side === "end" ? w : side === "middle" ? w / 2 : 0), y: cy + dy - h * .8, w, h };
+      b.n = covered(b) + i / 5;
+      if (!best || b.n < best.n) best = b;
+    });
+    return best;
   }
   for (const r of spec.refs || []) {
     L.ref.append(S("line", { class: r.cls || "ref", x1: X(r.from ?? x0), x2: X(r.to ?? x1), y1: Y(r.y0 ?? r.y), y2: Y(r.y1 ?? r.y) }));
@@ -785,54 +1077,66 @@ function drawTime(fig, box, tip, spec) {
     const w = v.label.length * 5.8 + 13, x = Math.max(pad.l, Math.min(W - pad.r - w, px - w / 2));
     const y = plates.some(p => x < p.x + p.w + 4 && p.x < x + w + 4) ? pad.t + 3 : pad.t - 18;
     plates.push({ x, w });
+    taken.push({ x, y, w, h: 15 });
     L.lab.append(S("rect", { x, y, width: w, height: 15, rx: 7.5, class: "plate " + (v.kind || "") }),
       S("text", { x: x + w / 2, y: y + 11, "text-anchor": "middle", class: "pl " + (v.kind || "") }, v.label));
   }
   for (const s of spec.series || []) {
     if (!s.pts || !s.pts.length) continue;
     const paint = s.gate != null ? grad(s.gate) : s.color || "var(--bar)";
-    const gap = s.dash ? Infinity : s.gap ?? 30 * M; // a projection is drawn from sparse points
-    if (s.area) { const d = areaOf(s.pts, X, Y, Y(y0), gap); if (d) L.area.append(S("path", { d, class: s.area === true ? null : s.area, "data-k": s.key, style: "fill:" + paint, mask: "url(#" + fade + ")" })); }
-    const d = pathOf(s.pts, X, Y, gap);
+    if (s.area) { const d = areaOf(s.pts, X, Y, Y(y0)); if (d) L.area.append(S("path", { d, class: s.area === true ? null : s.area, "data-k": s.key, style: "fill:" + paint, mask: "url(#" + fade + ")" })); }
+    const d = pathOf(s.pts, X, Y);
     if (d && !s.dash && !s.cls) L.line.append(S("path", { d, class: "glow", "data-k": s.key, style: "stroke:" + paint }));
-    if (d) L.line.append(S("path", { d, class: s.cls || (s.dash ? "proj" : "ln"), "data-k": s.key, style: "stroke:" + paint }));
+    if (d) L.line.append(S("path", { d, class: s.cls || (s.dash ? "proj" : s.alt ? "ln alt" : "ln"), "data-k": s.key, style: "stroke:" + paint }));
+    for (const r of runs(s.pts)) tracks.push(r.map(([t, v]) => [X(t), Y(v)]));
   }
   for (const m of (spec.dots || []).filter(m => inX(m.t))) {
     const cx = X(m.t), cy = Y(m.v), fill = m.color || VAR[m.lv] || "var(--ink)";
     if (m.pulse) L.mark.append(S("circle", { cx, cy, r: 4.5, class: "pulse", "data-k": m.key, style: "fill:" + fill }));
     if (!m.r) L.mark.append(S("circle", { cx, cy, r: 9, class: "halo", "data-k": m.key, style: "fill:" + fill }));
     L.mark.append(S("circle", { cx, cy, r: m.r || 4.5, class: "dot", "data-k": m.key, style: "fill:" + fill }));
-    if (m.label) {
-      const right = m.side ? m.side === "left" : cx > W - pad.r - 96;
-      L.lab.append(S("text", { x: cx + (right ? -9 : 9), y: cy + (m.dy ?? -7), "text-anchor": right ? "end" : "start", class: "tc-lab" }, m.label));
-    }
+    taken.push({ x: cx - 6, y: cy - 6, w: 12, h: 12 });
   }
-  for (const tx of (spec.texts || []).filter(tx => inX(tx.t))) {
-    // flip: the label moves to the other side of its point when it would run past the plot.
-    let x = X(tx.t) + (tx.dx || 0), anchor = tx.anchor || "start";
-    if (tx.flip && anchor === "start" && x + tx.flip > W - pad.r) { x -= 2 * (tx.dx || 0); anchor = "end"; }
-    L.lab.append(S("text", { x, y: Y(tx.v) + (tx.dy || 0), "text-anchor": anchor, "data-k": tx.key, class: (tx.cls || "") + (tx.avoid ? " avoid" : "") }, tx.text));
+  for (const m of (spec.dots || []).filter(m => m.label && inX(m.t))) {
+    const b = place(wide(m.label, 11.5), 13, X(m.t), Y(m.v), BESIDE);
+    taken.push(b);
+    L.lab.append(S("text", { x: b.x, y: b.y + b.h * .8, class: "tc-lab" }, m.label));
   }
+  // Each line's name, after a piece of the line. One that has no room near the line's
+  // end shows once the line is picked out.
+  const small = pw < 600, name = (m, x, y, spare) => L.lab.append(S("g", { class: "dlab" + (spare ? " spare" : ""), "data-k": m.key },
+    S("line", { x1: x + 1.5, x2: x + 10.5, y1: y, y2: y, class: m.alt ? "alt" : null, style: "stroke:" + m.color }), S("text", { x: x + 16, y: y + 3.6 }, m.text)));
+  for (const m of names.filter(m => !beside.includes(m))) {
+    const put = places => place(wide(m.text) + 16, 12, X(m.t), Y(m.v), places), close = put(small ? ATEND.slice(0, 4) : ATEND);
+    const spare = close.n >= (small ? 9 : 1e3), b = spare ? put(ATEND) : close;
+    if (!spare) taken.push(b);
+    name(m, b.x, b.y + 6, spare);
+  }
+  // In the margin each name is level with its line, or as near as the others let it be.
+  const column = beside.map(m => ({ m, y: Y(m.v) })).sort((a, b) => a.y - b.y);
+  column.forEach((c, i) => { if (i) c.y = Math.max(c.y, column[i - 1].y + 14); });
+  for (let i = column.length - 1, low = pad.t + ph; i >= 0; i--) { column[i].y = Math.min(column[i].y, low); low = column[i].y - 14; }
+  for (const c of column) name(c.m, W - pad.r + 8, c.y);
   // Status strips under the plot, one lane each: strips [{segs: [{from, to, lv}], color, key,
   // gems: [t]}]. A gem marks when a banked reset expires.
   // A lane's color marks it in the left gutter. A short spell is at least 2px wide and drawn
   // over calmer levels, so ten minutes at a gate still shows. Wider spells get a 2px gap where
-  // the level changes.
+  // the level changes. The closer to a gate, the taller.
   let bottom = pad.t + ph;
   (spec.strips || []).forEach((lane, li) => {
-    const sh = 6, sy = pad.t + ph + 5 + li * (sh + 4);
+    const sh = 7, sy = pad.t + ph + 5 + li * (sh + 3);
     const round = id + "s" + li;
     defs.append(S("clipPath", { id: round }, S("rect", { x: pad.l, y: sy, width: pw, height: sh, rx: 3 })));
     const lit = S("g", { "clip-path": "url(#" + round + ")" }, S("rect", { x: pad.l, y: sy, width: pw, height: sh, class: "strip-track" }));
     const g = S("g", { class: "strip", "data-k": lane.key }, lit);
-    if (lane.color) g.append(S("line", { x1: pad.l - 26, x2: pad.l - 10, y1: sy + sh / 2, y2: sy + sh / 2, class: "strip-key", style: "stroke:" + lane.color }));
+    if (lane.color) g.append(S("line", { x1: pad.l - 26, x2: pad.l - 10, y1: sy + sh / 2, y2: sy + sh / 2, class: "strip-key" + (lane.alt ? " alt" : ""), style: "stroke:" + lane.color }));
     const segs = lane.segs.filter(sg => sg.to > x0 && sg.from < x1).map(sg => ({ lv: sg.lv, a: X(Math.max(x0, sg.from)), c: X(Math.min(x1, sg.to)) }));
     const calm = segs.map((sg, i) => i).sort((i, j) => (RANK[segs[i].lv] || 0) - (RANK[segs[j].lv] || 0));
     for (const i of calm) {
-      const sg = segs[i];
+      const sg = segs[i], h = RISE[sg.lv] || 0;
       let a = sg.a, c = sg.c;
       if (c - a < 2) { const m = (a + c) / 2; a = m - 1; c = m + 1; }
-      lit.append(S("rect", { x: a, y: sy, width: c - a, height: sh, style: "fill:" + (VAR[sg.lv] || "var(--track)") }));
+      lit.append(S("rect", { x: a, y: sy + sh - h, width: c - a, height: h, style: "fill:" + (VAR[sg.lv] || "var(--track)") }));
     }
     segs.forEach((sg, i) => {
       const next = segs[i + 1];
@@ -846,28 +1150,17 @@ function drawTime(fig, box, tip, spec) {
     bottom = sy + sh;
   });
   box.replaceChildren(svg);
-  // A label marked avoid moves down a line while it overlaps an earlier one.
-  const placed = [];
-  for (const t of svg.querySelectorAll("text.avoid")) {
-    const b = t.getBBox();
-    let dy = 0;
-    while (dy < 40 && placed.some(p => b.x < p.x + p.width + 6 && b.x + b.width + 6 > p.x && b.y + dy < p.y + p.height && b.y + dy + b.height > p.y)) dy += 13;
-    if (dy) t.setAttribute("y", +t.getAttribute("y") + dy);
-    placed.push({ x: b.x, y: b.y + dy, width: b.width, height: b.height });
-  }
   if (spec.onDraw) spec.onDraw(svg, fig);
-  // A zoomed chart snaps to its own points in range, plus 150 steps across it.
-  let snaps = (spec.snaps || []).filter(inX);
-  if (zoom) {
-    const step = (x1 - x0) / 150, set = new Set(snaps);
-    for (let t = x0; t <= x1; t += step) set.add(Math.round(t));
-    snaps = [...set].sort((a, b) => a - b);
-  }
+  // The crosshair moves between the chart's own points and its events. A zoomed
+  // chart adds 150 steps across it.
+  const inOrder = list => [...new Set(list)].sort((a, b) => a - b), events = inOrder((spec.events || []).filter(inX)), points = (spec.snaps || []).filter(inX).concat(events);
+  if (zoom) for (let i = 0; i <= 150; i++) points.push(Math.round(x0 + (x1 - x0) * i / 150));
+  const snaps = inOrder(points);
   fig._hover = null;
   if (snaps.length && spec.tip) fig._hover = hover({
-    host: fig, tip, svg, snaps, X, xInv: Xi, x0px: pad.l, x1px: W - pad.r, top: pad.t, bottom,
-    content: spec.tip, tipY: spec.tipY, focusAt: spec.focusAt != null && inX(spec.focusAt) ? spec.focusAt : null, group: spec.group,
-    domain: [x0, x1], zoom: (a, b) => zoomTo(fig, spec, [a, b]), unzoom: () => zoomTo(fig, spec, null),
+    host: fig, tip, svg, snaps, events, X, xInv: Xi, x0px: pad.l, x1px: W - pad.r, top: pad.t, bottom,
+    content: spec.tip, tipY: spec.tipY, focusAt: spec.focusAt != null && inX(spec.focusAt) ? spec.focusAt : null, group: spec.group, pins: spec.pins,
+    domain: [x0, x1], zoom: (a, b, t) => zoomTo(fig, a, b, t),
     dots: t => (spec.hoverDots ? spec.hoverDots(t) : []).filter(d => d.v != null).map(d => ({ y: Y(d.v), lv: d.lv, label: d.label, color: d.color, key: d.key })),
   });
 }
@@ -887,6 +1180,9 @@ const ICON = {
   reset: '<path d="M2.9 8.3a5.1 5.1 0 1 0 1.5-3.9"/><path d="M2.7 2.6v3h3"/>',
   down: '<path d="M8 2.8v10M4.2 9.2L8 13l3.8-3.8"/>',
   pin: '<path d="M8 1.8v12.4"/><circle cx="8" cy="8" r="2.4"/>',
+  left: '<path d="M9.8 3.4L5.2 8l4.6 4.6"/>',
+  right: '<path d="M6.2 3.4L10.8 8l-4.6 4.6"/>',
+  cal: '<rect x="2.2" y="3.3" width="11.6" height="10.5" rx="2.2"/><path d="M2.4 6.9h11.2M5.4 1.8v2.8M10.6 1.8v2.8"/>',
   eye: '<path d="M1.3 8s2.5-4.6 6.7-4.6S14.7 8 14.7 8s-2.5 4.6-6.7 4.6S1.3 8 1.3 8z"/><circle cx="8" cy="8" r="2.1"/>',
 };
 function icon(name) {
@@ -894,6 +1190,9 @@ function icon(name) {
   s.innerHTML = ICON[name];
   return s;
 }
+// The two moments ahead of a window, for the texts that name them.
+const gateTime = (w, gate, say = clock) => moment(w.gate_at, say, "It reaches the " + gate + "% gate at this pace", { est: true });
+const weekEnds = (w, say, more) => moment(w.resets_at, say, "The weekly limit resets", more);
 // One window's status. Red at the gate or refused; amber when on pace to
 // reach the gate before the reset, or within WARN points of it.
 function winStatus(w, gate) {
@@ -902,7 +1201,7 @@ function winStatus(w, gate) {
   if (w.blocked) return { lv: "r", label: "Refused", text: "The provider refused requests in this window." };
   if (u == null) return { lv: "n", label: "Use unknown", text: "The reading has a reset time but no use." };
   if (u >= gate) return { lv: "r", label: "At the gate", text: u + "% used. New sessions skip this account from " + gate + "%." };
-  if (w.gate_at) return { lv: "a", label: "Fast pace", text: "At this pace it reaches " + gate + "% " + clock(w.gate_at) + ", before it resets." };
+  if (w.gate_at) return { lv: "a", label: "Fast pace", text: ["At this pace it reaches " + gate + "% ", gateTime(w, gate), ", before it resets."] };
   if (u >= gate - WARN) return { lv: "a", label: "Near limit", text: u + "% used, within " + WARN + " points of the " + gate + "% gate." };
   if (!w.running && !u) return { lv: "g", label: "Unused", text: "No window running. One starts on the next request." };
   return { lv: "g", label: "On track", text: "At this pace it stays under " + gate + "% until it resets." };
@@ -913,8 +1212,8 @@ function winStatus(w, gate) {
 let spend;
 // With less use than this to go by, the price of one percent is too rough to show.
 const MIN_GAIN = 5;
-const MONEY = "Dollars are at API prices. One percent of a week is worth what Fair Share counted for the account this week, divided by the percent it used in the same time. Use outside this proxy makes it read low.";
-const dollars = (v, most) => v < 1 ? "under $1" : (most ? "up to about $" : "about $") + Math.round(v).toLocaleString("en-US");
+const MONEY = "Dollars are at API prices, going by what Fair Share counted for the account this week. Use outside this proxy makes them read low.";
+const dollars = (v, how = "about") => v < 1 ? "under $1" : how + " $" + Math.round(v).toLocaleString("en-US");
 // The cost of one percent of an account's week, or null when it isn't known.
 // Cost and use both count from the start of the week, its last refill or the
 // start of Fair Share's complete records, whichever is latest. The costs are
@@ -926,8 +1225,8 @@ function percentWorth(x, d) {
   const now = ms(d.now), zero = spend.hours_from_ms, gap = gapOf(d);
   const began = Math.max(ms(w.starts_at), w.refilled_at ? ms(w.refilled_at) : 0);
   // The history has whole seconds, so the reading that showed a refill can be just before it.
-  const pts = series(x).filter(q => q.w != null && q.t > began - 1000 && q.t <= now).map(q => [q.t, q.w]);
-  pts.push([now, w.used_percent]);
+  const pts = readings(x, d).filter(q => q.w != null && q.t > began - 1000).map(q => [q.t, q.w]);
+  if (!pts.length || pts[pts.length - 1][0] < now) pts.push([now, w.used_percent]);
   for (let i = Math.max(0, Math.ceil((Math.max(began, spend.complete_since_ms) - zero) / H)); i < costs.length && zero + i * H < now; i++) {
     const t = zero + i * H, k = pts.findIndex(q => q[0] >= t);
     if (pts[k][0] !== t && (!k || pts[k][0] - pts[k - 1][0] > gap)) continue;
@@ -951,7 +1250,7 @@ function lossOf(x, d) {
   const slow = unused != null && !w.gate_at && unused > Math.max(LOSS, 100 - gate);
   if (left <= 0) return null;
   const refilled = w.refilled_at && (!w.starts_at || ms(w.refilled_at) > ms(w.starts_at)), began = refilled ? w.refilled_at : w.starts_at;
-  const out = { left, unused, need: (gate - w.used_percent) / (left / H), rate: w.pace_per_hour, lv: null, refilled };
+  const out = { w, left, began, unused, need: (gate - w.used_percent) / (left / H), rate: w.pace_per_hour, lv: null, refilled };
   if (left <= D && slow) out.lv = "r";
   else if (began && now - ms(began) < D) out.lv = "n";
   else if (slow) out.lv = "a";
@@ -966,8 +1265,8 @@ function paceText(loss, v) {
 const needText = loss => "Use " + paceText(loss, loss.need) + " to finish it" + (loss.rate == null ? "" : ", now " + paceText(loss, loss.rate));
 const lossLabel = loss => loss.unused + "% will expire" + (loss.worth ? ", " + dollars(loss.worth) : "");
 function lossStatus(loss) {
-  if (loss.lv === "n") return { lv: "n", label: loss.refilled ? "Just refilled" : "New week", text: "This week " + (loss.refilled ? "was refilled" : "began") + " less than a day ago, so it's too early to call its pace slow. " + needText(loss) + "." };
-  return { lv: "x", icon: "lose", lose: true, label: lossLabel(loss), text: "At this pace " + loss.unused + "% of the week is still unused when it resets in " + duration(loss.left) + ". " + needText(loss) + "." + (loss.worth ? " The unused part is worth " + dollars(loss.worth) + " at API prices." : "") };
+  if (loss.lv === "n") return { lv: "n", label: loss.refilled ? "Just refilled" : "New week", text: ["This week " + (loss.refilled ? "was refilled " : "began "), moment(loss.began, () => "less than a day ago", loss.refilled ? "A reset refilled the week" : "The week began"), ", so it's too early to call its pace slow. " + needText(loss) + "."] };
+  return { lv: "x", icon: "lose", lose: true, label: lossLabel(loss), text: ["At this pace " + loss.unused + "% of the week is still unused when it resets ", weekEnds(loss.w, away), ". " + needText(loss) + "." + (loss.worth ? " The unused part is worth " + dollars(loss.worth) + " at API prices." : "")] };
 }
 function statusOf(x, d) {
   if (x.why) return { lv: "n", label: x.why, text: x.why === "Disabled" ? "Turned off in the Management Center." : "The core paused this account for now." };
@@ -986,8 +1285,7 @@ function statusOf(x, d) {
 }
 function statusPill(st) {
   const p = el("span", "pill st-" + st.lv + (st.lose ? " expiring" : ""), icon(st.icon || st.lv), st.label);
-  if (st.text) p.title = st.text;
-  return p;
+  return st.text ? hint(p, explain(st.text)) : p;
 }
 // Quota keeps expiring while an account is held back, refused or cooling down,
 // so those show both labels. A disabled account was turned off on purpose.
@@ -1032,35 +1330,36 @@ function segments(x, d, now, end) {
 }
 
 // ---------- next new session ----------
-function reason(x, p, d, now) {
+function reason(x, p, d) {
   if (p.places.length === 1) return "The core has only one available account.";
   if (x.group === "held back") return "Every account is held back. This one frees up first.";
   if (x.group === "no data") return "The other accounts are held back. This account has no quota reading.";
   if (x.tie_group && p.places.some(a => a.tie_group === x.tie_group && a.use_up_by)) return "The deadlines fall within " + d.rules.tie_hours + " hours of each other, counting banked resets. The 5-hour reset breaks the tie.";
-  if (x.use_up_by) return "It has a banked reset, which adds the most once this week is used up. The deadline for that comes first among ready accounts, in " + until(x.use_up_by, now) + ".";
+  if (x.use_up_by) return ["It has a banked reset, which adds the most once this week is used up. The deadline for that comes first among ready accounts, ", moment(x.use_up_by, away, "The best time to have this week used up"), "."];
   if (x.tie_group) return "The weekly resets fall within " + d.rules.tie_hours + " hours of each other. The 5-hour reset breaks the tie.";
   if (!x.week?.running) return "No weekly window is running. The 5-hour reset and account order decide.";
-  return "Its week resets first among ready accounts, in " + until(x.week.resets_at, now) + ".";
+  return ["Its week resets first among ready accounts, ", weekEnds(x.week, away), "."];
 }
 function mini(title, w, gate) {
   if (!w) return null;
   const st = winStatus(w, gate), used = w.missing_use ? null : w.used_percent;
-  const fill = el("i");
-  fill.style.width = Math.max(0, Math.min(100, used || 0)) + "%";
-  fill.style.background = VAR[st.lv] || "var(--muted)";
-  const m = el("span", "mini", title, el("span", "mt", fill), bold(used == null ? "?" : used + "%"));
-  m.title = st.label + ". " + st.text;
-  return m;
+  const bar = el("i");
+  bar.style.width = Math.max(0, Math.min(100, used || 0)) + "%";
+  bar.style.background = VAR[st.lv] || "var(--muted)";
+  const m = el("span", "mini", title, el("span", "mt", bar), bold(used == null ? "?" : used + "%"));
+  m.tabIndex = 0;
+  return hint(m, explain([st.label + ". ", ...listed(st.text)]));
 }
-function summary(p, d, now) {
+const switchWhen = (t, now) => (t > now ? "In about " + duration(t - now) : "Due " + ago(t, now)) + " · " + clock(t);
+function summary(p, d) {
   const x = selected(p, d), card = el("article", "summary panel", el("h2", "", brand(p.provider)));
   if (!x) {
-    const why = !p.places.length ? "No available accounts." : d.stale ? "The last account list is too old." : d.routing.read && !d.routing.session_affinity ? "Session affinity is off." : "No account has a quota reading yet.";
-    card.append(div("name", p.places.length === 1 ? p.places[0].label : "The core decides"), sub(why));
+    const why = !p.places.length ? "No available accounts" : d.stale ? oldList(d) : d.routing.read && !d.routing.session_affinity ? "Session affinity is off" : "No account has a quota reading yet";
+    card.append(div("name", p.places.length === 1 ? p.places[0].label : "The core decides"), sub(why, "."));
     return card;
   }
   const st = statusOf(x, d);
-  card.append(div("name-row", div("name", x.label), ...statusPills(x, d), about("why " + brand(p.provider) + " picks " + x.label, reason(x, p, d, now), st.text)),
+  card.append(div("name-row", div("name", x.label), ...statusPills(x, d), about("why " + brand(p.provider) + " picks " + x.label, reason(x, p, d), st.text)),
     div("minis", mini("Weekly", x.week, d.rules.gate_7d), mini("5-hour", x.five_hour, d.rules.gate_5h)));
   const e = p.projected_switch;
   if (e) {
@@ -1068,7 +1367,7 @@ function summary(p, d, now) {
     const subject = e.account === x.id ? "This account" : label(e.account);
     const cause = e.window === "banked reset" ? "A banked reset of " + (e.account === x.id ? "this account" : subject) + " expires." : e.gate ? subject + " reaches the " + e.gate + "% " + e.window + " gate." : "The " + e.window + " window resets for " + (e.account === x.id ? "this account" : subject) + ".";
     card.append(div("event" + (e.gate ? " ev-a" : ""),
-      div("evh", icon(e.gate ? "a" : "reset"), el("strong", "", "In about " + until(e.at, now) + " · " + clock(e.at)), about("the " + brand(p.provider) + " switch", cause + " New sessions would go to " + label(e.to) + ".")),
+      div("evh", icon(e.gate ? "a" : "reset"), el("strong", "", moment(e.at, switchWhen, "New sessions go to " + label(e.to), { est: true, note: cause })), about("the " + brand(p.provider) + " switch", cause + " New sessions would go to " + label(e.to) + ".")),
       div("evto", icon("next"), bold(label(e.to)))));
   } else {
     const measured = [x.week, x.five_hour].some(w => w?.projected_unused_percent != null);
@@ -1080,23 +1379,41 @@ function summary(p, d, now) {
 }
 
 // ---------- weekly use of every subscription ----------
-const COLORS = ["var(--c1)", "var(--c2)", "var(--c3)", "var(--c4)"];
+const COLORS = [1, 2, 3, 4, 5, 6, 7, 8].map(i => "var(--c" + i + ")");
 // Colors follow the account, not its rank: providers in the API's order, then
-// priority, then ID. Only the first four accounts get a color, and an account
-// without a weekly reading never draws a line, so it doesn't take one.
+// priority, then ID. An account without a weekly reading never draws a line, so it
+// doesn't take one. From the ninth account on they come again, with a dashed line.
+// Accounts that have left the pool take the next ones, in the order the page met them. One
+// that the page met before the plugin knew its accounts counts once.
+const left = [];
 function identities(d) {
   const ids = new Map();
+  ids.alt = new Set();
   d.providers.filter(p => p.quota_supported)
     .flatMap(p => all(p).filter(x => x.week).sort((a, b) => (b.priority || 0) - (a.priority || 0) || String(a.id).localeCompare(String(b.id))))
-    .forEach((x, i) => ids.set(x.id, COLORS[i] || "var(--muted)"));
+    .map(x => x.id).concat(left).filter((id, i, all) => all.indexOf(id) === i)
+    .forEach((id, i) => { ids.set(id, COLORS[i % COLORS.length]); if (i >= COLORS.length) ids.alt.add(id); });
   return ids;
 }
-const inUse = (x, now) => !!(x.week && x.week.running && pace(x.week, now));
+// The short line that stands for an account beside its name.
+function swatch(ids, id) {
+  const i = el("i", "sw-line" + (ids.alt.has(id) ? " alt" : ""));
+  i.style.setProperty("--k", ids.get(id) || "var(--muted)");
+  return i;
+}
 const shortName = (p, x) => brand(p.provider) + " " + String(x.label).split("@")[0];
+// Short names by account ID. Two that would read the same are written out.
+function namesOf(d, past = []) {
+  const list = d.providers.flatMap(p => all(p).map(x => ({ id: x.id, short: shortName(p, x), full: brand(p.provider) + " " + x.label })));
+  for (const a of past) if (!list.some(b => b.id === a.id)) list.push({ id: a.id, short: a.provider ? shortName(a, a) : String(a.label).split("@")[0], full: (a.provider ? brand(a.provider) + " " : "") + a.label });
+  return new Map(list.map(a => [a.id, list.some(b => b !== a && b.short === a.short) ? a.full : a.short]));
+}
 const glide = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
 function jump(id) {
   const target = [...document.querySelectorAll(".accounts [data-acct]")].find(e => e.dataset.acct === id);
   if (!target) return;
+  // Clear of the time control, which is two lines high on a phone.
+  target.style.scrollMarginTop = (parseFloat(getComputedStyle($("#time")).top) || 0) + $("#time").offsetHeight + 12 + "px";
   target.scrollIntoView({ behavior: glide(), block: "start" });
   target.focus({ preventScroll: true });
   target.classList.remove("flash");
@@ -1106,178 +1423,243 @@ function jump(id) {
   target._flash = setTimeout(() => target.classList.remove("flash"), 1900);
 }
 // Status from each reading: the worse of the weekly and 5-hour levels. A
-// reading stands until the next one, or for one gap at most.
-function pastSegs(hist, g7, g5, now, gap) {
+// reading stands until the next one, and the last one until end.
+function pastSegs(hist, g7, g5, end) {
   const segs = [];
   hist.forEach((q, i) => {
-    const lw = levelOf(q.w, g7), ls = levelOf(q.s, g5), lv = worst(lw, ls);
+    const lw = levelOf(q.w, g7), ls = levelOf(q.s, g5), lv = worst(lw, ls), next = hist[i + 1], prev = segs[segs.length - 1];
     if (!lv) return;
     const by = lv === "g" ? "" : (RANK[ls] || 0) > (RANK[lw] || 0) ? "5-hour" : "weekly";
-    const to = i + 1 < hist.length ? Math.min(hist[i + 1].t, q.t + gap) : now, prev = segs[segs.length - 1];
+    const to = !next ? end : next.w == null && next.s == null ? q.t : next.t;
     if (prev && prev.lv === lv && prev.by === by && prev.to >= q.t) prev.to = Math.max(prev.to, to);
     else segs.push({ from: q.t, to, lv, by });
   });
   return segs;
 }
-// One account's line: measured use, the projection to its reset, and its status.
-function lineOf(ctx, p, x, color, x0) {
-  const { d, now, gap } = ctx, w = x.week, s = x.five_hour;
-  const hist = series(x).filter(q => q.t >= x0 && q.t <= now);
-  if (!hist.length || hist[hist.length - 1].t < now) hist.push({ t: now, w: w.used_percent, s: s && !s.missing_use ? s.used_percent : null });
-  const pts = hist.map(q => [q.t, q.w]), first = hist[0].t;
-  const pw = pace(w, now), proj = [];
-  if (pw.est) {
-    for (let t = now; t < pw.end; t += H) proj.push([t, Math.min(100, pw.at(t))]);
-    proj.push([pw.end, Math.min(100, pw.at(pw.end))]);
+// A reading more than two checks old. The plugin goes on recording the last known
+// use, so nothing else shows that it isn't fresh.
+const isOld = (w, d) => !!(w && w.observed_at) && ms(d.now) - ms(w.observed_at) > 2000 * (d.rules.usage_refresh_seconds || 600);
+const readAge = (w, d) => isOld(w, d) ? [", read ", moment(w.observed_at, ago, "The last reading")] : [];
+// A measured line in two parts: solid up to the last reading, and dotted from an old one to now.
+function measured(pts, w, d, style) {
+  if (!isOld(w, d)) return [{ pts, ...style }];
+  const seen = ms(w.observed_at), i = pts.findIndex(q => q[0] > seen);
+  return i < 0 ? [{ pts, ...style }] : [{ pts: pts.slice(0, Math.max(i, 1)), ...style }, { pts: pts.slice(Math.max(i, 1) - 1), ...style, area: null, cls: "old" }];
+}
+// What held an account back at a moment, or nearly did. The line is its week, so the
+// 5-hour window is named, with its use as measured until some time.
+const saysOf = (segs, shorts, until, loss) => t => {
+  const sg = segs.find(sg => t >= sg.from && t < sg.to) || segs.find(sg => sg.to === t);
+  if (!sg || sg.lv === "g") return "";
+  if (sg.by === "loss") return ", " + lossLabel(loss);
+  // The state is the last reading's, so its number is too.
+  const read = sg.by === "5-hour" && t <= until ? shorts.findLast(q => q[0] <= t && q[1] != null) : null, v = read ? read[1] : null, short = "5-hour window" + (v == null ? "" : ", " + fmt.pct(v));
+  if (sg.lv === "r") return ", held back" + (sg.by === "5-hour" ? " by its " + short : "");
+  return sg.by === "5-hour" ? ", near the gate of its " + short : ", near its gate";
+};
+// One account's line: measured use, the projection to its reset, and its status. Its
+// history stays after the week has ended. Null for an account with nothing to draw.
+function lineOf(ctx, p, x) {
+  const { d, now } = ctx, w = x.week || {}, run = pace(x.week, now), name = ctx.names.get(x.id), g7 = d.rules.gate_7d;
+  const old = ctx.older && ctx.older.get(x.id), ended = (d.expired?.weeks || []).filter(e => e.account === x.id).map(e => ms(e.reset_at));
+  const resets = ended.concat(old ? old.week_resets.map(t => t * 1000) : [], w.starts_at ? ms(w.starts_at) : []);
+  const hist = readings(x, d, old && old.samples).filter(q => q.t >= ctx.from), pts = hist.map(q => [q.t, q.w]), shorts = hist.map(q => [q.t, q.s]), known = pts.filter(q => q[1] != null), line = fallAt(pts, resets);
+  if (!run && !known.some(q => q[1] > 0)) return null;
+  const proj = [], endV = run && run.est ? Math.min(100, run.at(run.end)) : null;
+  if (endV != null) {
+    for (let t = now; t < run.end; t += H) proj.push([t, Math.min(100, run.at(t))]);
+    proj.push([run.end, endV]);
   }
-  const endV = pw.est ? Math.min(100, pw.at(pw.end)) : null;
   // Ahead of now, a strip also shows quota on its way to expiring.
   const loss = lossOf(x, d), losing = loss && (loss.lv === "a" || loss.lv === "r") ? loss : null;
-  const ahead = segments(x, d, now, pw.end).map(sg => losing && RANK[losing.lv] > RANK[sg.lv] ? { ...sg, lv: "x", by: "loss" } : sg);
-  const segs = pastSegs(hist, d.rules.gate_7d, d.rules.gate_5h, now, gap).concat(ahead);
-  const valueAt = t => t <= now ? (t < first ? null : interp(pts, t)) : pw.est && t <= pw.end ? Math.min(100, pw.at(t)) : null;
-  const segAt = t => segs.find(sg => t >= sg.from && t < sg.to) || segs.find(sg => sg.to === t);
+  const ahead = !run ? [] : segments(x, d, now, run.end).map(sg => losing && RANK[losing.lv] > RANK[sg.lv] ? { ...sg, lv: "x", by: "loss" } : sg);
+  const segs = pastSegs(hist, g7, d.rules.gate_5h, now).concat(ahead);
+  const valueAt = t => t <= now ? interp(line, t) : endV != null && t <= run.end ? Math.min(100, run.at(t)) : null;
+  const says = saysOf(segs, shorts, now, loss);
   const gems = (x.resets || []).filter(q => q.expires_at && q.action !== "scoped").map(q => ms(q.expires_at));
-  return { p, x, id: x.id, color, name: shortName(p, x), pts, proj, first, end: pw.end, endV, loss, losing, segs, gems, valueAt, segAt };
+  const coming = [...(w.gate_at ? [{ t: ms(w.gate_at), text: name + " reaches " + g7 + "%" }] : []), ...(run ? [{ t: run.end, text: name + " resets" }] : []), ...gems.map(t => ({ t, text: name + "'s banked reset expires" }))];
+  const missing = t => t < (known[0] || [now])[0] ? "No data" : t <= now ? "No reading" : !run ? "No week running" : t > run.end ? "New week" : "No estimate";
+  // Its name goes to the end of the line: the reset or the chart's edge, or the last reading.
+  const at = endV == null ? (known[known.length - 1] || [now])[0] : Math.min(run.end, ctx.to);
+  return { p, x, w, run, id: x.id, group: brand(p.provider), label: x.label, color: ctx.ids.get(x.id) || "var(--muted)", alt: ctx.ids.alt.has(x.id), name, pts: line, proj, first: (known[0] || [now])[0], endV, loss, losing, segs, gems, coming, ended: [],
+    past: peaks(pts, g7, name), used: w.missing_use || w.used_percent == null ? null : w.used_percent, tag: { t: at, v: valueAt(at) ?? 0 }, valueAt, says, missing };
 }
+// A chart's table from x0 to x1: a row for each of some round moments, and for each event
+// with its text. valuesAt gives a moment's cells, or null to leave the row out. The time
+// zone is in the head, or in each row when the clocks change in between.
+function tableFrom(x0, x1, [time, ...cols], times, events, valuesAt, now) {
+  const at = new Map(times.map(t => [t, []])), one = zoneName(x0) === zoneName(x1);
+  for (const e of events) at.set(e.t, [...(at.get(e.t) || []), e.text]);
+  const rows = [...at].sort((a, b) => a[0] - b[0]).flatMap(([t, texts]) => {
+    const cells = valuesAt(t, texts.length > 0);
+    return cells ? [[longWhen(t) + (one ? "" : " " + zoneName(t)), ...cells, [...(t > now ? ["projected"] : []), ...texts].join(", ")]] : [];
+  });
+  return { cols: [time + (one ? ", " + zoneName(x0) : ""), ...cols, "Note"], rows };
+}
+// What a week lost, in percent. A zero is left out of the JSON.
+const lostOf = w => w.unused_percent ?? 100 - (w.used_percent ?? 0);
+// Every account of the live answer by its ID.
+const poolOf = d => new Map(d.providers.flatMap(p => all(p).map(x => [x.id, { p, x }])));
+// The price of one percent of each account's week, where it's known.
+const worthOf = d => new Map(d.providers.flatMap(p => all(p).map(x => [x.id, percentWorth(x, d)])));
+// The time an account has no reading for, inside x0 to x1: before its first one, in the
+// gaps the answer marks, and after its last.
+function silences(pts, x0, x1, since) {
+  const known = pts.filter(q => q[1] != null), wait = 90 * M, out = [];
+  if (!known.length) return [{ from: x0, to: x1, label: "No readings" }];
+  const [first] = known[0], [end] = known[known.length - 1];
+  if (first - x0 > wait) out.push({ from: x0, to: first, label: since > x0 ? "No data before " + shortDay(since) : "No readings" });
+  pts.forEach(([t, v], i) => { if (v == null && i && pts[i + 1] && pts[i - 1][1] != null && pts[i + 1][1] != null) out.push({ from: pts[i - 1][0], to: pts[i + 1][0], label: "No readings" }); });
+  if (x1 - end > wait) out.push({ from: end, to: x1, label: "No readings" });
+  return out;
+}
+// Where two lists of such times overlap.
+const overlap = (a, b) => a.flatMap(p => b.map(q => ({ from: Math.max(p.from, q.from), to: Math.min(p.to, q.to), label: q.label })).filter(q => q.to > q.from));
+const hatched = list => list.map(q => ({ ...q, hatch: true }));
+// The same at now, where a chart has its own words for the time before its first reading.
+const gapsIn = (pts, x0, now) => silences(pts, x0, now, 0).filter(q => q.from > x0);
+// One account's line in a past time: what was measured, and the weeks that ended.
+function pastLine(ctx, a) {
+  const g7 = ctx.d.rules.gate_7d, name = ctx.names.get(a.id), hist = rowsAsPoints(a.samples), pts = hist.map(q => [q.t, q.w]), shorts = hist.map(q => [q.t, q.s]), known = pts.filter(q => q[1] != null);
+  if (!known.length) return null;
+  const segs = pastSegs(hist, g7, ctx.d.rules.gate_5h, known[known.length - 1][0]), since = a.since * 1000, resets = a.week_resets.map(t => t * 1000), line = fallAt(pts, resets);
+  const [t, v] = known[known.length - 1], weeks = weeksOf(ctx.h, a);
+  return { id: a.id, group: groupOf(a), label: a.label, w: {}, color: ctx.ids.get(a.id) || "var(--muted)", alt: ctx.ids.alt.has(a.id), name, pts: line, proj: [], first: known[0][0], endV: null, segs, gems: [], weeks,
+    coming: resets.map(t => ({ t, text: name + (atEnd(weeks, t) ? " resets" : " starts a new week") })), past: peaks(pts, g7, name), used: null, tag: { t, v }, top: Math.max(...known.map(q => q[1])), quiet: silences(pts, ctx.from, ctx.to, since),
+    ended: weeks.map(w => ({ t: ms(w.reset_at), v: w.used_percent ?? 0, lost: lostOf(w) })), valueAt: t => interp(line, t), says: saysOf(segs, shorts, Infinity), missing: t => t < since ? "No data yet" : "No reading" };
+}
+// Before its first account list the plugin knows nobody, so then no account is called gone.
+const groupOf = a => a.listed ? brand(a.provider) : a.early ? "Waiting for the account list" : "No longer in the pool";
+const weeksOf = (h, a) => h.weeks.filter(w => w.account === a.id);
+// Whether a week ran its course until t. A banked reset can start a new one early instead.
+const atEnd = (weeks, t) => weeks.some(w => Math.abs(ms(w.reset_at) - t) < H);
 // The height of the plot itself. Each account adds a status strip under it.
 const PLOT = 250;
+// The main chart, with a card for each line under it. In a past time it has only what was
+// measured, and the cards say how that went instead of who comes next.
 function weekUse(ctx) {
-  const { d, now, ranked, ids } = ctx, g7 = d.rules.gate_7d;
-  const x0 = now - 7 * D, x1 = now + 7 * D;
+  const { d, past, ranked, from: x0, to: x1 } = ctx, g7 = d.rules.gate_7d, now = past ? x1 : ctx.now;
   // Routing order: by provider, the next account first.
-  const entries = ranked.flatMap(p => all(p).map(x => ({ p, x })));
-  const lines = entries.filter(e => inUse(e.x, now)).map(e => lineOf(ctx, e.p, e.x, ids.get(e.x.id), x0));
+  const entries = past ? [] : ranked.flatMap(p => all(p).map(x => ({ p, x })));
+  const lines = (past ? ctx.h.accounts.map(a => pastLine(ctx, a)) : entries.map(e => lineOf(ctx, e.p, e.x))).filter(Boolean);
   // Accounts that lose quota within a day, held back or not.
   const urgent = l => warnsOf(l.x, l.loss) && l.loss.lv === "r";
   const idle = entries.filter(e => !lines.some(l => l.id === e.x.id));
   const sec = el("section", "panel sum");
+  ctx.drawn = new Set(lines.map(l => l.id));
   if (!lines.length) {
-    sec.append(el("h2", "", "Weekly use"), sub("No subscription has a weekly window running."));
+    sec.append(el("h2", "", "Weekly use"), sub(past ? "No readings in this time." : "No subscription has a weekly window running."));
     return sec;
   }
-  const first = Math.min(...lines.map(l => l.first));
-  // Snap points: every 10 minutes behind now, every half hour ahead, and each reset and gate crossing.
-  const set = new Set([now]);
-  for (let t = Math.ceil(x0 / (10 * M)) * 10 * M; t < now; t += 10 * M) set.add(t);
-  for (let t = Math.ceil(now / (30 * M)) * 30 * M; t <= x1; t += 30 * M) set.add(t);
-  for (const l of lines) { if (l.end <= x1) set.add(l.end); if (l.x.week.gate_at) set.add(ms(l.x.week.gate_at)); }
-  const snaps = [...set].sort((a, b) => a - b);
-  const series_ = [], dots = [], texts = [];
+  const first = Math.min(...lines.map(l => l.first)), coming = lines.flatMap(l => l.coming);
+  const events = [...(past ? [] : [{ t: now, text: "now" }]), ...coming, ...lines.flatMap(l => l.past)].filter(e => e.t >= x0 && e.t <= x1);
+  // The crosshair moves by 10 minutes behind now and by half hours ahead of it. The first
+  // reading is a few minutes inside the chart and so is the last past one, and it stops
+  // there. An account that was silent by then doesn't hold it back from the others.
+  const near = 90 * M, around = (list, t) => list.filter(q => Math.abs(q - t) < 15 * M), starts = lines.map(l => l.first).filter(t => t - x0 < near), stops = past ? lines.map(l => l.tag.t).filter(t => x1 - t < near) : [];
+  const begin = starts.length ? Math.max(...around(starts, Math.min(...starts))) : x0, stop = stops.length ? Math.min(...around(stops, Math.max(...stops))) : now, snaps = [begin, stop, ...events.map(e => e.t)];
+  for (let t = Math.ceil(begin / (10 * M)) * 10 * M; t < stop; t += 10 * M) snaps.push(t);
+  for (let t = Math.ceil(now / (30 * M)) * 30 * M; t <= x1 && !past; t += 30 * M) snaps.push(t);
+  const series_ = [], dots = [];
   for (const l of lines) {
-    const w = l.x.week;
-    series_.push({ pts: l.pts, color: l.color, key: l.id, area: "ar", gap: ctx.gap }, { pts: l.proj, color: l.color, key: l.id, dash: true });
-    dots.push({ t: now, v: w.used_percent, color: l.color, key: l.id });
-    if (l.endV != null) dots.push({ t: l.end, v: l.endV, color: l.color, key: l.id, r: 3.5 });
-    if (w.gate_at) dots.push({ t: ms(w.gate_at), v: g7, lv: "r", key: l.id, r: 3.5 });
+    series_.push(...measured(l.pts, l.w, d, { color: l.color, key: l.id, area: "ar", alt: l.alt }), { pts: l.proj, color: l.color, key: l.id, dash: true });
+    if (l.used != null) dots.push({ t: now, v: l.used, color: l.color, key: l.id });
+    if (l.endV != null) dots.push({ t: l.run.end, v: l.endV, color: l.color, key: l.id, r: 3.5 });
+    if (l.w.gate_at) dots.push({ t: ms(l.w.gate_at), v: g7, lv: "r", key: l.id, r: 3.5 });
     // At the reset, a bar from the line's end up to the gate is the quota that expires.
-    if (l.losing) series_.push({ pts: [[l.end, l.endV], [l.end, g7]], color: VAR.x, key: l.id, cls: "loss" });
-    // Each name sits at its line's end: the reset, or now until there is an estimate.
-    const lt = l.endV == null ? now : l.end, lv = l.endV == null ? w.used_percent : l.endV, high = lv >= 90;
-    texts.push({ t: lt, v: lv, dx: high ? -8 : 8, dy: high ? 22 : 4, anchor: high ? "end" : "start", flip: high ? 0 : 92, avoid: true, cls: "dlab", key: l.id, text: l.name });
+    if (l.losing) series_.push({ pts: [[l.run.end, l.endV], [l.run.end, g7]], color: VAR.x, key: l.id, cls: "loss" });
+    // A week that ended has the same bar, for what did expire.
+    for (const e of l.ended) {
+      if (e.lost > LOSS && e.v < g7) series_.push({ pts: [[e.t, e.v], [e.t, g7]], color: VAR.x, key: l.id, cls: x1 - x0 > 15 * D ? "loss thin" : "loss" });
+      dots.push({ t: e.t, v: e.v, color: l.color, key: l.id, r: 3.5 });
+    }
   }
-  const missing = (l, t) => t < l.first ? "No data" : t > l.end ? "New week" : "No estimate";
-  const rows = [];
-  for (const day of dayTicks(x0, x1)) for (const t of [day, day + 12 * H]) {
-    if (t < x0 || t > x1) continue;
-    rows.push([longWhen(t) + (t > now ? " (projected)" : "")].concat(lines.map(l => { const v = l.valueAt(t); return v == null ? missing(l, t) : fmt.pct(v); })));
-  }
-  const grp = syncGroup();
-  let picked = lines.some(l => l.id === ui.pick) ? ui.pick : null, hovered = null;
-  const legend = div("sum-legend"), under = 32 + lines.length * 10, tall = 20 + PLOT + under;
+  const cells = (t, event) => event || lines.some(l => l.valueAt(t) != null) ? lines.map(l => { const v = l.valueAt(t); return v == null ? l.missing(t) : fmt.pct(v); }) : null;
+  const ends = l => past ? "highest " + fmt.pct(l.top) + (l.ended.length ? ", " + l.ended.map(e => fmt.pct(e.lost) + " expired at the reset " + exact(e.t)).join(", ") : "") : l.used == null ? "use unknown" : l.used + "% now, " + (!l.run ? "no week running" : l.w.gate_at ? "reaches the " + g7 + "% gate about " + exact(l.w.gate_at) : (l.endV == null ? "no estimate yet, resets " : Math.round(100 - l.endV) + "% unused at the reset ") + exact(l.w.resets_at));
+  const grp = ctx.group || syncGroup();
+  let hovered = null;
+  const picks = () => ui.picks.filter(id => lines.some(l => l.id === id));
+  // Lines that end at the top have their names above the plot, in two rows when there are many.
+  const legend = div("sum-legend"), over = past ? 12 : lines.length > 4 ? 34 : 20, under = 32 + lines.length * 10, tall = over + PLOT + under;
   const fig = timeChart({
-    name: "sum", cls: "sumc", height: tall, pad: { l: 34, r: 14, t: 20, b: under }, x: [x0, x1], y: [0, 100], yTicks: [0, 50],
+    name: "sum", zoomKey: past ? "past" : null, cls: "sumc", height: tall, pad: { l: 34, r: 14, t: over, b: under }, x: [x0, x1], y: [0, 100], yTicks: [0, 50],
     bands: [{ from: g7 - WARN, to: g7, lv: "a", op: .1 }, { from: g7, to: 100, lv: "r", op: .16 }],
-    xbands: [{ from: now, to: x1, op: .5 }].concat(first > x0 + 30 * M ? [{ from: x0, to: first, hatch: true, label: "No history yet" }] : []),
-    xTicks: dayTicks(x0, x1).map(t => ({ at: t, label: fmt.day(t), anchor: "start", dx: 3 })), tickGap: 28, vgrid: true,
+    // In the past, the times no account has a reading for are hatched.
+    xbands: past ? hatched(lines.map(l => l.quiet).reduce(overlap)) : [{ from: now, to: x1, op: .5 }].concat(first > x0 + 90 * M ? [{ from: x0, to: first, hatch: true, label: ctx.missing || "No data before " + shortDay(first) }] : [], hatched(lines.map(l => silences(l.pts, x0, now, 0)).reduce(overlap)).filter(q => q.from >= first)),
     refs: [{ y: g7, label: g7 + "%", lx: 28, anchor: "end", ly: 3.5 }],
-    vrefs: [{ t: now, label: "Now" }],
-    series: series_, dots, texts,
-    strips: lines.map(l => ({ segs: l.segs, color: l.color, key: l.id, gems: l.gems })),
-    snaps, group: grp, focusAt: now, tipY: 26,
+    vrefs: past ? [] : [{ t: now, label: ctx.nowText }],
+    series: series_, dots,
+    // A name stands where its line ends, or where a zoomed chart cuts it.
+    names: (a, b) => lines.flatMap(l => {
+      const t = Math.min(l.tag.t, b), v = t === l.tag.t ? l.tag.v : l.valueAt(t);
+      // Past readings stop up to an hour before the edge.
+      return t >= a && v != null ? [{ t, v, edge: t >= b - (past ? 90 * M : 0), text: l.name, color: l.color, alt: l.alt, key: l.id }] : [];
+    }),
+    strips: lines.map(l => ({ segs: l.segs, color: l.color, alt: l.alt, key: l.id, gems: l.gems })),
+    snaps, events: coming.map(e => e.t), group: grp, pins: true, focusAt: past ? Math.max(...lines.map(l => l.tag.t)) : now, tipY: over + 6,
     tip: t => {
-      const fut = t > now;
+      // Accounts without a value at this moment share a line for each reason.
+      const known = lines.filter(l => l.valueAt(t) != null), why = new Map();
+      for (const l of lines) if (!known.includes(l)) why.set(l.missing(t), [...(why.get(l.missing(t)) || []), l.name]);
       return {
-        title: longWhen(t) + (fut ? " · projected" : ""),
-        rows: lines.map(l => {
-          const v = l.valueAt(t), sg = v == null ? null : l.segAt(t);
-          if (v == null) return { color: l.color, v: missing(l, t), l: l.name };
-          const st = !sg || sg.lv === "g" ? "" : sg.by === "loss" ? ", " + lossLabel(l.loss) : sg.lv === "r" ? ", held back" : ", near a gate";
-          return { color: l.color, dash: fut, v: fmt.pct(v), l: l.name + st };
-        }),
-        note: fut ? "Weekly use at the current pace." : "Weekly use.",
+        ahead: t > now,
+        rows: known.map(l => ({ color: l.color, dash: l.alt || t > now, v: fmt.pct(l.valueAt(t)), l: l.name + l.says(t) })),
+        note: events.filter(e => e.t === t && e.text !== "now").map(e => e.text + ".").concat([...why].map(([k, names]) => k + ": " + names.join(", ") + ".")),
       };
     },
     hoverDots: t => lines.map(l => { const v = l.valueAt(t); return v == null ? null : { v, color: l.color, key: l.id }; }).filter(Boolean),
     onDraw: () => paint(),
-    label: "Weekly use of every subscription in use, over the last 7 days and the next 7. " + lines.map(l => l.name + ": " + l.x.week.used_percent + "% now, " + (l.x.week.gate_at ? "reaches the " + g7 + "% gate " + clock(l.x.week.gate_at) : l.endV == null ? "no estimate yet" : Math.round(100 - l.endV) + "% unused at the reset " + clock(l.x.week.resets_at))).join(". ") + ".",
-    table: { cols: ["Time"].concat(lines.map(l => l.name)), rows },
+    label: "Weekly use of every subscription" + (past ? ". " : " in use. ") + ctx.spanText + ". " + lines.map(l => l.name + ": " + ends(l)).join(". ") + ".",
+    table: tableFrom(x0, x1, ["Time", ...lines.map(l => l.name)], hourTicks(x0, x1, x1 - x0 > 15 * D ? 1440 : x1 - x0 > 3 * D ? 720 : 120).concat(stops.length ? stop : []), events, cells, now),
   });
   fig.style.setProperty("--list", tall + "px");
-  // Picking an account brings its line forward and fades the others.
+  // Picking accounts brings their lines forward and fades the others.
   function paint() {
-    const k = hovered || picked;
-    fig.classList.toggle("focus", !!k);
+    const on = picks(), keys = hovered ? [...(on.length > 1 ? on : []), hovered] : on;
+    fig.classList.toggle("focus", !!keys.length);
     for (const e of fig.querySelectorAll("svg [data-k]")) {
-      e.classList.toggle("off", !!k && e.dataset.k !== k);
-      if (e.classList.contains("ar")) e.classList.toggle("on", e.dataset.k === k);
+      e.classList.toggle("off", !!keys.length && !keys.includes(e.dataset.k));
+      if (e.classList.contains("ar")) e.classList.toggle("on", keys.includes(e.dataset.k));
     }
     for (const it of legend.querySelectorAll(".sum-item")) {
-      it.classList.toggle("on", it.dataset.k === picked);
-      it.querySelector(".sum-pick").setAttribute("aria-pressed", it.dataset.k === picked);
+      it.classList.toggle("on", on.includes(it.dataset.k));
+      it.querySelector(".sum-pick").setAttribute("aria-pressed", on.includes(it.dataset.k));
     }
-    legend.classList.toggle("picking", !!picked);
+    legend.classList.toggle("picking", !!on.length);
   }
   // The cards run left to right in the order accounts get new sessions, counted
   // from 1 for each provider. A disabled account gets none, so it has no number.
   const provs = new Map();
   for (const l of lines) {
-    const x = l.x, w = x.week, next = selected(l.p, d) === x;
-    if (!provs.has(l.p)) {
-      const row = div("sum-row"), prov = div("sum-prov", el("span", "sub", brand(l.p.provider)), row);
-      provs.set(l.p, { row, prov, n: 0 });
+    if (!provs.has(l.group)) {
+      const row = div("sum-row"), prov = div("sum-prov", el("span", "sub", l.group), row);
+      provs.set(l.group, { row, prov, n: 0 });
       legend.append(prov);
     }
-    const group = provs.get(l.p), n = l.p.places.includes(x) ? ++group.n : 0;
-    const pace_ = w.gate_at ? " · reaches " + g7 + "% " + clock(w.gate_at) : w.projected_unused_percent != null ? " · " + w.projected_unused_percent + "% unused at reset" : " · no estimate yet";
-    // A bar of this week's use: solid now, faint to the reset at this pace, hatched
-    // for what expires, and a red tick at the gate.
-    const bar = el("span", "lmeter"), nowI = el("i"), endI = el("i", "pj"), gateB = el("b"), loseI = l.losing ? el("i", "lose") : null;
-    nowI.style.width = Math.min(100, w.used_percent) + "%";
-    nowI.style.background = endI.style.background = l.color;
-    endI.style.width = (l.endV == null ? 0 : Math.min(100, l.endV)) + "%";
-    gateB.style.left = "calc(" + g7 + "% - 1px)";
-    if (loseI) {
-      loseI.style.left = l.endV + "%";
-      loseI.style.width = Math.max(0, g7 - l.endV) + "%";
-      bar.append(loseI);
-    }
-    bar.append(endI, nowI, gateB);
-    const pick = button("sum-pick", "pick:" + l.id,
-      div("t", n ? el("span", "sum-n" + (next ? " first" : ""), String(n)) : null, el("i", "sw-line"), bold(x.label)),
-      div("p", ...statusPills(x, d), next ? nextPill() : null),
-      bar,
-      div("n m", el("span", "", el("strong", "", w.used_percent + "%"), " used"), el("span", "left", until(w.resets_at, now) + " left")),
-      l.loss ? div("n need", needText(l.loss)) : null);
-    pick.title = x.label + ", " + brand(l.p.provider) + (n ? " number " + n : "") + ", " + w.used_percent + "% now" + pace_ + ", resets " + clock(w.resets_at) + ". Click to pick out this account's line.";
-    pick.addEventListener("click", () => { ui.pick = picked = picked === l.id ? null : l.id; paint(); });
+    const group = provs.get(l.group), n = !past && l.p.places.includes(l.x) ? ++group.n : 0;
+    const pick = button("sum-pick", "pick:" + l.id, ...(past ? pastItem(ctx, l) : orderItem(ctx, l, n)));
+    // A click picks one account, or lets it go. With Shift, Command or Control it adds
+    // one to the others or takes it away, to compare them.
+    pick.addEventListener("click", e => {
+      const on = ui.picks.includes(l.id), more = e && (e.shiftKey || e.metaKey || e.ctrlKey);
+      ui.picks = more ? on ? ui.picks.filter(k => k !== l.id) : [...ui.picks, l.id] : on && picks().length === 1 ? [] : [l.id];
+      paint();
+    });
     pick.addEventListener("pointerenter", () => { hovered = l.id; paint(); });
     pick.addEventListener("pointerleave", () => { hovered = null; paint(); });
     const go = button("sum-go", "card:" + l.id, icon("down"));
-    go.title = "Jump to this account's card";
-    go.setAttribute("aria-label", x.label + ", " + brand(l.p.provider) + ". Jump to its card.");
-    go.addEventListener("click", () => jump(x.id));
-    const item = div("sum-item" + (urgent(l) ? " lose-r" : ""), pick, go);
+    hint(go, () => ["Jump to this account's card"]).setAttribute("aria-label", l.label + ", " + l.group + ". Jump to its card.");
+    go.addEventListener("click", () => jump(l.id));
+    const item = div("sum-item" + (!past && urgent(l) ? " lose-r" : ""), pick, go);
     item.dataset.k = l.id;
     item.style.setProperty("--k", l.color);
     group.row.append(item);
     group.prov.style.setProperty("--n", group.row.children.length);
   }
-
   // The strip scrolls sideways when the cards don't fit. The button counts the
   // cards past its right edge, and turns purple when one of them loses quota within a day.
   const moreText = el("span"), more = button("sum-more", "more-accounts", moreText, icon("next"));
-  const order = div("sum-order", div("sum-bar", el("h3", "", "Order for new sessions"), more), legend);
+  const order = div("sum-order", div("sum-bar", el("h3", "", past ? "Highest use, and what expired" : "Order for new sessions"), more), legend);
   const fits = () => legend.scrollWidth <= legend.clientWidth + 2;
   const atEnd = () => legend.scrollLeft + legend.clientWidth >= legend.scrollWidth - 2;
   const label = () => {
@@ -1306,32 +1688,78 @@ function weekUse(ctx) {
   chip.setAttribute("role", "status");
   const showPin = t => {
     chip.hidden = t == null;
-    if (t != null) chipText.textContent = "Pinned at " + longWhen(t) + (t > now ? ", projected" : "");
+    chipText.replaceChildren();
+    if (t != null) fill(chipText, "Pinned at ", moment(t, longWhen, "The pinned moment"), t > now ? ", projected" : "");
   };
   grp.onPin = t => { ui.pin = t; showPin(t); };
   if (ui.pin != null && ui.pin >= x0 && ui.pin <= x1) {
-    grp.pin = snaps[nearest(snaps, ui.pin)];
+    grp.pin = ui.pin;
     grp.owner = fig;
   } else ui.pin = null;
   showPin(grp.pin);
   const keys = div("keys",
     el("span", "", el("span", "lk ink"), "Measured"),
-    el("span", "", el("span", "lk ink dash"), "At this pace"),
+    past ? null : el("span", "", el("span", "lk ink dash"), "At this pace"),
+    lines.some(l => isOld(l.w, d)) ? el("span", "", el("span", "lk dot"), "No newer reading") : null,
     el("span", "", el("i", "rdot"), "Weekly reset"),
     el("span", "", el("span", "lk gatek"), "Gate, " + g7 + "%"),
-    el("span", "", el("i", "losek"), "Expires unused at this pace"),
-    el("span", "", el("i", "lanek", el("b"), el("b"), el("b")), "Status strips, one per account"),
+    el("span", "", el("i", "losek"), past ? "Expired unused" : "Expires unused at this pace"),
+    el("span", "", el("i", "lanek", el("b"), el("b"), el("b")), "Status strips, one per account: on track, near a gate, held back"),
     lines.some(l => l.gems.length) ? el("span", "", el("i", "gemk"), "A banked reset expires") : null);
-  sec.append(
-    div("sum-head", titled("h2", "", "Weekly use", about("weekly use",
-      "One line per subscription in use, with the last 7 days measured and the next 7 at the current pace. Each line ends at its weekly reset, and the bar above that point is quota that expires unused.",
-      "Pace is use over the last 24 hours. In a week's last day, it's use over as much time as is left, and at least the last hour. An account's card turns purple when more than " + LOSS + "% of its week expires within a day.",
-      lines.some(l => l.loss && l.loss.worth) ? MONEY : null,
-      "Hover the chart for every account at one moment, click to pin it, and drag across it to zoom in. Double-click or press Reset zoom to see the whole range. Pick an account below the chart to bring its line forward. The numbers are the order in which each provider's accounts get new sessions.",
-      keys)), div("row", chip, tableButton(fig, "sum"))),
-    fig, order);
+  // The key comes first, because it's what most viewers open this for.
+  const says = past ? [
+    "The gates are today's settings. The plugin doesn't record what they were before.",
+    lines.some(l => l.ended.some(e => e.lost > 0) && ctx.worth.get(l.id)) ? MONEY : null,
+    "Drag across a chart to zoom in on all of them, and click to pin a moment. Shift-click compares accounts.",
+  ] : [
+    "Pace is use over the last 24 hours, or over the time that's left on a week's last day.",
+    lines.some(l => l.loss && l.loss.worth) ? MONEY : null,
+    "Drag across the chart to zoom in, and click to pin a moment. Shift-click compares accounts.",
+  ];
+  sec.append(div("sum-head", titled("h2", "", "Weekly use", about("weekly use", keys, ...says)), div("row", chip, tableButton(fig, "sum", "Weekly use"))), fig);
+  if (ctx.failed) sec.append(couldnt(ctx.failed));
+  sec.append(order);
   if (idle.length) sec.append(div("sum-idle", "Not in use: " + idle.map(e => brand(e.p.provider) + " " + e.x.label + (e.x.week?.running ? "" : ", no week running")).join("; ") + "."));
   return sec;
+}
+
+// An order card: a bar of this week's use, solid now, faint to the reset at this pace,
+// hatched for what expires, and a red tick at the gate.
+function orderItem(ctx, l, n) {
+  const { d } = ctx, { x, w } = l, g7 = d.rules.gate_7d, next = selected(l.p, d) === x;
+  const bar = el("span", "lmeter"), nowI = el("i"), endI = el("i", "pj"), gateB = el("b"), loseI = l.losing ? el("i", "lose") : null;
+  nowI.style.width = Math.min(100, l.used ?? 0) + "%";
+  nowI.style.background = endI.style.background = l.color;
+  endI.style.width = (l.endV == null ? 0 : Math.min(100, l.endV)) + "%";
+  gateB.style.left = "calc(" + g7 + "% - 1px)";
+  if (loseI) {
+    loseI.style.left = l.endV + "%";
+    loseI.style.width = Math.max(0, g7 - l.endV) + "%";
+    bar.append(loseI);
+  }
+  bar.append(endI, nowI, gateB);
+  return [
+    div("t", n ? el("span", "sum-n" + (next ? " first" : ""), String(n)) : null, swatch(ctx.ids, l.id), hint(bold(x.label), () => [x.label, l.group + (n ? ", number " + n + " in line for new sessions" : ", gets no new sessions")])),
+    div("p", ...statusPills(x, d), next ? nextPill() : null),
+    bar,
+    div("n m", el("span", "", el("strong", "", l.used == null ? "?" : l.used + "%"), " used", ...readAge(w, d)), el("span", "left", l.run ? weekEnds(w, (t, now) => t > now ? duration(t - now) + " left" : "reset " + ago(t, now)) : "no week running")),
+    l.loss ? div("n need", needText(l.loss)) : null];
+}
+// A card for a past time: how high the account went, and what its weeks lost.
+function pastItem(ctx, l) {
+  const bar = el("span", "lmeter"), top = el("i"), gate = el("b"), n = l.weeks.length, lost = l.weeks.reduce((sum, w) => sum + lostOf(w), 0), price = ctx.worth.get(l.id);
+  top.style.width = Math.min(100, l.top) + "%";
+  top.style.background = l.color;
+  gate.style.left = "calc(" + ctx.d.rules.gate_7d + "% - 1px)";
+  bar.append(top, gate);
+  // One whose last reading was long before its reset may have lost less.
+  const most = l.weeks.some(w => w.stale);
+  const gone = lost > 0 ? (most ? "at most " : "") + fmt.pct(lost / n) + " expired" + (price ? ", " + dollars(lost * price, most ? "up to about" : undefined) : "") : n ? "nothing expired" : "no week ended";
+  const says = div("n" + (lost > 0 ? " gone" : ""), gone);
+  return [
+    div("t", swatch(ctx.ids, l.id), hint(bold(l.label), () => [l.label, l.group])),
+    bar,
+    div("n", el("strong", "", fmt.pct(l.top)), " highest"), n > 1 ? hint(says, () => ["Of the " + n + " weeks that ended in this time"]) : says];
 }
 
 // ---------- quota that expired ----------
@@ -1339,46 +1767,60 @@ function weekUse(ctx) {
 // when to expect it.
 const EXPIRED_ROWS = 8;
 function expiredPanel(ctx) {
-  const { d, now, ids } = ctx, weeks = d.expired.weeks || [], since = d.expired.since && ms(d.expired.since) > 0 ? "Counting since " + shortDay(ms(d.expired.since)) + "." : "";
-  if (!weeks.length && !since) return null;
+  const { d, now, ids, past } = ctx, weeks = past ? ctx.h.weeks : d.expired.weeks || [], began = !past && d.expired.since && ms(d.expired.since) > 0;
+  if (past && !weeks.length) return el("section", "panel expired", el("h2", "", "Expired unused"), sub("No weekly limit reset in this time."));
+  if (!weeks.length && !began) return null;
+  const since = began ? ["Counting since ", moment(d.expired.since, shortDay, "The first reading with a reset time"), "."] : [];
   const sec = el("section", "panel expired"), accounts = d.providers.flatMap(p => all(p));
   if (!weeks.length) {
-    const next = accounts.map(x => x.week).filter(w => w && w.running && ms(w.resets_at) > now).map(w => ms(w.resets_at));
-    sec.append(el("h2", "", "Expired unused"), sub(since + " The first result comes when a weekly limit resets" + (next.length ? " on " + shortDay(Math.min(...next)) : "") + "."));
+    const [next] = accounts.map(x => x.week).filter(w => w && w.running && ms(w.resets_at) > now).sort((a, b) => ms(a.resets_at) - ms(b.resets_at));
+    sec.append(el("h2", "", "Expired unused"), sub(...since, " The first result comes when a weekly limit resets", ...(next ? [" on ", weekEnds(next, shortDay)] : []), "."));
     return sec;
   }
-  const worth = new Map(accounts.map(x => [x.id, percentWorth(x, d)]));
+  const worth = worthOf(d);
   const rows = weeks.map(w => {
-    const name = w.label || w.account, use = w.used_percent ?? 0, lost = w.unused_percent ?? 100 - use, money = lost > 0 && worth.get(w.account) ? ", " + dollars(lost * worth.get(w.account), w.stale) : "";
-    const says = lost > 0 ? (w.stale ? "At most " : "") + fmt.pct(lost) + " expired" + money : "Nothing expired";
-    const bar = el("span", "lmeter"), used = el("i"), gone = el("i", "lose"), from = Math.max(0, Math.min(100, use));
-    used.style.width = gone.style.left = from + "%";
-    used.style.background = ids.get(w.account) || "var(--muted)";
-    gone.style.width = Math.max(0, Math.min(100 - from, lost)) + "%";
-    bar.append(gone, used);
-    bar.setAttribute("role", "img");
-    bar.setAttribute("aria-label", name + ", week ended " + shortDay(ms(w.reset_at)) + ": " + fmt.pct(use) + " used. " + says + ".");
-    const row = div("rs-row", div("rs-who", div("nm", el("i", "sw-line"), bold(name)), sub((w.provider ? brand(w.provider) + " · ended " : "Ended ") + shortDay(ms(w.reset_at)))), bar,
-      div("ex-say", el("b", lost > 0 ? "" : "none", says), sub(fmt.pct(use) + " used")));
-    row.style.setProperty("--k", ids.get(w.account) || "var(--muted)");
-    row.title = name + (w.read_at ? ". Last reading " + longWhen(ms(w.read_at)) + ", " + duration(ms(w.reset_at) - ms(w.read_at)) + " before the reset." : "");
-    return row;
+    const name = w.label || w.account, use = w.used_percent ?? 0, lost = lostOf(w), money = lost > 0 && worth.get(w.account) ? ", " + dollars(lost * worth.get(w.account), w.stale ? "up to about" : undefined) : "";
+    const ended = moment(w.reset_at, shortDay, "The week ended", { note: w.read_at ? "Last reading " + longWhen(w.read_at) + ", " + duration(ms(w.reset_at) - ms(w.read_at)) + " before the reset." : "" });
+    return expiredRow([div("nm", swatch(ids, w.account), cutName(name)), sub(w.provider ? brand(w.provider) + " · ended " : "Ended ", ended)],
+      name + ", week ended " + exact(w.reset_at), use, lost, (w.stale ? "At most " : "") + fmt.pct(lost) + " expired" + money, ids.get(w.account));
   });
-  sec.append(div("sum-head", titled("h2", "", "Expired unused", about("expired quota",
-    "Each bar is one account's week that has ended, newest first. The solid part was used, and the hatched part expired at the reset." + (since ? " " + since : ""),
+  fill(sec, div("sum-head", titled("h2", "", "Expired unused", about("expired quota",
+    ["Each bar is one account's week that has ended, newest first. The solid part was used, and the hatched part expired at the reset. ", ...since],
     weeks.some(w => w.stale) ? "\"At most\" means the last reading came more than 6 hours before the reset, so some of that part may have been used after it." : null,
-    weeks.some(w => w.unused_percent > 0 && worth.get(w.account)) ? MONEY : null))), ...rows.slice(0, EXPIRED_ROWS));
+    weeks.some(w => w.unused_percent > 0 && worth.get(w.account)) ? MONEY : null))), expiredTotal(weeks, worth), ...rows.slice(0, EXPIRED_ROWS));
   if (rows.length > EXPIRED_ROWS) sec.append(disclose("expired-more", "Show " + (rows.length - EXPIRED_ROWS) + " more", ...rows.slice(EXPIRED_ROWS)));
   return sec;
 }
 
+// A row of the panel: who, a bar of the used and the expired part, and both in words.
+function expiredRow(who, label, use, lost, gone, color = "var(--muted)") {
+  const bar = el("span", "lmeter"), used = el("i"), rest = el("i", "lose"), from = Math.max(0, Math.min(100, use)), says = lost > 0 ? gone : "Nothing expired";
+  used.style.width = rest.style.left = from + "%";
+  used.style.background = color;
+  rest.style.width = Math.max(0, Math.min(100 - from, lost)) + "%";
+  bar.append(rest, used);
+  bar.setAttribute("role", "img");
+  bar.setAttribute("aria-label", label + ": " + fmt.pct(use) + " used. " + says + ".");
+  const row = div("rs-row", div("rs-who", ...who), bar, div("ex-say", el("b", lost > 0 ? "" : "none", says), sub(fmt.pct(use) + " used")));
+  row.style.setProperty("--k", color);
+  return row;
+}
+// All of the weeks together, above the single ones. This is the number to bring down.
+function expiredTotal(weeks, worth) {
+  const n = weeks.length, gone = weeks.filter(w => lostOf(w) > 0), paid = gone.filter(w => worth.get(w.account));
+  if (n < 2) return null;
+  const lost = weeks.reduce((sum, w) => sum + lostOf(w), 0) / n, money = paid.reduce((sum, w) => sum + lostOf(w) * worth.get(w.account), 0);
+  const says = fmt.pct(lost) + " expired" + (money ? ", " + dollars(money, paid.length < gone.length ? "at least" : "about") : "");
+  const row = expiredRow([bold("All " + n + " weeks"), sub("Since ", moment(Math.min(...weeks.map(w => ms(w.reset_at))), shortDay, "The first of these weeks ended"))], "All " + n + " weeks", 100 - lost, lost, says);
+  row.classList.add("total");
+  return row;
+}
 // ---------- banked resets ----------
 // The reset that sets an account's pace now, if any.
 const dueReset = x => (x.resets || []).find(q => q.use_by && (q.action === "burn" || q.action === "use"));
 const ACTIONS = { use: ["Use now", "act"], burn: ["Use up first", "nextp"], save: ["Save", "st-n"], low: ["Little to gain", "st-n"], scoped: ["Not in the order", "st-n"] };
 const HOW = { claude: "On claude.ai, open Settings, Usage and press Reset for free.", codex: "In the Codex CLI, enter /usage and pick Redeem reset." };
-const shortDay = t => new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric" });
-const farWhen = (t, now) => ms(t) - now > 6 * D ? shortDay(t) : clock(t);
+const farWhen = (t, now) => (ms(t) - now > 6 * D ? shortDay(t) : clock(t)) + ", " + away(t, now);
 function resetsPanel(ctx) {
   const { ranked, now, ids } = ctx;
   const order = ["use", "burn", "low", "save", "scoped"], at = q => ms(q.use_by || q.best_week_from || q.expires_at || 8e15);
@@ -1394,10 +1836,14 @@ function resetsPanel(ctx) {
     if (to != null) e.style.width = Math.max(0, pos(Math.min(to, x1)) - pos(from)) + "%";
     return e;
   };
-  const days = dayTicks(x0, x1), axis = div("rs-days"), first = el("span", "n", "Now");
-  first.style.left = "0%";
-  axis.append(first);
-  for (const t of days) if (pos(t) > 6 && pos(t) < 95) { const e = el("span", "", fmt.day(t)); e.style.left = pos(t) + "%"; axis.append(e); }
+  const days = dayTicks(x0, x1), axis = div("rs-days"), quiet = { quiet: true };
+  const label = (t, cls, m) => { const e = el("span", cls, m); e.style.left = pos(t) + "%"; axis.append(e); };
+  label(now, "n", moment(now, () => ctx.nowText, "The time of these numbers", quiet));
+  // Days have their date, as often as the axis has room on a narrow screen too.
+  const every = Math.ceil(days.length / 7);
+  days.forEach((t, i) => { if (i % every === 0 && pos(t) > 7 && pos(t) < 95) label(t, "", moment(t, t => fmt.day(t) + " " + new Date(t).getDate(), "This day begins", quiet)); });
+  // A mark on a row's track, which says its moment too.
+  const mark = (cls, t, what, est) => hint(put(cls, t), now => [inFull({ at: t, est }, now), what + ", " + away(t, now)]);
   const sec = el("section", "panel resets"), due = rows.filter(({ q }) => q.action === "use").length;
   sec.append(div("sum-head", titled("h2", "", "Banked resets", about("banked resets",
     "A banked reset refills an account's limits once and is lost when it expires. It adds the most when the week is already used up, so an account with a reset to use gets new sessions sooner.",
@@ -1406,21 +1852,21 @@ function resetsPanel(ctx) {
     div("keys", el("span", "", el("i"), "Use up the week"), el("span", "", el("i", "gemk"), "Best time to use the reset, unless the week is used up sooner"), el("span", "", el("i", "rs-endk"), "Expires")))),
     due ? pill(due + " to use now", "act") : null), div("rs-axis", axis));
   for (const { p, x, q } of rows) {
-    const [label, cls] = ACTIONS[q.action] || ACTIONS.save, exp = q.expires_at ? ms(q.expires_at) : null, by = q.use_by ? ms(q.use_by) : null;
+    const [todo, cls] = ACTIONS[q.action] || ACTIONS.save, exp = q.expires_at ? ms(q.expires_at) : null, by = q.use_by ? ms(q.use_by) : null;
     const track = div("rs-track", ...days.map(t => put("rs-day", t)));
     if (q.action === "burn" || q.action === "use") {
       const mid = Math.max(now, by);
       if (q.action === "burn") track.append(put("rs-seg", now, mid));
       if (exp > mid || q.action === "use") track.append(put("rs-seg late", q.action === "use" ? now : mid, exp));
-      track.append(put("rs-gem", q.action === "use" ? now : mid));
+      track.append(q.action === "use" ? mark("rs-gem", now, "Use this reset now") : mark("rs-gem", mid, "Best time to use this reset", true));
     } else if (exp) {
       const from = q.best_week_from ? ms(q.best_week_from) : now;
       if (from < x1) track.append(put("rs-seg late" + (exp > x1 ? " far" : ""), from, exp));
     }
-    if (exp && exp <= x1) track.append(put("rs-end", exp));
-    const gone = exp ? "expires " + farWhen(exp, now) + ", in " + until(exp, now) : "no expiry given";
-    const best = q.action === "burn" ? "by " + clock(by) : q.action === "save" && q.best_week_from ? shortDay(q.best_week_from) + " to " + shortDay(q.best_week_to) : "";
-    const say = div("rs-say", div("row", pill(label, cls), best ? bold(best) : null), sub(gone[0].toUpperCase() + gone.slice(1)));
+    if (exp && exp <= x1) track.append(mark("rs-end", exp, "This reset expires"));
+    const best = q.action === "burn" ? ["by ", moment(by, clock, "Best time to use this reset", { est: true, note: "Sooner if the week is used up before." })]
+      : q.action === "save" && q.best_week_from ? [moment(q.best_week_from, shortDay, "The week to use it in begins"), " to ", moment(q.best_week_to, shortDay, "The week to use it in ends")] : [];
+    const say = div("rs-say", div("row", pill(todo, cls), best.length ? el("b", "", ...best) : null), exp ? sub("Expires ", moment(exp, farWhen, "This reset expires")) : sub("No expiry given"));
     if (q.worth_percent != null && q.best_worth_percent != null) {
       const bar = el("span", "bar"), pj = el("i", "pj"), nowI = el("i");
       pj.style.width = Math.min(100, q.best_worth_percent) + "%";
@@ -1429,120 +1875,134 @@ function resetsPanel(ctx) {
       const more = q.best_worth_percent > q.worth_percent;
       say.append(div("rs-worth", bar, "Adds " + q.worth_percent + "% of a week" + (more ? ", up to " + q.best_worth_percent + "%" : "")));
     }
-    const row = div("rs-row", div("rs-who", div("nm", el("i", "sw-line"), bold(x.label)), sub(brand(p.provider) + (q.label ? " · " + q.label.replace(/\s*\([^)]*\)$/, "") : ""))), track, say);
+    const kind = sub(brand(p.provider) + (q.label ? " · " + q.label.replace(/\s*\([^)]*\)$/, "") : ""));
+    const row = div("rs-row", div("rs-who", div("nm", swatch(ids, x.id), cutName(x.label)), q.label ? hint(kind, () => [q.label]) : kind), track, say);
     row.dataset.action = q.action;
-    row.title = q.label || "";
     row.style.setProperty("--k", ids.get(x.id) || "var(--muted)");
     track.setAttribute("role", "img");
-    track.setAttribute("aria-label", label + (best ? " " + best : "") + ". " + gone + ".");
+    track.setAttribute("aria-label", [todo + (best.length ? " " + best.map(b => b.say ? exact(b.at) : b).join("") : ""), exp ? "Expires " + exact(exp) : "No expiry given"].join(". ") + ".");
     sec.append(row);
   }
   return sec;
 }
 
 // ---------- account cards ----------
-// Regular ticks give way to the labelled marks (now, reset) they would collide with.
-const ticks = (list, marks) => X => {
-  const fixed = marks.map(m => ({ ...m, px: X(m.at) }));
-  const keep = list.filter(t => fixed.every(m => Math.abs(X(t.at) - m.px) > 46));
-  return [...keep, ...fixed].sort((a, b) => a.at - b.at);
-};
+// The week that ended last, while its readings are still in the history. Its reset is
+// stored, or else it's about where the use fell to nothing.
+function endedWeek(x, d) {
+  const now = ms(d.now), hist = readings(x, d).filter(q => q.w != null), fall = hist.findLastIndex((q, i) => i && q.w < hist[i - 1].w - 1);
+  const stored = Math.max(0, ...((d.expired && d.expired.weeks) || []).filter(w => w.account === x.id).map(w => ms(w.reset_at)).filter(t => t <= now));
+  const about = fall > 0 ? hist[fall].t : 0, est = about > stored + H, end = est ? about : stored;
+  const last = hist.filter(q => q.t < end && q.t > end - 7 * D).pop();
+  return last && last.w > 0 ? { start: end - 7 * D, end, est, used: last.w, at: last.t } : null;
+}
 const gateBands = gate => [{ from: gate - WARN, to: gate, lv: "a", op: .1 }, { from: gate, to: 100, lv: "r", op: .16 }];
 function weekChart(ctx, x) {
-  const { d, now, gap } = ctx, w = x.week, gate = d.rules.gate_7d, name = "week:" + x.id;
-  const none = text => ({ el: div("cempty", text), btn: null });
+  const { d, now } = ctx, w = x.week, gate = d.rules.gate_7d, name = "week:" + x.id;
+  const none = (...text) => ({ el: div("cempty", ...text), btn: null });
   if (!w) return none("No reading for the weekly window yet.");
-  if (!w.running) return none(w.used_percent || w.blocked || w.missing_use ? "The weekly reset time is unknown." : "No weekly window is running. One starts on the next request.");
-  if (w.missing_use) return none("The weekly window resets " + clock(w.resets_at) + ". Its use is unknown.");
-  if (!w.starts_at) return none(w.used_percent + "% used. The weekly window resets " + clock(w.resets_at) + ".");
-  const p = pace(w, now), start = p.start, end = p.end;
-  const hist = series(x).filter(q => q.t >= start && q.t <= now).map(q => [q.t, q.w]);
-  if (!hist.length || hist[hist.length - 1][0] < now) hist.push([now, w.used_percent]);
-  const full = hist[0][0] - start <= gap;
+  // Until the next week starts, the card keeps the one that ended.
+  const over = w.running ? null : endedWeek(x, d);
+  if (!w.running && !over) return none(w.used_percent || w.blocked || w.missing_use ? "The weekly reset time is unknown." : "No weekly window is running. One starts on the next request.");
+  if (!over && w.missing_use) return none("The weekly window resets ", weekEnds(w, clock), ". Its use is unknown.");
+  if (!over && !w.starts_at) return none(w.used_percent + "% used. The weekly window resets ", weekEnds(w, clock), ".");
+  // A week can begin a moment ahead of the plugin's clock.
+  const p = over ? null : pace(w, now), { start, end } = over || { start: Math.min(p.start, now), end: p.end }, until = Math.min(now, end);
+  const hist = readings(x, d).filter(q => q.t >= start && q.t < end).map(q => [q.t, q.w]);
+  const full = hist[0][0] - start <= gapOf(d);
   if (full) hist.unshift([start, 0]);
-  const proj = [], fut = [];
-  if (p.est) {
+  const proj = [], fut = [], endV = p && p.est ? Math.min(100, p.at(end)) : null;
+  if (endV != null) {
     for (let t = now; t < end; t += H) proj.push([t, Math.min(100, p.at(t))]);
-    proj.push([end, Math.min(100, p.at(end))]);
+    proj.push([end, endV]);
     for (let t = now + 30 * M; t < end; t += 30 * M) fut.push(t);
-    fut.push(end);
   }
-  const valueAt = t => t <= now ? interp(hist, t) : p.est ? Math.min(100, p.at(t)) : null;
+  const valueAt = t => t <= until ? interp(hist, t) : endV != null ? Math.min(100, p.at(t)) : null;
   const even = t => (t - start) / (end - start) * 100;
-  const endV = p.est ? Math.min(100, p.at(end)) : null;
-  const dots = [{ t: now, v: w.used_percent, lv: levelOf(w.used_percent, gate), pulse: true, label: w.used_percent + "%", dy: w.used_percent > 82 ? 18 : -9 }];
+  const used = over ? over.used : w.used_percent, at = over ? over.at : now;
+  const dots = [{ t: at, v: used, lv: levelOf(used, gate), pulse: !over, label: fmt.pct(used) }];
   const gateAt = w.gate_at ? ms(w.gate_at) : null;
   // The reset label only fits when the reset is well clear of now; the header gives the same number.
   const roomy = (end - now) / (end - start) > 0.22;
-  if (endV != null) dots.push({ t: end, v: endV, lv: levelOf(endV, gate), r: 3.5, label: roomy ? Math.round(endV) + "% at reset" : null, side: "left", dy: endV > 80 ? 16 : -8 });
+  if (endV != null) dots.push({ t: end, v: endV, lv: levelOf(endV, gate), r: 3.5, label: roomy ? Math.round(endV) + "% at reset" : null });
   if (gateAt) dots.push({ t: gateAt, v: gate, lv: "r", r: 3.5 });
   // The moment a banked reset adds the most, and when one last refilled this week.
-  const due = dueReset(x), marks = [{ t: now, label: "Now" }];
-  if (due && due.action === "burn" && ms(due.use_by) > now) marks.push({ t: ms(due.use_by), label: "Reset by", cls: "rstl", kind: "rs" });
-  if (w.refilled_at) marks.push({ t: ms(w.refilled_at), label: "Refilled", cls: "rstl", kind: "rs" });
-  const rows = [];
-  for (let t = start; t <= end; t += 6 * H) { const v = valueAt(t); if (v != null) rows.push([clock(t) + (t > now ? " (projected)" : ""), fmt.pct(v), fmt.pct(even(t))]); }
+  const due = dueReset(x), marks = over ? [] : [{ t: now, label: ctx.nowText }], events = [...(over ? [] : [{ t: now, text: "now" }]), ...peaks(hist, gate), { t: end, text: over ? "the week ended" : "the week resets" }];
+  if (due && due.action === "burn" && ms(due.use_by) > now) {
+    marks.push({ t: ms(due.use_by), label: "Reset by", cls: "rstl", kind: "rs" });
+    events.push({ t: ms(due.use_by), text: "best time to use the banked reset" });
+  }
+  if (w.refilled_at) {
+    marks.push({ t: ms(w.refilled_at), label: "Refilled", cls: "rstl", kind: "rs" });
+    events.push({ t: ms(w.refilled_at), text: "a reset refilled the week" });
+  }
+  if (gateAt) events.push({ t: gateAt, text: "reaches " + gate + "%" });
+  const cells = (t, event) => { const v = valueAt(t); return v == null && !event ? null : [v == null ? "No reading" : fmt.pct(v), fmt.pct(even(t))]; };
   const fig = timeChart({
     name, height: 196, pad: { l: 34, r: 14, t: 20, b: 22 }, x: [start, end], y: [0, 100], yTicks: [0, 50],
     bands: gateBands(gate),
-    xbands: [{ from: now, to: end, op: .5 }].concat(full ? [] : [{ from: start, to: hist[0][0], hatch: true, label: "No history yet" }]),
-    xTicks: dayTicks(start, end).map(t => ({ at: t, label: fmt.day(t), anchor: "start", dx: 4 })), vgrid: true,
+    xbands: (over ? [] : [{ from: now, to: end, op: .5 }]).concat(full ? [] : [{ from: start, to: hist[0][0], hatch: true, label: "No data before " + shortDay(hist[0][0]) }], hatched(gapsIn(hist, start, until))),
     refs: [{ y: gate, label: gate + "%", lx: 28, anchor: "end", ly: 3.5 }, { cls: "pace", from: start, to: end, y0: 0, y1: 100 }],
     vrefs: marks,
-    series: [{ pts: hist, gate, area: true, gap }, { pts: proj, gate, dash: true }],
-    dots, snaps: hist.map(q => q[0]).concat(fut), focusAt: now, tipY: 24,
+    series: [...(over ? [{ pts: hist, gate, area: true }] : measured(hist, w, d, { gate, area: true })), { pts: proj, gate, dash: true }],
+    dots, snaps: hist.map(q => q[0]).concat(fut), events: events.map(e => e.t).filter(t => t !== now), focusAt: at, tipY: 24,
     tip: t => {
-      const past = t <= now, v = valueAt(t), title = clock(t) + (past ? "" : " · projected");
-      if (v == null) return { title, rows: [{ k: "m", v: "?", l: "no reading" }] };
+      const past = t <= until, v = valueAt(t), says = events.filter(e => e.t === t && e.text !== "now").map(e => e.text[0].toUpperCase() + e.text.slice(1) + ".");
+      if (v == null) return { rows: [{ k: "m", v: past ? "No reading" : "No estimate" }], note: says.join(" ") };
       const lv = levelOf(v, gate), diff = Math.round(v - even(t));
+      if (past && !over && isOld(w, d) && t > ms(w.observed_at)) says.push("No newer reading since " + clock(w.observed_at) + ".");
+      says.push(lv === "r" ? "At the " + gate + "% gate, so held back until the reset " + clock(end) + "." : diff > 0 ? diff + " points ahead of even pace." : diff < 0 ? -diff + " points behind even pace." : "On even pace.");
       return {
-        title,
+        ahead: !past,
         rows: [{ k: lv, dash: !past, v: fmt.pct(v), l: past ? "of the week used" : "at this pace" }, { k: "m", dash: true, v: fmt.pct(even(t)), l: "even pace" }],
-        note: lv === "r" ? "At the " + gate + "% gate, so held back until the reset." : diff > 0 ? diff + " points ahead of even pace." : diff < 0 ? -diff + " points behind even pace." : "On even pace.",
+        note: says.join(" "),
       };
     },
     hoverDots: t => [{ v: valueAt(t), lv: levelOf(valueAt(t), gate) }],
-    label: x.label + ", this week: " + w.used_percent + "% used, " + (endV != null ? Math.round(endV) + "% projected at the reset " : "resets ") + clock(w.resets_at) + (gateAt ? ", reaching the " + gate + "% gate " + clock(w.gate_at) : "") + (due ? ", with a banked reset to use by " + clock(due.use_by) : "") + ".",
-    table: { cols: ["Time", "Used", "Even pace"], rows },
+    label: x.label + (over ? ", last week: " + fmt.pct(used) + " used when it ended " + exact(end) : ", this week: " + used + "% used, " + (endV != null ? Math.round(endV) + "% projected at the reset " : "resets ") + exact(end)) + (gateAt ? ", reaching the " + gate + "% gate about " + exact(gateAt) : "") + (due ? ", with a banked reset to use by " + exact(due.use_by) : "") + ".",
+    table: tableFrom(start, end, ["Time", "Used", "Even pace"], hourTicks(start, end, 360), events, cells, now),
   });
-  return { el: fig, btn: tableButton(fig, name) };
+  return { el: fig, over, btn: tableButton(fig, name, x.label + ", " + (over ? "last week" : "this week") + ",") };
 }
+// Every account's 5-hour chart has the same axis, crosshair and zoom, so they compare.
 function shortChart(ctx, x) {
-  const { d, now, gap } = ctx, s = x.five_hour, gate = d.rules.gate_5h, name = "short:" + x.id;
-  const x0 = now - D, p = pace(s, now), x1 = p ? p.end : now + 40 * M;
-  const hist = series(x).filter(q => q.t >= x0 && q.t <= now).map(q => [q.t, q.s]);
-  if (s && !s.missing_use && (!hist.length || hist[hist.length - 1][0] < now)) hist.push([now, s.used_percent]);
-  if (hist.length < 2 && !p) return { el: div("cempty", "No 5-hour window in the last 24 hours."), btn: null };
-  const proj = [], fut = [];
-  if (p && p.est) {
+  const { d, now } = ctx, s = x.five_hour, gate = d.rules.gate_5h, name = "short:" + x.id;
+  const x0 = now - D, x1 = now + 5 * H, p = pace(s, now);
+  const hist = readings(x, d).filter(q => q.t >= x0).map(q => [q.t, q.s]), known = hist.filter(q => q[1] != null);
+  if (known.length < 2 && !p) return { el: div("cempty", "No 5-hour window in the last 24 hours."), btn: null };
+  const proj = [], fut = [], est = p && p.est;
+  if (est) {
     for (let t = now; t < p.end; t += 10 * M) proj.push([t, Math.min(100, p.at(t))]);
     proj.push([p.end, Math.min(100, p.at(p.end))]);
-    for (let t = now + 10 * M; t <= p.end; t += 10 * M) fut.push(t);
   }
-  const valueAt = t => t <= now ? interp(hist, t) : p && p.est ? Math.min(100, p.at(t)) : null;
-  const first = hist.length ? hist[0][0] : now, gateAt = s && s.gate_at ? ms(s.gate_at) : null;
-  const marks = [{ at: now, label: "Now", cls: "nowlab" }].concat(p ? [{ at: p.end, label: fmt.time(p.end), cls: "rstlab", anchor: "end" }] : []);
-  const rows = [];
-  for (let t = x0; t <= x1; t += H) { const v = valueAt(t); if (v != null) rows.push([clock(t) + (t > now ? " (projected)" : ""), fmt.pct(v)]); }
+  for (let t = now + 10 * M; t <= x1; t += 10 * M) fut.push(t);
+  const valueAt = t => t <= now ? interp(hist, t) : est && t <= p.end ? Math.min(100, p.at(t)) : null;
+  const first = known.length ? known[0][0] : now, gateAt = s && s.gate_at ? ms(s.gate_at) : null;
+  const events = [{ t: now, text: "now" }, ...peaks(hist, gate), ...(gateAt ? [{ t: gateAt, text: "reaches " + gate + "%" }] : []), ...(p ? [{ t: p.end, text: "the window resets" }] : [])];
+  const cells = (t, event) => { const v = valueAt(t); return v == null && !event ? null : [v == null ? "No reading" : fmt.pct(v)]; };
   const fig = timeChart({
-    name, height: 118, pad: { l: 34, r: 14, t: 10, b: 22 }, x: [x0, x1], y: [0, 100], yTicks: [0, 50],
+    name, zoomKey: "short", height: 118, pad: { l: 34, r: 14, t: 10, b: 22 }, x: [x0, x1], y: [0, 100], yTicks: [0, 50],
     bands: gateBands(gate),
-    xbands: [{ from: now, to: x1, op: .5 }].concat(first > x0 + 30 * M ? [{ from: x0, to: first, hatch: true, label: "No history yet" }] : []),
-    xTicks: ticks(hourTicks(x0, x1, 6).map(t => ({ at: t, label: fmt.time(t) })), marks), tickGap: 58,
+    xbands: [{ from: now, to: x1, op: .5 }].concat(first > x0 + 30 * M ? [{ from: x0, to: first, hatch: true, label: "No data before " + shortDay(first) }] : [], hatched(gapsIn(hist, x0, now))),
+    marks: [{ at: now, label: ctx.nowText, cls: "nowlab", must: true }].concat(p ? [{ at: p.end, label: fmt.time(p.end), cls: "rstlab", must: true }] : []),
     refs: [{ y: gate, label: gate + "%", lx: 28, anchor: "end", ly: 3.5 }],
-    vrefs: [{ t: now }],
-    series: [{ pts: hist, gate, area: true, gap }, { pts: proj, gate, dash: true }],
-    dots: (s && s.running && !s.missing_use ? [{ t: now, v: s.used_percent, lv: levelOf(s.used_percent, gate) }] : []).concat(gateAt ? [{ t: gateAt, v: gate, lv: "r", r: 3.5 }] : []),
-    snaps: hist.map(q => q[0]).concat(fut), focusAt: now, tipY: 14,
+    vrefs: [{ t: now }].concat(p ? [{ t: p.end, cls: "endl" }] : []),
+    series: [...measured(hist, s, d, { gate, area: true }), { pts: proj, gate, dash: true }],
+    dots: (p ? [{ t: now, v: s.used_percent, lv: levelOf(s.used_percent, gate) }] : []).concat(gateAt ? [{ t: gateAt, v: gate, lv: "r", r: 3.5 }] : []),
+    snaps: hist.map(q => q[0]).concat(fut), events: events.map(e => e.t).filter(t => t > now), group: ctx.shorts, focusAt: now, tipY: 14,
     tip: t => {
-      const past = t <= now, v = valueAt(t), lv = levelOf(v, gate);
-      return { title: clock(t) + (past ? "" : " · projected"), rows: [{ k: lv, dash: !past, v: fmt.pct(v), l: past ? "of the 5-hour window used" : "at this pace" }], note: lv === "r" ? "At the " + gate + "% gate, so held back until this window resets." : v === 0 && past ? "No 5-hour window running." : "" };
+      const past = t <= now, v = valueAt(t), lv = levelOf(v, gate), says = events.filter(e => e.t === t && e.text !== "now").map(e => e.text[0].toUpperCase() + e.text.slice(1) + ".");
+      if (v == null) return { rows: [{ k: "m", v: past ? "No reading" : p && t > p.end ? "New window" : p ? "No estimate" : "No window running" }], note: says.join(" ") };
+      if (past && isOld(s, d) && t > ms(s.observed_at)) says.push("No newer reading since " + clock(s.observed_at) + ".");
+      if (lv === "r") says.push("At the " + gate + "% gate, so held back until this window resets" + (p && t >= p.start ? " " + clock(p.end) : "") + ".");
+      else if (v === 0 && past) says.push("No 5-hour window running.");
+      return { ahead: !past, rows: [{ k: lv, dash: !past, v: fmt.pct(v), l: past ? "of the 5-hour window used" : "at this pace" }], note: says.join(" ") };
     },
-    hoverDots: t => [{ v: valueAt(t), lv: levelOf(valueAt(t), gate) }],
-    label: x.label + ", 5-hour windows over the last 24 hours" + (s && s.running ? ". Now " + s.used_percent + "%, " + (gateAt ? "reaches the " + gate + "% gate at " + fmt.time(gateAt) + ", " : "") + "resets " + clock(s.resets_at) : "") + ".",
-    table: { cols: ["Time", "Used"], rows },
+    hoverDots: t => { const v = valueAt(t); return [{ v, lv: levelOf(v, gate), label: fmt.pct(v) }]; },
+    label: x.label + ", 5-hour windows over the last 24 hours" + (s && s.running ? ". Now " + s.used_percent + "%, " + (gateAt ? "reaches the " + gate + "% gate about " + exact(gateAt) + ", " : "") + "resets " + exact(s.resets_at) : "") + ".",
+    table: tableFrom(x0, x1, ["Time", "Used"], hourTicks(x0, x1, 60), events, cells, now),
   });
-  return { el: fig, btn: tableButton(fig, name) };
+  return { el: fig, btn: tableButton(fig, name, x.label + ", 5-hour windows") };
 }
 function card(ctx, p, x) {
   const { d, now } = ctx, w = x.week, s = x.five_hour;
@@ -1551,42 +2011,42 @@ function card(ctx, p, x) {
   c.dataset.acct = x.id;
   c.dataset.fk = "acct:" + x.id;
   c.tabIndex = -1;
-  let sw = null;
-  if (inUse(x, now)) {
-    sw = el("i", "sw-line");
-    sw.style.setProperty("--k", ctx.ids.get(x.id));
-  }
-  const week = w && w.running ? " · week resets " + clock(w.resets_at) + ", in " + until(w.resets_at, now) : w ? " · no week running" : "";
+  const sw = ctx.drawn.has(x.id) ? swatch(ctx.ids, x.id) : null;
+  const week = w && w.running ? weekEnds(w, (t, now) => (t > now ? "week resets " : "week reset ") + clock(t) + ", " + away(t, now)) : w ? "no week running" : "";
   // Where each window's reading came from, once when both agree.
-  const say = v => (v.source === "provider" ? "Provider" : "Last proxied response") + (v.observed_at ? ", " + ago(v.observed_at, now) : ", time unknown");
-  const src = [["Weekly", w], ["5-hour", s]].filter(e => e[1]).map(([n, v]) => [n, say(v)]);
-  const readings = src.length ? "Readings: " + (src.length === 2 && src[0][1] === src[1][1] ? src[0][1] : src.map(e => e[0] + ": " + e[1]).join(" · ")) + "." : "";
+  const from = v => (v.source === "provider" ? "Provider" : "Last proxied response") + (v.observed_at ? ", " : ", time unknown");
+  const read = v => [from(v), v.observed_at ? moment(v.observed_at, ago, "The last reading") : ""];
+  const same = w && s && from(w) === from(s) && w.observed_at === s.observed_at;
+  const readings = !w && !s ? null : ["Readings: ", ...(same ? read(w) : [...(w ? ["Weekly: ", ...read(w)] : []), w && s ? " · " : "", ...(s ? ["5-hour: ", ...read(s)] : [])]), "."];
   const ab = st.text || readings ? about(x.label, st.text, readings) : null;
+  const resetPill = due && el("span", "pill " + (due.action === "use" ? "act" : "nextp"), icon("reset"), ...(due.action === "use" ? ["Use reset now"] : ["Reset by ", moment(due.use_by, clock, "Best time to use its banked reset", { est: true })]));
   c.append(div("card-h",
-    div("who", el("span", "nm", sw, bold(x.label), ab), sub(brand(p.provider) + week)),
-    div("row", ...statusPills(x, d), next ? nextPill() : null, due ? el("span", "pill " + (due.action === "use" ? "act" : "nextp"), icon("reset"), due.action === "use" ? "Use reset now" : "Reset by " + clock(due.use_by)) : null, tier(x), x.ahead_of_tier ? pill("Ahead of tier " + x.ahead_of_tier) : null)));
+    div("who", el("span", "nm", sw, bold(x.label), ab), sub(brand(p.provider) + (week ? " · " : ""), week)),
+    div("row", ...statusPills(x, d), next ? nextPill() : null, resetPill, tier(x), x.ahead_of_tier ? pill("Ahead of tier " + x.ahead_of_tier) : null)));
   if (st.lv === "r") {
     const red = segments(x, d, now).find(sg => sg.lv === "r" && sg.from <= now);
-    c.append(div("alert held", icon("r"), el("span", "", (x.reason || st.label) + ". New sessions go elsewhere" + (red ? " until " + clock(red.to) : "") + ".")));
+    c.append(div("alert held", icon("r"), el("span", "", (x.reason || st.label) + ". New sessions go elsewhere", ...(red ? [" until ", moment(red.to, clock, "It gets new sessions again")] : []), ".")));
   }
-  if (due && due.action === "use") c.append(div("alert usenow", icon("reset"), el("span", "", "Use its banked reset now. It adds " + due.worth_percent + "% of a week and expires " + clock(due.expires_at) + ". " + (HOW[p.provider] || ""))));
+  if (due && due.action === "use") c.append(div("alert usenow", icon("reset"), el("span", "", "Use its banked reset now. It adds " + due.worth_percent + "% of a week and expires ", moment(due.expires_at, clock, "This reset expires"), ". " + (HOW[p.provider] || ""))));
   if (x.reset_error) c.append(div("alert", icon("n"), el("span", "", "Couldn't read when its banked resets expire. " + x.reset_error + ".")));
   if (x.usage_error) {
-    const retry = x.retry_at && ms(x.retry_at) > now ? " Next check in " + until(x.retry_at, now) + "." : "";
-    c.append(div("alert", icon("n"), el("span", "", "Provider check failed. " + x.usage_error + "." + retry)));
+    const retry = x.retry_at && ms(x.retry_at) > now ? [" Next check ", moment(x.retry_at, (t, now) => t > now ? away(t, now) : "due", "The plugin checks the provider again"), "."] : [];
+    c.append(div("alert", icon("n"), el("span", "", "Provider check failed. " + x.usage_error + ".", ...retry)));
   }
   if (w || s) {
     const wk = weekChart(ctx, x), sh = shortChart(ctx, x), g7 = d.rules.gate_7d;
-    const used = v => el("strong", "", v.used_percent + "% used");
+    // An old reading says its age, so it doesn't pass for a fresh one.
+    const used = v => el("span", "", el("strong", "", v.used_percent + "% used"), ...readAge(v, d)), { over } = wk;
     let wtxt = "No reading";
-    if (w && w.missing_use) wtxt = "Use unknown";
-    else if (w && w.running) wtxt = el("span", "", used(w), w.gate_at ? " · reaches " + g7 + "% " + clock(w.gate_at) : w.projected_unused_percent != null ? " · " + w.projected_unused_percent + "% unused at reset" : "");
+    if (over) wtxt = el("span", "", el("strong", "", fmt.pct(over.used) + " used"), " · ", moment(over.end, t => "ended " + clock(t), "The week ended", { est: over.est }));
+    else if (w && w.missing_use) wtxt = "Use unknown";
+    else if (w && w.running) wtxt = el("span", "", used(w), ...(w.gate_at ? [" · reaches " + g7 + "% ", gateTime(w, g7)] : w.projected_unused_percent != null ? [" · ", weekEnds(w, () => w.projected_unused_percent + "% unused at reset")] : []));
     else if (w) wtxt = w.used_percent || w.blocked ? el("span", "", used(w), " · reset time unknown") : "Starts on the next request";
     let stxt = "No reading";
     if (s && s.missing_use) stxt = "Use unknown";
-    else if (s && s.running) stxt = el("span", "", used(s), s.gate_at ? " · reaches " + d.rules.gate_5h + "% at " + fmt.time(ms(s.gate_at)) : " · resets in " + until(s.resets_at, now));
+    else if (s && s.running) stxt = el("span", "", used(s), ...(s.gate_at ? [" · reaches " + d.rules.gate_5h + "% at ", gateTime(s, d.rules.gate_5h, fmt.time)] : [" · ", moment(s.resets_at, verb("resets", "reset"), "The 5-hour window resets")]));
     else if (s) stxt = "No window running";
-    c.append(div("chart-h", bold("This week"), div("rt", wtxt, wk.btn)), wk.el);
+    c.append(div("chart-h", bold(over ? "Last week" : "This week"), div("rt", wtxt, wk.btn)), wk.el);
     c.append(div("chart-h", bold("5-hour windows, last 24 hours"), div("rt", stxt, sh.btn)), sh.el);
   } else if (!x.why && !x.usage_error) {
     c.append(div("cempty", x.api_key ? "API keys report quota only on proxied responses. The proxy has no quota headers yet." : d.rules.usage_refresh_seconds === 0 ? "Provider checks are off. The proxy has no quota headers yet." : "The proxy has no quota headers yet. The plugin checks the provider in the background."));
@@ -1599,9 +2059,11 @@ function cards(ctx) {
     el("span", "", el("span", "lk"), "Used"),
     el("span", "", el("span", "lk dash"), "At this pace"),
     el("span", "", el("span", "lk dot"), "Even pace"),
+    ranked.some(p => all(p).some(x => isOld(x.week, d) || isOld(x.five_hour, d))) ? el("span", "", el("span", "lk dot g"), "No newer reading") : null,
     el("span", "", el("span", "lk gatek"), "Gate, " + d.rules.gate_7d + "% weekly and " + d.rules.gate_5h + "% over 5 hours"));
   const sec = el("section", "accounts", titled("h2", "", "Accounts", about("account cards",
-    "One card per subscription. Lines turn amber " + WARN + " points below a gate and red at the gate. Hover or tap a chart for the numbers, and drag across it to zoom in.", legend)));
+    "One card per subscription. Lines turn amber " + WARN + " points below a gate and red at the gate. Hover or tap a chart for the numbers, and drag across it to zoom in. The 5-hour charts move together, so you can compare accounts at one moment.", legend)));
+  ctx.shorts = syncGroup();
   for (const p of ranked) {
     const list = all(p);
     sec.append(div("prov-h", el("h3", "", brand(p.provider)), sub(list.length + (list.length === 1 ? " account" : " accounts"))));
@@ -1610,7 +2072,98 @@ function cards(ctx) {
   return sec;
 }
 
+// ---------- account cards in the past ----------
+// The highest use in each 6 hours, as steps. A month has too many 5-hour windows to
+// draw each of them.
+function sixHours(pts, x0, x1) {
+  const edges = [x0, ...hourTicks(x0 + 1, x1 - 1, 360), x1], out = [];
+  for (let i = 0; i + 1 < edges.length; i++) {
+    const v = pts.filter(q => q[1] != null && q[0] >= edges[i] && q[0] < edges[i + 1]).map(q => q[1]);
+    if (v.length) out.push([edges[i], Math.max(...v)], [edges[i + 1] - 1, Math.max(...v)]);
+    else out.push([edges[i], null]);
+  }
+  return out;
+}
+// How long a line was at its gate.
+const heldFor = (pts, gate) => pts.reduce((sum, [t, v], i) => sum + (i && v != null && v >= gate && pts[i - 1][1] != null && pts[i - 1][1] >= gate ? t - pts[i - 1][0] : 0), 0);
+// One chart of an account's card in a past time: its week, or its 5-hour windows. All
+// cards and the main chart share their axis, crosshair and zoom.
+function pastChart(ctx, a, week) {
+  const { from: x0, to: x1 } = ctx, gate = week ? ctx.d.rules.gate_7d : ctx.d.rules.gate_5h, name = (week ? "week:" : "short:") + a.id;
+  const all = rowsAsPoints(a.samples).map(q => [q.t, week ? q.w : q.s]), known = all.filter(q => q[1] != null);
+  if (!known.length) return { el: div("cempty", "No " + (week ? "weekly" : "5-hour") + " reading in this time."), says: "" };
+  const steps = !week && x1 - x0 > 15 * D, pts = steps ? sixHours(all, x0, x1) : all, top = Math.max(...known.map(q => q[1])), held = heldFor(all, gate);
+  // An even pace starts over at each reset, and is known for the weeks that ended here.
+  const weeks = week ? weeksOf(ctx.h, a) : [], ended = weeks.map(w => ({ t: ms(w.reset_at), v: w.used_percent ?? 0 }));
+  const falls = (week ? a.week_resets : a.short_resets).map(t => t * 1000), resets = week ? falls : [], line = fallAt(pts, falls), paces = resets.map((t, i) => ({ from: Math.max(x0, t - 7 * D, resets[i - 1] || 0), to: t, at: s => 100 - (t - s) / (7 * D) * 100 })).filter(p => atEnd(weeks, p.to));
+  const events = [...resets.map(t => ({ t, text: atEnd(weeks, t) ? "the week resets" : "a new week starts" })), ...(steps ? [] : peaks(pts, gate))].filter(e => e.t >= x0 && e.t <= x1);
+  const valueAt = t => interp(line, t), missing = t => t < a.since * 1000 ? "No data yet" : "No reading";
+  const cells = (t, event) => { const v = valueAt(t); return v == null && !event ? null : [v == null ? missing(t) : fmt.pct(v)]; };
+  const fig = timeChart({
+    name, zoomKey: "past", group: ctx.group, height: week ? 176 : 118, pad: { l: 34, r: 14, t: week ? 18 : 10, b: 22 }, x: [x0, x1], y: [0, 100], yTicks: [0, 50],
+    bands: gateBands(gate), xbands: hatched(silences(all, x0, x1, a.since * 1000)),
+    refs: [{ y: gate, label: gate + "%", lx: 28, anchor: "end", ly: 3.5 }, ...paces.map(p => ({ cls: "pace", from: p.from, to: p.to, y0: p.at(p.from), y1: 100 }))],
+    series: [{ pts: line, gate, area: true }],
+    dots: ended.map(e => ({ t: e.t, v: e.v, lv: levelOf(e.v, gate), r: 3.5, label: fmt.pct(e.v) })),
+    snaps: pts.map(q => q[0]), events: resets, focusAt: known[known.length - 1][0], tipY: week ? 22 : 14,
+    tip: t => {
+      const v = valueAt(t), pace = paces.find(p => t >= p.from && t <= p.to), says = events.filter(e => e.t === t).map(e => e.text[0].toUpperCase() + e.text.slice(1) + ".");
+      if (v == null) return { rows: [{ k: "m", v: missing(t) }], note: says.join(" ") };
+      if (steps) { const i = pts.findIndex(q => q[0] > t), [from] = pts[Math.max(0, i - 1)]; says.push("The highest from " + fmt.time(from) + " to " + fmt.time(i < 0 ? x1 : pts[i][0] + 1) + "."); }
+      return { rows: [{ k: levelOf(v, gate), v: fmt.pct(v), l: week ? "of the week used" : "of the 5-hour window used" }, ...(pace ? [{ k: "m", dash: true, v: fmt.pct(pace.at(t)), l: "even pace" }] : [])], note: says.join(" ") };
+    },
+    hoverDots: t => { const v = valueAt(t); return [{ v, lv: levelOf(v, gate), label: fmt.pct(v) }]; },
+    label: a.label + (week ? ", weekly use. " : ", 5-hour windows. ") + ctx.spanText + ". Highest " + fmt.pct(top) + (held ? ", " + duration(held) + " at the gate" : "") + ended.map(e => ", " + fmt.pct(e.v) + " used at the reset " + exact(e.t)).join("") + ".",
+    // A row for each step of a month's 5-hour chart, and one for the last reading of the
+    // others, so the highest is in the table too.
+    table: tableFrom(x0, x1, steps ? ["6 hours from", "Highest"] : ["Time", "Used"], hourTicks(x0, x1 - (steps ? 1 : 0), x1 - x0 > 15 * D && week ? 1440 : x1 - x0 > 3 * D ? 360 : 60).concat(steps ? [] : known[known.length - 1][0]), events, cells, Infinity),
+  });
+  return { el: fig, btn: tableButton(fig, name, a.label + ", " + (week ? "weekly use" : "5-hour windows")), says: el("span", "", el("strong", "", fmt.pct(top) + " highest"), held ? " · " + duration(held) + " at the gate" : "") };
+}
+function pastCard(ctx, a) {
+  const c = el("article", "card panel"), week = pastChart(ctx, a, true), short = pastChart(ctx, a, false);
+  c.dataset.acct = a.id;
+  c.dataset.fk = "acct:" + a.id;
+  c.tabIndex = -1;
+  return fill(c,
+    div("card-h", div("who", el("span", "nm", ctx.drawn.has(a.id) ? swatch(ctx.ids, a.id) : null, bold(a.label)), sub(groupOf(a)))),
+    div("chart-h", bold("Weekly use"), div("rt", week.says, week.btn)), week.el,
+    div("chart-h", bold("5-hour windows" + (ctx.to - ctx.from > 15 * D ? ", highest in each 6 hours" : "")), div("rt", short.says, short.btn)), short.el);
+}
+function pastCards(ctx) {
+  const legend = div("keys", el("span", "", el("span", "lk"), "Used"), el("span", "", el("span", "lk dot"), "Even pace"), el("span", "", el("span", "lk gatek"), "Gate, " + ctx.d.rules.gate_7d + "% weekly and " + ctx.d.rules.gate_5h + "% over 5 hours"));
+  const sec = el("section", "accounts", titled("h2", "", "Accounts", about("account cards", "One card for each account with a reading in this time. All charts on the page share one crosshair and one zoom, so you can compare accounts at one moment. Hatching means that nothing was read.", legend))), groups = new Map();
+  for (const a of ctx.h.accounts) groups.set(groupOf(a), [...(groups.get(groupOf(a)) || []), a]);
+  for (const [name, list] of groups) sec.append(div("prov-h", el("h3", "", name), sub(list.length + (list.length === 1 ? " account" : " accounts"))), div("cards", ...list.map(a => pastCard(ctx, a))));
+  return sec;
+}
+
 // ---------- routing and history ----------
+// A bar with a part for each of {n, color, name, full}, and its key.
+function splitBar(list) {
+  const m = div("split"), key = div("statuskey");
+  for (const q of list) {
+    const f = el("i"), k = el("span", "", el("i", "sw"), q.name, bold(String(q.n)));
+    f.style.flex = q.n + " 1 0";
+    f.style.setProperty("--k", q.color);
+    k.style.setProperty("--k", q.color);
+    for (const e of [f, k]) hint(e, () => [q.full, q.n + (q.n === 1 ? " session" : " sessions")]);
+    m.append(f);
+    key.append(k);
+  }
+  m.setAttribute("role", "img");
+  m.setAttribute("aria-label", list.map(q => q.name + " " + q.n).join(", "));
+  return [m, key];
+}
+const toCore = n => ({ n, color: "var(--axis)", name: "Left to the core", full: "The core picked by its tiers and doesn't say which account." });
+const pickedBy = (picked, core) => sub("Best Before picked " + picked + ", the core's tiers " + core + ".");
+// Where the new sessions of a past time went.
+function pastSessions(ctx) {
+  const { total, core, since, accounts } = ctx.h.sessions, sec = el("section", "panel went", el("h2", "", "Where new sessions went"));
+  if (!total) return fill(sec, !since || since * 1000 >= ctx.to ? sub("No choice was recorded yet.") : sub("No new sessions in this time."));
+  const list = accounts.map(a => ({ n: a.count, color: ctx.ids.get(a.id) || "var(--muted)", name: ctx.names.get(a.id) || (a.provider ? shortName(a, a) : a.label), full: a.label }));
+  return fill(sec, ...splitBar(core ? [...list, toCore(core)] : list), pickedBy(total - core, core), since * 1000 > ctx.from ? sub("Choices are recorded since " + shortDay(since * 1000) + ".") : null);
+}
 // Where the last new sessions went: one part per account in its line's color,
 // the largest first, then the ones the core placed without telling the plugin.
 function routing(ctx) {
@@ -1619,33 +2172,22 @@ function routing(ctx) {
   const left = div("", titled("h2", "", "Routing", about("routing", "The core uses its tiers" + strategy + " if the account list is stale or none of the offered accounts has quota data. With only one account, the core skips the plugin.")));
   const right = div("");
   if (n) {
-    const known = new Map(d.providers.flatMap(p => all(p).map(x => [x.id, { p, x }]))), parts = new Map();
+    const known = poolOf(d), parts = new Map();
     for (const x of d.decisions.filter(x => x.chosen)) {
       const at = known.get(x.chosen), part = parts.get(x.chosen) || { n: 0, color: ids.get(x.chosen) || "var(--muted)", full: x.label || x.chosen,
-        name: at ? shortName(at.p, at.x) : x.providers.split(", ").map(brand).join(", ") + " " + String(x.label || x.chosen).split("@")[0] };
+        name: at ? ctx.names.get(x.chosen) : x.providers.split(", ").map(brand).join(", ") + " " + String(x.label || x.chosen).split("@")[0] };
       part.n++;
       parts.set(x.chosen, part);
     }
     const list = [...parts.values()].sort((a, b) => b.n - a.n);
-    if (picked < n) list.push({ n: n - picked, color: "var(--axis)", name: "Left to the core", full: "The core picked by its tiers and doesn't say which account." });
-    const m = div("split"), key = div("statuskey");
-    for (const q of list) {
-      const f = el("i"), k = el("span", "", el("i", "sw"), q.name, bold(String(q.n)));
-      f.style.flex = q.n + " 1 0";
-      f.style.setProperty("--k", q.color);
-      k.style.setProperty("--k", q.color);
-      f.title = k.title = q.full;
-      m.append(f);
-      key.append(k);
-    }
-    m.setAttribute("role", "img");
-    m.setAttribute("aria-label", list.map(q => q.name + " " + q.n).join(", "));
-    right.append(bold("Where the last " + (n === 1 ? "new session" : n + " new sessions") + " went"), m, key, sub("Best Before picked " + picked + ", the core's tiers " + (n - picked) + "."));
+    if (picked < n) list.push(toCore(n - picked));
+    const oldest = Math.min(...d.decisions.map(x => ms(x.at)));
+    right.append(el("b", "", "Where the last " + (n === 1 ? "new session" : n + " new sessions") + " went, since ", moment(oldest, clock, "The first of these sessions")), ...splitBar(list), pickedBy(picked, n - picked));
   } else right.append(sub("The core hasn't asked Best Before to pick an account yet."));
   return el("section", "routing panel", left, right);
 }
-function choices(d, now) {
-  const rows = d.decisions.map(x => div("choice", sub(ago(x.at, now)), bold(x.providers.split(", ").map(brand).join(", ")), div("row", x.chosen ? x.label || x.chosen : "Left to the core", tier(x)), sub(x.reason)));
+function choices(d) {
+  const rows = d.decisions.map(x => div("choice", sub(moment(x.at, ago, "The core asked for this choice")), bold(x.providers.split(", ").map(brand).join(", ")), div("row", x.chosen ? x.label || x.chosen : "Left to the core", tier(x)), sub(x.reason)));
   const card = el("section", "choices panel", el("h2", "", "Recent choices"), ...rows.slice(0, 5));
   if (!rows.length) card.append(sub("None yet."));
   if (rows.length > 5) card.append(disclose("more", "Show " + (rows.length - 5) + " more", ...rows.slice(5)));
@@ -1656,18 +2198,263 @@ function others(other) {
   return disclose("other panel", "Other providers · " + rows.length + (rows.length === 1 ? " account" : " accounts"), el("p", "sub", "Best Before doesn't read quota for these providers. The core uses its tiers."), ...rows);
 }
 
-function render(d) {
-  const now = Date.parse(d.now), out = $("#out"), r = d.routing;
-  const active = document.activeElement, fk = active && active.dataset ? active.dataset.fk : null;
+// ---------- the time shown ----------
+// The time the page shows is {span, end}. end is the local midnight it stops at, or
+// null while it ends now. A window in the past covers whole local days, so its name is
+// a date and stepping back skips nothing. The other two plugins have the same control.
+const DAYS = { day: 1, week: 7, month: 30 };
+// At now the page looks ahead too, and its name says both.
+const AHEAD = { day: 1, week: 7, month: 7 };
+const LIVE = { day: "Last 24 hours, next 24", week: "Last 7 days, next 7", month: "Last 30 days, next 7" };
+const nowBounds = (span, now) => [now - DAYS[span] * D, now + AHEAD[span] * D];
+// [from, to) in ms, in whole days. The live ones end tonight.
+function bounds(w, now) {
+  if (w.end != null) return [midnight(w.end, -DAYS[w.span]), w.end];
+  return [midnight(now, 1 - DAYS[w.span]), midnight(now, 1)];
+}
+// by is -1 or 1. days is how far one step goes: the whole window, or 1 with Shift.
+function stepped(w, by, now, days = DAYS[w.span]) {
+  const tonight = midnight(now, 1), end = midnight(w.end ?? tonight, by * days);
+  return { span: w.span, end: end >= tonight ? null : end };
+}
+// The window whose last day is the one t is in.
+function endingOn(span, t, now) {
+  const end = midnight(t, 1);
+  return { span, end: end >= midnight(now, 1) ? null : end };
+}
+// Nothing was recorded before since, so a window that already reaches it is the last one.
+const canGoBack = (w, now, since) => bounds(w, now)[0] > since;
+function dateName(t, now, weekday) {
+  const d = new Date(t), o = { month: "short", day: "numeric" };
+  if (weekday) o.weekday = "short";
+  if (d.getFullYear() !== new Date(now).getFullYear()) o.year = "numeric";
+  return d.toLocaleDateString(undefined, o);
+}
+// dated names yesterday by its date, for a text that stays past midnight.
+function windowName(w, now, dated) {
+  if (w.end == null) return LIVE[w.span];
+  const [from] = bounds(w, now), last = midnight(w.end, -1);
+  if (w.span === "day") return from === midnight(now, -1) && !dated ? "Yesterday" : dateName(from, now, true);
+  return dateName(from, now) + " to " + dateName(last, now);
+}
+// The exact ends and the zone they are in, or each one's when the clocks change in between.
+const windowEnds = (w, now) => w.end == null ? nowBounds(w.span, now) : bounds(w, now);
+function windowExact(w, now) {
+  const [from, to] = windowEnds(w, now), a = zoneName(from), b = zoneName(to);
+  return longWhen(from) + (a === b ? "" : " " + a) + " to " + longWhen(to) + (a === b ? ", " : " ") + b;
+}
+// What an input of type date holds.
+const dateValue = t => { const d = new Date(t), two = n => String(n).padStart(2, "0"); return d.getFullYear() + "-" + two(d.getMonth() + 1) + "-" + two(d.getDate()); };
+
+// The page always opens at now, with the span it had.
+const SPAN = "bestbefore-span";
+let win = { span: "week", end: null };
+try { if (DAYS[localStorage.getItem(SPAN)]) win.span = localStorage.getItem(SPAN); } catch (e) {}
+const spans = new Map(Object.entries({ day: "Day", week: "Week", month: "Month" }).map(([k, text]) => [k, button("", "span:" + k, text)]));
+const back = button("", "back", icon("left")), forth = button("", "forth", icon("right")), toNow = button("", "tonow", "Back to now");
+const nameText = el("span"), nameButton = button("", "name", el("i", "turn", icon("cal"), el("i")), nameText), dateInput = el("input");
+nameButton.id = "name";
+dateInput.type = "date";
+dateInput.tabIndex = -1;
+dateInput.setAttribute("aria-hidden", "true");
+toNow.hidden = true;
+fill($("#time"), div("seg", back, ...spans.values(), forth), div("shown", el("span", "", nameButton, dateInput), toNow));
+nameText.setAttribute("aria-live", "polite");
+// When the first reading was, in ms, or 0 while nothing is stored.
+const began = () => last && last.history_since ? last.history_since * 1000 : 0;
+const canGo = by => by > 0 ? win.end != null : !!began() && canGoBack(win, serverNow(), began());
+function step(by, oneDay) {
+  if (last && canGo(by)) moveTo(stepped(win, by, serverNow(), oneDay ? 1 : undefined));
+}
+const arrow = (b, by, word, none) => {
+  b.addEventListener("click", e => step(by, e && e.shiftKey));
+  hint(b, () => canGo(by) ? [word + " " + win.span, win.span !== "day" && "Hold Shift for one day."] : [none()]);
+};
+arrow(back, -1, "Previous", () => began() ? "No data before " + shortDay(began()) : "Nothing is stored to go back to");
+arrow(forth, 1, "Next", () => "The time shown ends now");
+for (const [k, b] of spans) b.addEventListener("click", () => moveTo({ span: k, end: win.end }));
+toNow.addEventListener("click", () => { moveTo({ span: win.span, end: null }); nameButton.focus({ preventScroll: true }); });
+hint(nameButton, now => [windowExact(win, now), "Click to pick a date."]);
+// The browser's own calendar. The day picked becomes the last one shown.
+nameButton.addEventListener("click", () => {
+  const now = serverNow();
+  dateInput.min = dateValue(began() || now);
+  dateInput.max = dateValue(now);
+  dateInput.value = dateValue(win.end == null ? now : midnight(win.end, -1));
+  if (!finger) closeHint();
+  try { dateInput.showPicker(); } catch (e) { dateInput.focus(); }
+});
+dateInput.addEventListener("change", () => {
+  const [y, m, d] = dateInput.value.split("-").map(Number);
+  if (last && y && m && d) moveTo(endingOn(win.span, new Date(y, m - 1, d).getTime(), serverNow()));
+});
+// Shift with an arrow key does what the arrows do, except while someone types.
+document.addEventListener("keydown", e => {
+  const by = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+  if (!by || !e.shiftKey || e.altKey || e.ctrlKey || e.metaKey || !last || (e.target && e.target.closest && e.target.closest("input, select, textarea, dialog"))) return;
+  e.preventDefault();
+  step(by);
+});
+// The control stays where it is through every redraw, and only what changed is written.
+function nameTime() {
+  $("#time").hidden = !last;
+  if (!last) return;
+  for (const [k, b] of spans) b.setAttribute("aria-pressed", k === win.span);
+  for (const [b, by, word] of [[back, -1, "Previous "], [forth, 1, "Next "]]) {
+    b.setAttribute("aria-label", word + win.span);
+    b.setAttribute("aria-disabled", !canGo(by));
+  }
+  const name = windowName(win, serverNow());
+  if (nameText.textContent !== name) nameText.textContent = name;
+  toNow.hidden = win.end == null;
+}
+// What the page needs from the history route: a past time, or the days of a month that
+// the live answer doesn't have. That one has the last 7, and these end 5 days ago, so
+// they only change at midnight. Null when nothing is missing.
+function needs() {
+  if (!last) return null;
+  const now = serverNow(), [from, to] = win.end != null ? bounds(win, now) : [midnight(now, -30), midnight(now, -5)];
+  return win.end != null || (win.span === "month" && began()) ? { from: from / 1000, to: to / 1000 } : null;
+}
+// The route's answers by their ends, for this visit. Just after a start the plugin
+// doesn't know the core's accounts yet and calls every one gone. Such an answer is drawn
+// with the names the page has, and asked for again.
+const KEPT = 24, answers = new Map(), keyOf = q => q.from + "-" + q.to;
+const unsure = h => !last.fetched_at || h.accounts.some(a => !a.listed && poolOf(last).has(a.id));
+const have = q => !q || (answers.has(keyOf(q)) && !unsure(answers.get(keyOf(q))));
+// Reads what is missing, unless that is on its way already.
+function fetchMissing() {
+  if (!asking && !turning && !have(needs())) load(needs());
+}
+function moveTo(w) {
+  win = w;
+  try { localStorage.setItem(SPAN, w.span); } catch (e) {}
+  ui.zoom = {};
+  ui.pin = null;
+  nameTime();
+  turn(150);
+  if (hinted) showHint();
+}
+// Draws the time picked once its numbers are there. Until then the old page stays,
+// dimmed. Quick clicks make one request, and a new one ends the one before.
+let turning = 0, asking = null, failed = null;
+function turn(wait) {
+  clearTimeout(turning);
+  if (asking) asking.abort();
+  asking = failed = null;
+  const q = needs();
+  turning = 0;
+  dim(!have(q));
+  if (have(q)) draw(); else turning = setTimeout(() => { turning = 0; load(q); }, wait);
+}
+function dim(on) {
+  $("#out").classList.toggle("waiting", on);
+  $("#time").classList.toggle("busy", on);
+  $("#out").setAttribute("aria-busy", on);
+}
+async function load(q) {
+  const mine = asking = new AbortController(), k = key, late = setTimeout(() => mine.abort(), 30000);
+  let why = "";
+  try {
+    const r = await ask("bestbefore/history?from=" + q.from + "&to=" + q.to, "GET", mine.signal);
+    if (r.status === 401 || r.status === 403) { if (mine === asking) refused(); return; }
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || "HTTP " + r.status + ".");
+    // Numbers of another time never show under this one.
+    if (d.from !== q.from || d.to !== q.to || !Array.isArray(d.accounts)) throw new Error("The plugin answered for another time.");
+    if (k === key) answers.set(keyOf(q), d);
+    if (answers.size > KEPT) answers.delete(answers.keys().next().value);
+  } catch (e) { why = mine.signal.aborted ? "The plugin didn't answer within 30 seconds." : e.message; }
+  clearTimeout(late);
+  if (mine !== asking) return; // the page shows another time by now
+  asking = null;
+  failed = why ? { ...q, why } : null;
+  dim(false);
+  draw();
+}
+// Says which days are missing, and tries again.
+function couldnt(q) {
+  const b = button("tbtn", "again", "Try again"), first = shortDay(q.from * 1000), end = shortDay(q.to * 1000 - 1);
+  b.addEventListener("click", () => { b.textContent = "Trying..."; turn(0); });
+  return div("alert missing", el("span", "", el("b", "", "Couldn't load " + (first === end ? first : first + " to " + end) + "."), " " + q.why), b);
+}
+function draw() {
+  const q = needs(), got = q && answers.get(keyOf(q));
+  pending = false;
+  holding = 0;
+  if (win.end == null) render(last, got);
+  else if (got) renderPast(got);
+  else if (failed) replace(out => out.append(el("section", "panel", el("h2", "", "Weekly use"), couldnt(failed))));
+}
+// The page's parts by name, in order. The charts and cards have the same names at now and
+// in the past.
+function parts() {
+  return [...document.querySelectorAll("#out [data-chart], #out [data-acct], #out section")].filter(e => !e.classList.contains("accounts"))
+    .map(e => { const { top, bottom } = e.getBoundingClientRect(); return { name: e.dataset.chart || e.dataset.acct || e.className, chart: !!e.dataset.chart, top, bottom }; });
+}
+// Where to scroll after a redraw: what the viewer looks at stays where it is, although
+// what's above it can get longer or shorter. That is a chart that the control cuts off, if
+// a good part of it shows, or else the first part that starts below the control, or else
+// the one that fills the window. While the page's top shows, nothing has to move, and a
+// new warning there has to be seen.
+let kept = null;
+function holdPlace() {
+  const edge = $("#time").getBoundingClientRect().bottom - 8;
+  if (!(window.scrollY > 0) || $("#out").getBoundingClientRect().top >= edge) return () => {};
+  const all = parts(), cut = all.findLastIndex(p => p.chart && p.top < edge && p.bottom > edge + 120), at = cut < 0 ? all.findIndex(p => p.top >= edge) : cut;
+  const best = at < 0 ? all.reverse() : [...all.slice(at), ...all.slice(0, at).reverse()];
+  return () => {
+    const now = new Map(parts().map(p => [p.name, p.top])), part = best.find(p => now.has(p.name));
+    if (!part || Math.abs(now.get(part.name) - part.top) < 1) return;
+    window.scrollBy(0, now.get(part.name) - part.top);
+    kept = window.scrollY;
+  };
+}
+// Puts new content on the page, and the keyboard focus and scrolled tables back where they
+// were. The focus goes to the time control when its place is gone, as after "Try again".
+function replace(build) {
+  const out = $("#out"), active = document.activeElement, fk = active && active.dataset ? active.dataset.fk : null;
+  const times = () => [...out.querySelectorAll("time")], nth = times().indexOf(active);
   const tables = () => [...out.querySelectorAll(".as-table .tc-tablewrap")], nameOf = t => t.closest("[data-chart]").dataset.chart;
-  const tops = new Map(tables().map(t => [nameOf(t), t.scrollTop]));
-  const ranked = d.providers.filter(p => p.quota_supported), other = d.providers.filter(p => !p.quota_supported);
-  const ctx = { d, now, ranked, ids: identities(d), gap: gapOf(d) };
+  const tops = new Map(tables().map(t => [nameOf(t), t.scrollTop])), inside = !!(active && active.closest && active.closest("#out")), back = holdPlace();
   out.replaceChildren();
-  if (d.error) out.append(div("alert", "Could not update the account list. " + d.error));
+  build(out);
+  drawIn(out);
+  back();
+  for (const t of tables()) t.scrollTop = tops.get(nameOf(t)) || 0;
+  const to = !inside ? null : nth >= 0 ? times()[nth] : fk && [...out.querySelectorAll("[data-fk]")].find(e => e.dataset.fk === fk);
+  if (inside) (to || nameButton).focus({ preventScroll: true });
+  if (hinted && !hinted.isConnected) closeHint();
+}
+// The page about a past time. Everything on it is from h, the route's answer, except the
+// accounts' colors and names and what a percent is worth. Nothing on it is about now.
+function renderPast(h) {
+  const pool = poolOf(last), mine = id => pool.has(id) ? { listed: true, label: pool.get(id).x.label, provider: pool.get(id).p.provider } : { early: !last.fetched_at };
+  // In the order they have at now, so no card changes places on the way to the past.
+  const order = [...pool.keys()], place = a => pool.has(a.id) ? order.indexOf(a.id) : order.length;
+  h = { ...h, accounts: h.accounts.map(a => ({ ...a, ...mine(a.id) })).sort((a, b) => place(a) - place(b)), weeks: (h.weeks || []).map(w => ({ ...w, ...mine(w.account) })) };
+  // A week or a session can be an account's that has no reading in this time.
+  const colored = identities(last);
+  for (const id of [...h.accounts.map(a => a.id), ...h.weeks.map(w => w.account), ...h.sessions.accounts.map(a => a.id)]) if (!colored.has(id) && !left.includes(id)) left.push(id);
+  const d = { ...last, rules: { ...last.rules, ...h.rules } }, ids = identities(last), group = syncGroup();
+  const ctx = { past: true, h, d, now: serverNow(), from: h.from * 1000, to: h.to * 1000, ids, names: namesOf(last, h.accounts), worth: worthOf(last), drawn: new Set(), group, spanText: windowName(win, serverNow(), true) };
+  replace(out => fill(out, weekUse(ctx), expiredPanel(ctx), pastSessions(ctx), h.accounts.length ? pastCards(ctx) : null));
+}
+
+const oldList = d => dated(d.fetched_at, "The last account list is too old", "The plugin read this list");
+// d is the live answer, and h has the older days of a month.
+const render = (d, h) => replace(out => renderNow(out, d, h));
+function renderNow(out, d, h) {
+  const now = Date.parse(d.now), r = d.routing, [from, to] = nowBounds(win.span, now);
+  const ranked = d.providers.filter(p => p.quota_supported), other = d.providers.filter(p => !p.quota_supported);
+  // The numbers are from the last answer. Once a read has failed, that isn't now.
+  const today = new Date(now).toDateString() === new Date(serverNow()).toDateString();
+  const ctx = { d, now, ranked, ids: identities(d), names: namesOf(d), drawn: new Set(), from, to, spanText: LIVE[win.span], failed,
+    older: h && new Map(h.accounts.map(a => [a.id, a])), missing: h || !needs() ? "" : failed ? "Couldn't load these days" : "Loading", nowText: lost ? "As of " + (today ? fmt.time : clock)(now) : "Now" };
+  if (d.error) out.append(div("alert", dated(d.error_at, "Could not update the account list", "The last try"), ". " + d.error));
   if (d.history_error) out.append(div("alert", "Could not keep the full usage history on disk. " + d.history_error));
   if (!d.fetched_at) out.append(div("alert", "Waiting for the first account list. The core decides for now."));
-  else if (d.stale) out.append(div("alert", "The last account list is too old. The core decides until the next successful read."));
+  else if (d.stale) out.append(div("alert", oldList(d), ". The core decides until the next successful read."));
   if (d.fetched_at && !r.read) out.append(div("alert", "Could not read the core's routing settings. These picks assume session affinity is on. " + (r.error || "")));
   if (r.read && !r.session_affinity) out.append(div("alert", "Session affinity is off. The core never asks Best Before. Turn on routing.session-affinity in config.yaml."));
   const top = d.fetched_at && ranked.length ? weekUse(ctx) : null;
@@ -1681,46 +2468,45 @@ function render(d) {
     out.append(div("spread" + (top || gone ? " after-top" : ""), titled("h2", "lead", heading, ranked.length ? about("the next session", "Running sessions keep their account. Picks assume the model can use all available accounts.", statusKey()) : null), pill(r.read ? "Session affinity " + (r.session_affinity ? "on" : "off") : "Routing unknown", r.read && r.session_affinity ? "on" : "off")));
   }
   if (ranked.length) {
-    out.append(el("section", "now", ...ranked.map(p => summary(p, d, now))));
+    out.append(el("section", "now", ...ranked.map(p => summary(p, d))));
   } else if (d.fetched_at && !other.length) out.append(div("alert", "No accounts found. Add a Claude or Codex account under Auth Files."));
   out.append(routing(ctx));
   if (ranked.length) out.append(cards(ctx));
   if (other.length) out.append(others(other));
-  out.append(choices(d, now));
-  drawIn(out);
-  for (const t of tables()) t.scrollTop = tops.get(nameOf(t)) || 0;
-  const back = fk && [...out.querySelectorAll("[data-fk]")].find(e => e.dataset.fk === fk);
-  if (back) back.focus({ preventScroll: true });
+  out.append(choices(d));
 }
 function message(text, err) {
   const m = $("#msg");
-  m.textContent = text;
+  m.replaceChildren();
+  fill(m, ...listed(text));
   m.className = err ? "err" : "";
   m.setAttribute("role", err ? "alert" : "status");
 }
 // A redraw under the pointer or the keyboard would drop the crosshair or close
 // an explanation, so a new result waits until the viewer leaves the chart or
 // closes the explanation, for two minutes at most.
-let pending = null, holding = 0;
+let pending = false, holding = 0;
 function interacting() {
   try {
     const a = document.activeElement;
+    if (hinted && hinted.closest("#out")) return true;
     return !!(document.querySelector("#out .tc:hover, #out .sum-legend:hover, #out .about:hover, #out .about.open, #out .eye:focus-visible") || (a && a.closest && a.closest("#out .tc")));
   } catch (e) { return false; }
 }
-function show(d) {
+function show() {
   if (interacting() && (!holding || Date.now() - holding < 12e4)) {
-    pending = d;
+    pending = true;
     holding = holding || Date.now();
     return;
   }
-  pending = null;
-  holding = 0;
-  render(d);
+  draw();
+  // A month's older days can be missing still: the page has just opened, or a day has passed.
+  fetchMissing();
 }
-const flush = () => setTimeout(() => { if (pending && !interacting()) show(pending); }, 60);
-// The page reads the plugin 10 minutes after the last good read, or a minute
-// after a failed one, and only while it's visible. The Refresh button also has
+const flush = () => setTimeout(() => { if (pending && !interacting()) show(); }, 60);
+// The page reads the plugin 10 minutes after the last good read, sooner when
+// something is due before that (goodFor), or a minute after a failed one, and
+// only while it's visible. The Refresh button also has
 // the plugin check quota with the providers, which takes it a few seconds for
 // each account. It checks every account once when it starts, too. During these
 // checks the page reads every 2 seconds, 30 times at most, to draw each result.
@@ -1728,19 +2514,43 @@ const AUTO = 10 * M, LOCK = M, FOLLOW = 30;
 // A plugin that couldn't read the account list has no new numbers yet.
 const good = d => !!d.fetched_at && !d.error;
 let busy = false, triedAt = 0, gotAt = 0, dueAt = 0, follow = 0;
+// Whether the last read failed, or there was none since the page opened with an old copy.
+let lost = false;
+// How long an answer is good for: 10 minutes, or until just after the next moment
+// it knows about (a reset, a gate, a switch or a check), but a minute at least.
+function goodFor(d) {
+  const now = ms(d.now), next = d.providers.flatMap(p => [p.projected_switch && p.projected_switch.at,
+    ...all(p).flatMap(x => [x.retry_at, ...[x.week, x.five_hour].flatMap(w => w ? [w.resets_at, w.gate_at] : [])])]);
+  return Math.min(AUTO, Math.max(M, Math.min(...next.filter(Boolean).map(t => ms(t) - now).filter(n => n > 0)) + 2000));
+}
+const seconds = (t, now) => Math.max(0, Math.ceil((t - now) / 1000));
+function countdown(t, now) {
+  const s = seconds(t, now);
+  return s ? Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0") : "Refresh due";
+}
+// Writes a place in the header. It's left alone while it's about the same moment,
+// so a tooltip on it stays.
+function put(sel, ...kids) {
+  const e = $(sel), id = kids.map(k => k.say ? k.what + k.at : k).join("");
+  if (e._id !== id) { e.replaceChildren(); fill(e, ...kids); }
+  e._id = id;
+  tickTimes(e);
+}
 // The header: the age of the answer, the time to the next read, and the
 // Refresh button, locked during checks and for a minute after each read.
 function head() {
   const now = Date.now(), b = $("#refresh"), idle = !busy && !follow;
-  const wait = Math.ceil((triedAt + LOCK - now) / 1000), left = idle ? Math.max(0, Math.ceil((dueAt - now) / 1000)) : 0;
+  const locked = triedAt + LOCK > now, left = idle ? seconds(dueAt, now) : 0;
   b.hidden = $("#next").hidden = !last;
-  b.disabled = wait > 0;
-  b.textContent = idle && wait > 0 ? "Wait " + wait + "s" : "Refresh";
-  $("#updated").textContent = !last ? "" : last.fetched_at ? "Updated " + ago(gotAt, now) : "No update yet";
+  b.setAttribute("aria-disabled", locked);
+  if (idle && locked) put("#refresh", "Wait ", moment(triedAt + LOCK + drift, (t, now) => seconds(t, now) + "s", "Refresh works again", { quiet: true }));
+  else put("#refresh", "Refresh");
+  put("#updated", ...(!last ? [] : last.fetched_at ? ["Updated ", moment(gotAt + drift, ago, "The plugin's last answer")] : ["No update yet"]));
   $("#ring").setAttribute("stroke-dasharray", 100 * left * 1000 / AUTO + " 100");
   $("#words").textContent = left ? "Next refresh in " : "";
-  $("#left").textContent = follow ? "Checking " + last.checking + (last.checking === 1 ? " account..." : " accounts...")
-    : busy ? "Refreshing..." : left ? Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0") : "Refresh due";
+  $("#next").classList.toggle("work", !left);
+  put("#left", follow ? "Checking " + last.checking + (last.checking === 1 ? " account..." : " accounts...")
+    : busy ? "Refreshing..." : moment(dueAt + drift, countdown, "The page reads the plugin again"));
 }
 // The Management Center loads the page anew each time it's opened. A copy of
 // the last answers lets it draw at once and go on with the countdown. The copy
@@ -1759,21 +2569,29 @@ function recall() {
     const c = JSON.parse(shelf().getItem(COPY));
     if (!c || c.version !== VERSION || !(c.at > 0 && c.at <= Date.now())) return;
     spend = c.spend;
-    render(c.data);
+    drift = ms(c.data.now) - c.at;
     last = c.data;
+    lost = Date.now() - c.at > AUTO;
+    render(last);
     gotAt = triedAt = c.at;
+    nameTime();
+    fetchMissing();
     // A copy from the middle of the checks is out of date already.
-    dueAt = last.checking > 0 || !good(last) ? 0 : gotAt + AUTO;
+    dueAt = last.checking > 0 || !good(last) ? 0 : gotAt + goodFor(last);
     if (spend === undefined && dueAt > Date.now()) readSpend(); // the viewer left before Fair Share answered
   } catch (e) {
     spend = undefined;
+    last = null;
+    lost = false;
+    drift = 0;
     $("#out").replaceChildren();
   }
 }
-function ask(path, method = "GET") {
-  const opts = { method, cache: "no-store", headers: { Authorization: "Bearer " + key } };
-  try { opts.signal = AbortSignal.timeout(30000); } catch (e) {}
-  return fetch("/v0/management/" + path, opts);
+function ask(path, method = "GET", signal) {
+  const opts = { method, cache: "no-store", headers: { Authorization: "Bearer " + key }, signal };
+  try { opts.signal = signal || AbortSignal.timeout(30000); } catch (e) {}
+  // Each browser has its own words for a proxy that isn't there, and none are for people.
+  return fetch("/v0/management/" + path, opts).catch(e => { throw e.name === "TypeError" ? new Error("The proxy didn't answer.") : e; });
 }
 // Fair Share may not be on this proxy, so the page draws without it and adds
 // the dollars when they come. Any failure leaves the percents alone.
@@ -1787,7 +2605,31 @@ async function readSpend() {
   if (k !== key || !last) return;
   spend = got;
   keep();
-  if (got || had) show(last);
+  // A past page needs a redraw only for its first dollars.
+  if (win.end == null ? got || had : got && !had) show();
+}
+// The key doesn't work any more: back to the sign-in form, with nothing left behind.
+function refused() {
+  key = "";
+  last = null;
+  pending = false;
+  spend = undefined;
+  follow = drift = 0;
+  lost = false;
+  win = { span: win.span, end: null };
+  closeHint();
+  clearTimeout(turning);
+  if (asking) asking.abort();
+  asking = failed = null;
+  answers.clear();
+  dim(false);
+  try { sessionStorage.removeItem("bestbefore-key"); } catch (e) {}
+  forget();
+  $("#out").replaceChildren();
+  $("#signin").hidden = false;
+  nameTime();
+  head();
+  message("That management key was refused.", true);
 }
 async function refresh(check) {
   if (!key || busy) return;
@@ -1798,34 +2640,32 @@ async function refresh(check) {
   if (!last) message("Loading the account order...");
   try {
     const r = await (check ? ask("bestbefore/refresh", "POST") : ask("bestbefore/ranking"));
-    if (r.status === 401 || r.status === 403) {
-      key = "";
-      last = pending = null;
-      spend = undefined;
-      follow = 0;
-      try { sessionStorage.removeItem("bestbefore-key"); } catch (e) {}
-      forget();
-      $("#out").replaceChildren();
-      $("#signin").hidden = false;
-      message("That management key was refused.", true);
-      return;
-    }
+    if (r.status === 401 || r.status === 403) return refused();
     if (!r.ok) throw new Error("HTTP " + r.status);
     const d = await r.json();
     follow = !(d.checking > 0) ? 0 : step ? follow - 1 : FOLLOW;
     last = d;
     gotAt = Date.now();
+    drift = ms(d.now) - gotAt;
+    lost = false;
     // While it follows the checks, a read is due at the second tick, which can come a little early.
-    dueAt = follow ? triedAt + 1500 : gotAt + (good(d) ? AUTO : M);
+    dueAt = follow ? triedAt + 1500 : gotAt + (good(d) ? goodFor(d) : M);
     $("#signin").hidden = true;
     message("");
-    show(d);
+    nameTime();
+    // A past page stays as it is, because this answer is about now. One that failed, or
+    // that the plugin gave before it knew its accounts, gets another try.
+    if (win.end == null) show(); else fetchMissing();
     keep();
     if (!step) readSpend(); // only once the proxy has accepted the key
   } catch (e) {
     follow = 0;
     dueAt = Date.now() + M;
-    message(last ? "Couldn't refresh the account order: " + e.message + ". This is the last update." : "Couldn't load the account order: " + e.message + ". The page tries again in a minute.", true);
+    const why = " the account order: " + e.message.replace(/\.$/, "") + ". ";
+    message(last ? ["Couldn't refresh" + why + "This is ", moment(gotAt + drift, () => "the last update", "The plugin's last answer"), "."]
+      : ["Couldn't load" + why + "The page tries again ", moment(dueAt + drift, () => "in a minute", "The next try"), "."], true);
+    // The numbers stay, and "Now" becomes the time they are from.
+    if (last && !lost) { lost = true; if (win.end == null) show(); }
   } finally {
     busy = false;
     head();
@@ -1842,16 +2682,66 @@ $("#signin").addEventListener("submit", e => {
 $("#refresh").addEventListener("click", () => Date.now() < triedAt + LOCK ? undefined : refresh(true));
 $("#out").addEventListener("pointerout", flush);
 $("#out").addEventListener("focusout", flush);
+// The small tooltip shows at once on hover, on keyboard focus and on a tap. Leaving,
+// Escape, scrolling and a tap elsewhere close it. The pointer can move onto it.
+let keyed = false, tapped = null, finger = false;
+const hintOf = e => e.target && e.target.closest ? e.target.closest("[data-hint]") : null;
+function leaveHint() {
+  clearTimeout(hintTimer);
+  if (hinted && hintBy === "mouse") hintTimer = setTimeout(closeHint, 150);
+}
+document.addEventListener("pointerover", e => {
+  if (e.pointerType === "touch") return;
+  if (hintOf(e)) openHint(hintOf(e), "mouse");
+  else if (e.target.closest && e.target.closest("#hint")) clearTimeout(hintTimer);
+  else leaveHint();
+});
+document.documentElement.addEventListener("pointerleave", leaveHint);
+document.addEventListener("pointerup", e => {
+  if (e.pointerType !== "touch" || !tapped || hintOf(e) !== tapped) return;
+  // A tap on a button does what it says. Its tooltip shows only if the button is off,
+  // or gives the exact ends of the time shown.
+  if (tapped.closest("button") === tapped && tapped !== nameButton && tapped.getAttribute("aria-disabled") !== "true") return;
+  if (hinted === tapped) closeHint(); else openHint(tapped, "tap");
+});
+document.addEventListener("focusin", e => {
+  const t = hintOf(e) || (e.target.closest("button") ? e.target.querySelector("time") : null);
+  if (keyed && t) openHint(t, "key");
+});
+document.addEventListener("focusout", () => { if (hinted && hintBy === "key") closeHint(); });
+// The tooltip of one row can lie over the next one. Pointing there means that row.
+$("#hint").addEventListener("pointermove", e => {
+  if (hintBy !== "mouse") return;
+  const under = document.elementsFromPoint(e.clientX, e.clientY).map(n => n.closest("[data-hint]")).find(Boolean);
+  if (under && under !== hinted) openHint(under, "mouse");
+});
+window.addEventListener("scroll", () => {
+  // Tab scrolls to the time it moves to, whose tooltip has to stay. A redraw that scrolls
+  // to keep its place moves nothing under the pointer.
+  const own = kept != null && Math.abs(window.scrollY - kept) < 1;
+  kept = null;
+  if (hinted && !own) { if (hintBy === "key") showHint(); else closeHint(); }
+  // The control gets a surface of its own once the page runs under it.
+  const bar = $("#time"), at = parseFloat(getComputedStyle(bar).top) || 0;
+  bar.classList.toggle("stuck", window.scrollY > 0 && bar.getBoundingClientRect().top <= at + 1);
+}, true);
 // A tap outside a chart closes its tooltip on touch screens.
 document.addEventListener("pointerdown", e => {
   const inside = sel => e.target && e.target.closest && e.target.closest(sel);
+  keyed = false;
+  finger = e.pointerType === "touch";
+  tapped = hintOf(e);
+  if (hinted && hinted !== tapped && !inside("#hint")) closeHint();
   const ab = inside(".about");
   for (const a of document.querySelectorAll("#out .about.open")) if (a !== ab) a.classList.remove("open");
   if (inside(".tc-box")) return;
   for (const f of document.querySelectorAll("#out [data-chart]")) if (f._hover) f._hover.hide();
 });
 document.addEventListener("keydown", e => {
-  if (e.key === "Escape") for (const a of document.querySelectorAll("#out .about.open")) a.classList.remove("open");
+  keyed = true;
+  if (e.key !== "Escape") return;
+  closeHint();
+  for (const a of document.querySelectorAll("#out .about.open")) a.classList.remove("open");
 });
 if (!key) key = appKey();
 if (key) recall();
@@ -1865,7 +2755,9 @@ function beat() {
   if (dueAt - Date.now() > AUTO) dueAt = 0; // the computer's clock was set back
   head();
   if (document.hidden) return;
-  if (pending) show(pending);
+  tickTimes($("#out"));
+  nameTime(); // midnight turns "Yesterday" into a date
+  if (pending) show();
   if (Date.now() >= dueAt) refresh();
 }
 beat();

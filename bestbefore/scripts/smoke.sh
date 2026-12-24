@@ -238,6 +238,24 @@ history_has "${IDS[@]}" || fail "the history database should hold all three acco
 history_has smoke-imported || fail "the history database lacks the old history file's account"
 echo "ok: the plugin keeps each account's quota history in its database and copied the old history file"
 
+# The status page goes back in time with this route. The core has to pass its
+# query on. The five decisions so far reach the database with a save after a
+# quota read.
+window() { local now; now=$(date +%s); get "/v0/management/bestbefore/history?from=$((now + $1))&to=$((now + $2))"; }
+for _ in $(seq 1 20); do
+  window -3600 60
+  [ "$CODE" = 200 ] || fail "history: HTTP $CODE: ${BODY:0:400}"
+  [ "$(js 'd.sessions.total')" = 5 ] && break
+  sleep 1
+done
+[ "$(js 'd.sessions.total + " " + d.sessions.core + " " + d.sessions.accounts[0].id')" = "5 1 ${IDS[1]}" ] \
+  || fail "the last hour should have 5 new sessions, 1 left to the core and most on ${IDS[1]}: $(js 'd.sessions')"
+[ "$(js 'd.accounts.filter(a => a.listed && a.samples.length).length + " " + d.accounts.filter(a => !a.listed).map(a => a.id)')" = "3 smoke-imported" ] \
+  || fail "the last hour should have the three accounts and the imported one: ${BODY:0:600}"
+window 60 120
+[ "$CODE" = 400 ] && [ -n "$(js 'd.error')" ] || fail "a time that hasn't come yet: HTTP $CODE: ${BODY:0:400}"
+echo "ok: the plugin reads a stretch of the past from its database"
+
 # Refresh on the status page. How many accounts it checks depends on how fast
 # this machine is, because the worker checks them by itself too, so the unit
 # tests count those.
@@ -301,7 +319,11 @@ LATE=$(sed '1,/ \/second\//d' "$W/mock.log" | grep -c ' /v0/management/' || true
 [ "$LATE" = 0 ] || fail "the replaced version still runs: it sent $LATE requests after the new version's first"
 ask s5
 decisions
-[ "$(js 'd.decisions.length')" = 1 ] || fail "the new version did not get the next session: ${BODY:0:400}"
-echo "ok: after an update only the new version polls"
+# The new version read the five from before the update from the database.
+[ "$(js 'd.decisions.length')" = 6 ] && [ "$(js 'd.decisions[0].chosen')" = "${IDS[0]}" ] && [ -n "$(js 'd.decisions[0].reason')" ] \
+  || fail "the new version should have the next session on top of the five before it: ${BODY:0:600}"
+window -3600 60
+[ "$CODE" = 200 ] && [ "$(js 'd.accounts.length')" = 4 ] || fail "history after the update: HTTP $CODE: ${BODY:0:400}"
+echo "ok: after an update only the new version polls, and it knows the sessions before it"
 
 echo "smoke test passed on $OS/$ARCH"

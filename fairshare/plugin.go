@@ -841,6 +841,8 @@ type usageReport struct {
 	teamReport
 }
 
+// teamUsage is everyone's usage now. It starts with the 30-day sum, because
+// that reads the database and must not hold st.
 func teamUsage(now time.Time) usageReport {
 	st.Lock()
 	led := st.led

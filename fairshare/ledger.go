@@ -257,6 +257,10 @@ func (l *ledger) setPeople(users []*user, now time.Time) {
 		at, ok := l.added[u.Name]
 		if !ok && l.added != nil {
 			at = now.UnixMilli()
+			// The clock may have been ahead when someone else had the name.
+			if evs := l.events[u.Name]; len(evs) > 0 {
+				at = max(at, evs[len(evs)-1].T)
+			}
 		}
 		added[u.Name] = at
 	}

@@ -21,6 +21,15 @@ header,.spread{justify-content:space-between}
 header{border-bottom:1px solid var(--line);padding-bottom:16px;margin-bottom:24px}
 .brand{font-weight:700;font-size:17px;gap:9px;letter-spacing:-.2px}.brand svg{color:var(--on-accent);background:linear-gradient(140deg,var(--accent),var(--c3));width:29px;height:29px;padding:5px;border-radius:9px}
 .version,#updated,.sub,.keys{font-size:13px;font-weight:400;color:var(--muted)}
+.time{position:sticky;top:8px;z-index:40;display:flex;align-items:center;flex-wrap:wrap;gap:6px 14px;margin:-12px -10px 6px;padding:7px 9px;border:1px solid transparent;border-radius:18px;transition:background .15s,box-shadow .15s}
+.time[hidden]{display:none}.time.stuck{background:color-mix(in srgb,var(--panel) 88%,transparent);border-color:var(--line);box-shadow:var(--sh);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
+[data-embedded] .time{top:66px}
+.seg{display:flex;flex:none;gap:2px;padding:3px;border:1px solid var(--line);border-radius:13px;background:var(--panel)}
+.seg button{display:inline-flex;align-items:center;justify-content:center;min-width:36px;height:32px;padding:0 13px;border:0;border-radius:9px;background:none}
+.seg button:hover{background:var(--bg)}.seg [aria-pressed=true],.seg [aria-pressed=true]:hover{color:var(--accent);background:var(--soft)}
+.shown{position:relative;display:flex;align-items:center;gap:10px;min-height:38px}
+.shown button{white-space:nowrap}#name{display:inline-flex;align-items:center;gap:7px;padding:5px 9px;border-color:transparent;background:none;font-size:15px;letter-spacing:-.1px}#name .ic{width:15px;height:15px;color:var(--muted)}
+main{min-height:100vh;transition:opacity .15s}main.waiting{opacity:.4;pointer-events:none}
 h1,h2,h3,p{margin:0}h2{font-size:18px;font-weight:700;letter-spacing:-.35px}h3{font-size:15px}
 h2.lead{font-size:27px;letter-spacing:-.85px}.after-top{margin-top:30px}
 button,input{font:inherit;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink);padding:7px 14px;transition:border-color .15s,background .15s,color .15s}
@@ -235,10 +244,11 @@ summary{font-size:15px}details details{margin-top:12px}.choices summary{font-siz
 .rs-row.total{border-top:0;padding-top:6px}.total .rs-who .sub{padding-left:0}.total .ex-say b,.total .rs-who b{font-size:17px;letter-spacing:-.2px}
 .pill.act{color:var(--on-accent);background:var(--accent)}
 .card .alert.usenow{color:var(--accent);background:var(--soft)}
+.alert.missing{display:flex;align-items:center;justify-content:space-between;gap:8px 14px;flex-wrap:wrap;margin-top:14px}
 a{color:var(--accent);font-weight:600;text-underline-offset:2px}
 @media(max-width:900px){.rs-row{grid-template-columns:1fr;gap:6px}.rs-axis{grid-template-columns:1fr}.rs-days{grid-column:1}.rs-who .sub{padding-left:0}}
 @media(max-width:800px){.wrap{padding:18px 16px 36px}.panel,.signin{padding:17px 16px}.routing{grid-template-columns:1fr}.choice{grid-template-columns:80px 1fr 2fr;gap:5px}.choice>:last-child{grid-column:2/-1}}
-@media(max-width:600px){h2.lead{font-size:22px}.after-top{margin-top:24px}header{margin-bottom:16px;gap:8px}header,header .row{flex-wrap:nowrap}header .row{gap:6px}.version,#next:not(.work)>span,#updated:has(+#next.work){display:none}#updated,#next{font-size:12px;white-space:nowrap}#next>span{overflow:hidden;text-overflow:ellipsis}#refresh{flex:none;min-width:6em}.brand{flex:none;font-size:15px}.brand svg{width:19px}button{padding:6px 10px}.choice{grid-template-columns:1fr 1fr}.choice>:nth-child(n+3){grid-column:1/-1}.otherrow{grid-template-columns:1fr auto;gap:4px}.otherrow>:nth-child(2){grid-row:2;grid-column:1/-1}.keys{font-size:12px}.summary .event{padding:10px}.card-h .row{width:100%}}
+@media(max-width:600px){.time{gap:2px;margin:-8px -8px 0;padding:7px}.seg{width:100%}.seg button{flex:1;height:40px;padding:0}.shown{width:100%;justify-content:space-between;min-height:34px}h2.lead{font-size:22px}.after-top{margin-top:24px}header{margin-bottom:16px;gap:8px}header,header .row{flex-wrap:nowrap}header .row{gap:6px}.version,#next:not(.work)>span,#updated:has(+#next.work){display:none}#updated,#next{font-size:12px;white-space:nowrap}#next>span{overflow:hidden;text-overflow:ellipsis}#refresh{flex:none;min-width:6em}.brand{flex:none;font-size:15px}.brand svg{flex:none;width:25px;height:25px;padding:4px}button{padding:6px 10px}.choice{grid-template-columns:1fr 1fr}.choice>:nth-child(n+3){grid-column:1/-1}.otherrow{grid-template-columns:1fr auto;gap:4px}.otherrow>:nth-child(2){grid-row:2;grid-column:1/-1}.keys{font-size:12px}.summary .event{padding:10px}.card-h .row{width:100%}}
 @media(prefers-reduced-motion:no-preference){.pulse{animation:pulse 2.4s ease-out infinite}@keyframes pulse{0%{r:4.5;opacity:.55}70%{r:11;opacity:0}100%{r:11;opacity:0}}}
 @media(prefers-reduced-motion:reduce){.card.flash{animation:none;outline:3px solid var(--accent);outline-offset:3px}}
 @media(forced-colors:active){.split>i{background:Highlight!important}.tc .ln,.tc .proj{stroke:CanvasText!important}}
@@ -256,6 +266,7 @@ a{color:var(--accent);font-weight:600;text-underline-offset:2px}
 <label for="key">Management key</label>
 <div class="row"><input id="key" type="password" autocomplete="current-password"><button class="primary" type="submit">Sign in</button></div>
 </form>
+<div id="time" class="time" role="group" aria-label="Time shown" hidden></div>
 <p id="msg" role="status"></p>
 <main id="out"></main>
 </div>
@@ -539,17 +550,21 @@ function timeTicks(x0, x1, pw) {
 // Readings further apart than this leave a break in a line: a half-hourly
 // sample, or one poll when polls are slower.
 const gapOf = d => Math.max(45 * M, 1500 * (d.rules.refresh_seconds || 30));
+// Rows of [unix seconds, weekly %, 5-hour %] as the charts use them.
+const rowsAsPoints = rows => rows.map(h => ({ t: h[0] * 1000, w: h[1], s: h[2] }));
 // An account's readings as [{t, w, s}] in ms, oldest first, up to its use now. A
 // stretch without readings has one with nothing in it, where lines, tooltips and
-// tables break.
-function readings(x, d) {
-  const now = ms(d.now), gap = gapOf(d), w = x.week, s = x.five_hour, out = [];
+// tables break. older are rows from the database, which has them marked already.
+function readings(x, d, older) {
+  const now = ms(d.now), w = x.week, s = x.five_hour, live = rowsAsPoints(x.history || []).filter(q => q.t <= now);
+  const out = rowsAsPoints(older || []).filter(q => !live.length || q.t < live[0].t), joined = out.length;
   const add = q => {
     const last = out[out.length - 1];
-    if (last && q.t - last.t > gap) out.push({ t: (last.t + q.t) / 2, w: null, s: null });
+    // The database's rows are up to an hour apart, so the first live one can be too.
+    if (last && last.w !== null && q.t - last.t > (out.length === joined ? Math.max(gapOf(d), 90 * M) : gapOf(d))) out.push({ t: (last.t + q.t) / 2, w: null, s: null });
     out.push(q);
   };
-  for (const h of x.history || []) if (h[0] * 1000 <= now) add({ t: h[0] * 1000, w: h[1], s: h[2] });
+  live.forEach(add);
   const last = out[out.length - 1];
   if ((w || s) && !(last && last.t >= now)) add({ t: now, w: w && !w.missing_use ? w.used_percent : null, s: s && !s.missing_use ? s.used_percent : null });
   return out;
@@ -1102,6 +1117,7 @@ const ICON = {
   reset: '<path d="M2.9 8.3a5.1 5.1 0 1 0 1.5-3.9"/><path d="M2.7 2.6v3h3"/>',
   down: '<path d="M8 2.8v10M4.2 9.2L8 13l3.8-3.8"/>',
   pin: '<path d="M8 1.8v12.4"/><circle cx="8" cy="8" r="2.4"/>',
+  cal: '<rect x="2.2" y="3.3" width="11.6" height="10.5" rx="2.2"/><path d="M2.4 6.9h11.2M5.4 1.8v2.8M10.6 1.8v2.8"/>',
   eye: '<path d="M1.3 8s2.5-4.6 6.7-4.6S14.7 8 14.7 8s-2.5 4.6-6.7 4.6S1.3 8 1.3 8z"/><circle cx="8" cy="8" r="2.1"/>',
 };
 function icon(name) {
@@ -1362,7 +1378,7 @@ function measured(pts, w, d, style) {
 // history stays after the week has ended. Null for an account with nothing to draw.
 function lineOf(ctx, p, x) {
   const { d, now } = ctx, w = x.week || {}, run = pace(x.week, now), name = ctx.names.get(x.id), g7 = d.rules.gate_7d;
-  const hist = readings(x, d).filter(q => q.t >= ctx.from), pts = hist.map(q => [q.t, q.w]), shorts = hist.map(q => [q.t, q.s]), known = pts.filter(q => q[1] != null);
+  const hist = readings(x, d, ctx.older && ctx.older.get(x.id)).filter(q => q.t >= ctx.from), pts = hist.map(q => [q.t, q.w]), shorts = hist.map(q => [q.t, q.s]), known = pts.filter(q => q[1] != null);
   if (!run && !known.some(q => q[1] > 0)) return null;
   const proj = [], endV = run && run.est ? Math.min(100, run.at(run.end)) : null;
   if (endV != null) {
@@ -1443,7 +1459,7 @@ function weekUse(ctx) {
   const fig = timeChart({
     name: "sum", cls: "sumc", height: tall, pad: { l: 34, r: 14, t: over, b: under }, x: [x0, x1], y: [0, 100], yTicks: [0, 50],
     bands: [{ from: g7 - WARN, to: g7, lv: "a", op: .1 }, { from: g7, to: 100, lv: "r", op: .16 }],
-    xbands: [{ from: now, to: x1, op: .5 }].concat(first > x0 + 30 * M ? [{ from: x0, to: first, hatch: true, label: "No history yet" }] : []),
+    xbands: [{ from: now, to: x1, op: .5 }].concat(first > x0 + 90 * M ? [{ from: x0, to: first, hatch: true, label: ctx.missing || "No data before " + shortDay(first) }] : []),
     refs: [{ y: g7, label: g7 + "%", lx: 28, anchor: "end", ly: 3.5 }],
     vrefs: [{ t: now, label: ctx.nowText }],
     series: series_, dots, names: lines.map(l => ({ ...l.tag, text: l.name, color: l.color, alt: l.alt, key: l.id })),
@@ -1461,8 +1477,8 @@ function weekUse(ctx) {
     },
     hoverDots: t => lines.map(l => { const v = l.valueAt(t); return v == null ? null : { v, color: l.color, key: l.id }; }).filter(Boolean),
     onDraw: () => paint(),
-    label: "Weekly use of every subscription in use, over " + ctx.spanText + ". " + lines.map(l => l.name + ": " + ends(l)).join(". ") + ".",
-    table: { cols: ["Time, " + zoneName(now), ...lines.map(l => l.name), "Note"], rows: rowsOf(hourTicks(x0, x1, 720), events, cells, now) },
+    label: "Weekly use of every subscription in use. " + ctx.spanText + ". " + lines.map(l => l.name + ": " + ends(l)).join(". ") + ".",
+    table: { cols: ["Time, " + zoneName(now), ...lines.map(l => l.name), "Note"], rows: rowsOf(hourTicks(x0, x1, x1 - x0 > 15 * D ? 1440 : x1 - x0 > 3 * D ? 720 : 120), events, cells, now) },
   });
   fig.style.setProperty("--list", tall + "px");
   // Picking accounts brings their lines forward and fades the others.
@@ -1582,12 +1598,13 @@ function weekUse(ctx) {
     lines.some(l => l.gems.length) ? el("span", "", el("i", "gemk"), "A banked reset expires") : null);
   sec.append(
     div("sum-head", titled("h2", "", "Weekly use", about("weekly use",
-      "One line per subscription in use, with the last 7 days measured and the next 7 at the current pace. Each line ends at its weekly reset, and the bar above that point is quota that expires unused.",
+      "One line per subscription in use, measured up to now and going on at the current pace. Each line ends at its weekly reset, and the bar above that point is quota that expires unused.",
       "Pace is use over the last 24 hours. In a week's last day, it's use over as much time as is left, and at least the last hour. An account's card turns purple when more than " + LOSS + "% of its week expires within a day.",
       lines.some(l => l.loss && l.loss.worth) ? MONEY : null,
       "Hover the chart for every account at one moment, click to pin it, and drag across it to zoom in. Double-click or press Reset zoom to see the whole range. Pick an account below the chart to bring its line forward, and hold Shift to compare several. The numbers are the order in which each provider's accounts get new sessions.",
       keys)), div("row", chip, tableButton(fig, "sum", "Weekly use"))),
     fig, order);
+  if (ctx.failed) sec.append(couldnt(ctx.failed));
   if (idle.length) sec.append(div("sum-idle", "Not in use: " + idle.map(e => brand(e.p.provider) + " " + e.x.label + (e.x.week?.running ? "" : ", no week running")).join("; ") + "."));
   return sec;
 }
@@ -1770,7 +1787,7 @@ function weekChart(ctx, x) {
   const fig = timeChart({
     name, height: 196, pad: { l: 34, r: 14, t: 20, b: 22 }, x: [start, end], y: [0, 100], yTicks: [0, 50],
     bands: gateBands(gate),
-    xbands: (over ? [] : [{ from: now, to: end, op: .5 }]).concat(full ? [] : [{ from: start, to: hist[0][0], hatch: true, label: "No history yet" }]),
+    xbands: (over ? [] : [{ from: now, to: end, op: .5 }]).concat(full ? [] : [{ from: start, to: hist[0][0], hatch: true, label: "No data before " + shortDay(hist[0][0]) }]),
     refs: [{ y: gate, label: gate + "%", lx: 28, anchor: "end", ly: 3.5 }, { cls: "pace", from: start, to: end, y0: 0, y1: 100 }],
     vrefs: marks,
     series: [...(over ? [{ pts: hist, gate, area: true }] : measured(hist, w, d, { gate, area: true })), { pts: proj, gate, dash: true }],
@@ -1812,7 +1829,7 @@ function shortChart(ctx, x) {
   const fig = timeChart({
     name, zoomKey: "short", height: 118, pad: { l: 34, r: 14, t: 10, b: 22 }, x: [x0, x1], y: [0, 100], yTicks: [0, 50],
     bands: gateBands(gate),
-    xbands: [{ from: now, to: x1, op: .5 }].concat(first > x0 + 30 * M ? [{ from: x0, to: first, hatch: true, label: "No history yet" }] : []),
+    xbands: [{ from: now, to: x1, op: .5 }].concat(first > x0 + 30 * M ? [{ from: x0, to: first, hatch: true, label: "No data before " + shortDay(first) }] : []),
     marks: [{ at: now, label: ctx.nowText, cls: "nowlab", must: true }].concat(p ? [{ at: p.end, label: fmt.time(p.end), cls: "rstlab", must: true }] : []),
     refs: [{ y: gate, label: gate + "%", lx: 28, anchor: "end", ly: 3.5 }],
     vrefs: [{ t: now }].concat(p ? [{ t: p.end, cls: "endl" }] : []),
@@ -1948,9 +1965,102 @@ function others(other) {
   return disclose("other panel", "Other providers · " + rows.length + (rows.length === 1 ? " account" : " accounts"), el("p", "sub", "Best Before doesn't read quota for these providers. The core uses its tiers."), ...rows);
 }
 
+// ---------- the time shown ----------
+// The time the page shows is {span, end}, and end is null while it ends now. Then it
+// looks ahead too, and its name says both.
+const DAYS = { day: 1, week: 7, month: 30 }, AHEAD = { day: 1, week: 7, month: 7 };
+const LIVE = { day: "Last 24 hours, next 24", week: "Last 7 days, next 7", month: "Last 30 days, next 7" };
+const SPAN = "bestbefore-span";
+let win = { span: "week", end: null };
+try { if (DAYS[localStorage.getItem(SPAN)]) win.span = localStorage.getItem(SPAN); } catch (e) {}
+const nowBounds = (span, now) => [now - DAYS[span] * D, now + AHEAD[span] * D];
+const fullEnds = (from, to) => longWhen(from) + " to " + longWhen(to) + ", " + zoneName(to);
+const spans = new Map(Object.entries({ day: "Day", week: "Week", month: "Month" }).map(([k, text]) => [k, button("", "span:" + k, text)]));
+const nameText = el("span"), nameButton = button("", "name", icon("cal"), nameText);
+nameButton.id = "name";
+hint(nameButton, now => [fullEnds(...nowBounds(win.span, now))]);
+for (const [k, b] of spans) b.addEventListener("click", () => moveTo({ span: k, end: win.end }));
+fill($("#time"), div("seg", ...spans.values()), div("shown", nameButton));
+nameText.setAttribute("aria-live", "polite");
+// The control stays where it is through every redraw, and only what changed is written.
+function nameTime() {
+  $("#time").hidden = !last;
+  if (!last) return;
+  for (const [k, b] of spans) b.setAttribute("aria-pressed", k === win.span);
+  const name = LIVE[win.span];
+  if (nameText.textContent !== name) nameText.textContent = name;
+}
+// What the page needs from the history route: the days of a month that the live
+// answer doesn't have. It has the last 7, and these end 5 days ago, so they only
+// change at midnight. Null when nothing is missing.
+function needs() {
+  const now = serverNow();
+  if (!last || win.span !== "month" || !last.history_since) return null;
+  return { from: midnight(now, -30) / 1000, to: midnight(now, -5) / 1000 };
+}
+// The route's answers by their ends, for this visit.
+const KEPT = 24, answers = new Map(), keyOf = q => q.from + "-" + q.to;
+const have = q => !q || answers.has(keyOf(q));
+function moveTo(w) {
+  win = w;
+  try { localStorage.setItem(SPAN, w.span); } catch (e) {}
+  ui.zoom = {};
+  ui.pin = null;
+  nameTime();
+  turn(150);
+}
+// Draws the time picked once its numbers are there. Until then the old page stays,
+// dimmed. Quick clicks make one request, and a new one ends the one before.
+let turning = 0, asking = null, failed = null;
+function turn(wait) {
+  clearTimeout(turning);
+  if (asking) asking.abort();
+  asking = failed = null;
+  const q = needs();
+  dim(!have(q));
+  if (have(q)) draw(); else turning = setTimeout(() => load(q), wait);
+}
+function dim(on) {
+  $("#out").classList.toggle("waiting", on);
+  $("#out").setAttribute("aria-busy", on);
+}
+async function load(q) {
+  const mine = asking = new AbortController(), k = key, late = setTimeout(() => mine.abort(), 30000);
+  let why = "";
+  try {
+    const r = await ask("bestbefore/history?from=" + q.from + "&to=" + q.to, "GET", mine.signal);
+    if (r.status === 401 || r.status === 403) { if (mine === asking) refused(); return; }
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || "HTTP " + r.status + ".");
+    // Numbers of another time never show under this one.
+    if (d.from !== q.from || d.to !== q.to || !Array.isArray(d.accounts)) throw new Error("The plugin answered for another time.");
+    if (k === key) answers.set(keyOf(q), d);
+    if (answers.size > KEPT) answers.delete(answers.keys().next().value);
+  } catch (e) { why = mine.signal.aborted ? "The plugin didn't answer within 30 seconds." : e.message; }
+  clearTimeout(late);
+  if (mine !== asking) return; // the page shows another time by now
+  asking = null;
+  failed = why ? { ...q, why } : null;
+  dim(false);
+  draw();
+}
+// Says which days are missing, and tries again.
+function couldnt(q) {
+  const b = button("tbtn", "again", "Try again");
+  b.addEventListener("click", () => { b.textContent = "Trying..."; turn(0); });
+  return div("alert missing", el("span", "", el("b", "", "Couldn't load " + shortDay(q.from * 1000) + " to " + shortDay(q.to * 1000 - 1) + "."), " " + q.why), b);
+}
+function draw() {
+  const q = needs();
+  pending = false;
+  holding = 0;
+  render(last, q && answers.get(keyOf(q)));
+}
+
 const oldList = d => dated(d.fetched_at, "The last account list is too old", "The plugin read this list");
-function render(d) {
-  const now = Date.parse(d.now), out = $("#out"), r = d.routing;
+// d is the live answer, and h has the older days of a month.
+function render(d, h) {
+  const now = Date.parse(d.now), out = $("#out"), r = d.routing, [from, to] = nowBounds(win.span, now);
   const active = document.activeElement, fk = active && active.dataset ? active.dataset.fk : null;
   const times = () => [...out.querySelectorAll("time")], nth = times().indexOf(active);
   const tables = () => [...out.querySelectorAll(".as-table .tc-tablewrap")], nameOf = t => t.closest("[data-chart]").dataset.chart;
@@ -1958,7 +2068,8 @@ function render(d) {
   const ranked = d.providers.filter(p => p.quota_supported), other = d.providers.filter(p => !p.quota_supported);
   // The numbers are from the last answer. Once a read has failed, that isn't now.
   const today = new Date(now).toDateString() === new Date(serverNow()).toDateString();
-  const ctx = { d, now, ranked, ids: identities(d), names: namesOf(d), drawn: new Set(), from: now - 7 * D, to: now + 7 * D, spanText: "the last 7 days and the next 7", nowText: lost ? "As of " + (today ? fmt.time : clock)(now) : "Now" };
+  const ctx = { d, now, ranked, ids: identities(d), names: namesOf(d), drawn: new Set(), from, to, spanText: LIVE[win.span], failed,
+    older: h && new Map(h.accounts.map(a => [a.id, a.samples])), missing: h || !needs() ? "" : failed ? "Couldn't load these days" : "Loading", nowText: lost ? "As of " + (today ? fmt.time : clock)(now) : "Now" };
   out.replaceChildren();
   if (d.error) out.append(div("alert", dated(d.error_at, "Could not update the account list", "The last try"), ". " + d.error));
   if (d.history_error) out.append(div("alert", "Could not keep the full usage history on disk. " + d.history_error));
@@ -1999,7 +2110,7 @@ function message(text, err) {
 // A redraw under the pointer or the keyboard would drop the crosshair or close
 // an explanation, so a new result waits until the viewer leaves the chart or
 // closes the explanation, for two minutes at most.
-let pending = null, holding = 0;
+let pending = false, holding = 0;
 function interacting() {
   try {
     const a = document.activeElement;
@@ -2007,17 +2118,17 @@ function interacting() {
     return !!(document.querySelector("#out .tc:hover, #out .sum-legend:hover, #out .about:hover, #out .about.open, #out .eye:focus-visible") || (a && a.closest && a.closest("#out .tc")));
   } catch (e) { return false; }
 }
-function show(d) {
+function show() {
   if (interacting() && (!holding || Date.now() - holding < 12e4)) {
-    pending = d;
+    pending = true;
     holding = holding || Date.now();
     return;
   }
-  pending = null;
-  holding = 0;
-  render(d);
+  draw();
+  // A month's older days can be missing still: the page has just opened, or a day has passed.
+  if (!asking && !have(needs())) load(needs());
 }
-const flush = () => setTimeout(() => { if (pending && !interacting()) show(pending); }, 60);
+const flush = () => setTimeout(() => { if (pending && !interacting()) show(); }, 60);
 // The page reads the plugin 10 minutes after the last good read, sooner when
 // something is due before that (goodFor), or a minute after a failed one, and
 // only while it's visible. The Refresh button also has
@@ -2084,21 +2195,24 @@ function recall() {
     if (!c || c.version !== VERSION || !(c.at > 0 && c.at <= Date.now())) return;
     spend = c.spend;
     drift = ms(c.data.now) - c.at;
-    render(c.data);
     last = c.data;
+    render(last);
     gotAt = triedAt = c.at;
+    nameTime();
+    if (!have(needs())) load(needs());
     // A copy from the middle of the checks is out of date already.
     dueAt = last.checking > 0 || !good(last) ? 0 : gotAt + goodFor(last);
     if (spend === undefined && dueAt > Date.now()) readSpend(); // the viewer left before Fair Share answered
   } catch (e) {
     spend = undefined;
+    last = null;
     drift = 0;
     $("#out").replaceChildren();
   }
 }
-function ask(path, method = "GET") {
-  const opts = { method, cache: "no-store", headers: { Authorization: "Bearer " + key } };
-  try { opts.signal = AbortSignal.timeout(30000); } catch (e) {}
+function ask(path, method = "GET", signal) {
+  const opts = { method, cache: "no-store", headers: { Authorization: "Bearer " + key }, signal };
+  try { opts.signal = signal || AbortSignal.timeout(30000); } catch (e) {}
   return fetch("/v0/management/" + path, opts);
 }
 // Fair Share may not be on this proxy, so the page draws without it and adds
@@ -2113,7 +2227,29 @@ async function readSpend() {
   if (k !== key || !last) return;
   spend = got;
   keep();
-  if (got || had) show(last);
+  if (got || had) show();
+}
+// The key doesn't work any more: back to the sign-in form, with nothing left behind.
+function refused() {
+  key = "";
+  last = null;
+  pending = false;
+  spend = undefined;
+  follow = drift = 0;
+  lost = false;
+  closeHint();
+  clearTimeout(turning);
+  if (asking) asking.abort();
+  asking = failed = null;
+  answers.clear();
+  dim(false);
+  try { sessionStorage.removeItem("bestbefore-key"); } catch (e) {}
+  forget();
+  $("#out").replaceChildren();
+  $("#signin").hidden = false;
+  nameTime();
+  head();
+  message("That management key was refused.", true);
 }
 async function refresh(check) {
   if (!key || busy) return;
@@ -2124,20 +2260,7 @@ async function refresh(check) {
   if (!last) message("Loading the account order...");
   try {
     const r = await (check ? ask("bestbefore/refresh", "POST") : ask("bestbefore/ranking"));
-    if (r.status === 401 || r.status === 403) {
-      key = "";
-      last = pending = null;
-      spend = undefined;
-      follow = drift = 0;
-      lost = false;
-      closeHint();
-      try { sessionStorage.removeItem("bestbefore-key"); } catch (e) {}
-      forget();
-      $("#out").replaceChildren();
-      $("#signin").hidden = false;
-      message("That management key was refused.", true);
-      return;
-    }
+    if (r.status === 401 || r.status === 403) return refused();
     if (!r.ok) throw new Error("HTTP " + r.status);
     const d = await r.json();
     follow = !(d.checking > 0) ? 0 : step ? follow - 1 : FOLLOW;
@@ -2149,7 +2272,8 @@ async function refresh(check) {
     dueAt = follow ? triedAt + 1500 : gotAt + (good(d) ? goodFor(d) : M);
     $("#signin").hidden = true;
     message("");
-    show(d);
+    nameTime();
+    show();
     keep();
     if (!step) readSpend(); // only once the proxy has accepted the key
   } catch (e) {
@@ -2159,7 +2283,7 @@ async function refresh(check) {
     message(last ? ["Couldn't refresh" + why + "This is ", moment(gotAt + drift, () => "the last update", "The plugin's last answer"), "."]
       : ["Couldn't load" + why + "The page tries again ", moment(dueAt + drift, () => "in a minute", "The next try"), "."], true);
     // The numbers stay, and "Now" becomes the time they are from.
-    if (last && !lost) { lost = true; show(last); }
+    if (last && !lost) { lost = true; show(); }
   } finally {
     busy = false;
     head();
@@ -2200,8 +2324,13 @@ document.addEventListener("focusin", e => {
   if (keyed && t) openHint(t, "key");
 });
 document.addEventListener("focusout", () => { if (hinted && hintBy === "key") closeHint(); });
-// Tab scrolls to the time it moves to, whose tooltip has to stay.
-window.addEventListener("scroll", () => { if (hinted) { if (hintBy === "key") showHint(); else closeHint(); } }, true);
+window.addEventListener("scroll", () => {
+  // Tab scrolls to the time it moves to, whose tooltip has to stay.
+  if (hinted) { if (hintBy === "key") showHint(); else closeHint(); }
+  // The control gets a surface of its own once the page runs under it.
+  const bar = $("#time"), at = parseFloat(getComputedStyle(bar).top) || 0;
+  bar.classList.toggle("stuck", window.scrollY > 0 && bar.getBoundingClientRect().top <= at + 1);
+}, true);
 // A tap outside a chart closes its tooltip on touch screens.
 document.addEventListener("pointerdown", e => {
   const inside = sel => e.target && e.target.closest && e.target.closest(sel);
@@ -2232,7 +2361,7 @@ function beat() {
   head();
   if (document.hidden) return;
   tickTimes($("#out"));
-  if (pending) show(pending);
+  if (pending) show();
   if (Date.now() >= dueAt) refresh();
 }
 beat();

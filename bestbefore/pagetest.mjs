@@ -121,47 +121,50 @@ class Node_ {
 // replaces either with one that fails. responses are Best Before's answers in
 // order, each a response or a promise of one. fair is what Fair Share answers: the
 // same, or a list with one for each read. Without it the route is missing, as on a
-// proxy without the plugin.
-function page({ session = {}, local = {}, stores = {}, responses = [], fair = { status: 404 }, hidden = false, version = "dev" }) {
+// proxy without the plugin. past answers the history route: it gets from and to in
+// unix seconds and gives a response or a promise of one.
+function page({ session = {}, local = {}, stores = {}, responses = [], fair = { status: 404 }, past = () => ({ status: 404 }), hidden = false, version = "dev" }) {
   const els = {};
   const body = new Node_("body");
   doc = { body, activeElement: body, hidden, documentElement: new Node_("html"), listeners: {} };
-  for (const [id, tag, into] of [["#signin", "form"], ["#key", "input"], ["#msg", "p"], ["#out", "main"], ["#updated", "span"], ["#next", "span"], ["#ring", "circle", "#next"], ["#words", "span", "#next"], ["#left", "span", "#next"], ["#refresh", "button"], ["#hint", "div"], ["#say", "div"]]) {
+  for (const [id, tag, into] of [["#signin", "form"], ["#key", "input"], ["#msg", "p"], ["#out", "main"], ["#updated", "span"], ["#next", "span"], ["#ring", "circle", "#next"], ["#words", "span", "#next"], ["#left", "span", "#next"], ["#refresh", "button"], ["#hint", "div"], ["#say", "div"], ["#time", "div"]]) {
     els[id] = new Node_(tag);
     els[id].attrs.id = id.slice(1);
     (els[into] || body).append(els[id]);
   }
-  els["#signin"].hidden = els["#next"].hidden = els["#refresh"].hidden = els["#hint"].hidden = true;
+  els["#signin"].hidden = els["#next"].hidden = els["#refresh"].hidden = els["#hint"].hidden = els["#time"].hidden = true;
   const many = {}, heard = (on, t, f) => { (many[t] = many[t] || []).push(f); on[t] = e => many[t].forEach(f => f(e)); };
   Object.assign(doc, {
     createElement: t => new Node_(t), createElementNS: (ns, t) => new Node_(t),
     querySelector: s => els[s] || body.querySelector(s), querySelectorAll: s => body.querySelectorAll(s),
     addEventListener: (t, f) => heard(doc.listeners, t, f),
   });
-  const win = { self: 1, top: 1, innerWidth: 800, listeners: {}, addEventListener: (t, f) => { win.listeners[t] = f; } };
-  const calls = [], fairCalls = [], timers = [];
+  const win = { self: 1, top: 1, innerWidth: 800, scrollY: 0, listeners: {}, addEventListener: (t, f) => { win.listeners[t] = f; } };
+  const calls = [], fairCalls = [], pastCalls = [], timers = [];
   const store = m => ({ getItem: k => (k in m ? m[k] : null), setItem: (k, v) => { m[k] = String(v); }, removeItem: k => { delete m[k]; } });
   const env = {
     document: doc, window: win,
     sessionStorage: stores.session || store(session), localStorage: stores.local || store(local), location: { host: "proxy.example:8317" }, navigator: { userAgent: "test-agent" },
-    setInterval: f => { timers.push(f); return 0; },
+    setInterval: f => { timers.push(f); return 0; }, getComputedStyle: () => ({ top: "8px" }),
     fetch: async (url, opts) => {
       assert(opts.signal && opts.cache === "no-store", "every request can time out, and none is answered from the cache");
-      const other = url.startsWith("/v0/management/fairshare/");
-      (other ? fairCalls : calls).push({ method: opts.method, url, auth: opts.headers.Authorization });
-      const r = await (!other ? responses.shift() : Array.isArray(fair) ? fair.shift() : fair);
+      const other = url.startsWith("/v0/management/fairshare/"), q = url.match(/bestbefore\/history\?from=(\d+)&to=(\d+)$/);
+      (other ? fairCalls : q ? pastCalls : calls).push({ method: opts.method, url, auth: opts.headers.Authorization, ...(q ? { signal: opts.signal } : {}) });
+      // As in a browser, a request that is taken back fails at once.
+      const gone = new Promise((_, no) => opts.signal.addEventListener("abort", () => no(new Error("aborted"))));
+      const r = await Promise.race([q ? past(+q[1], +q[2]) : !other ? responses.shift() : Array.isArray(fair) ? fair.shift() : fair, gone]);
       if (r.throws) throw new Error(r.throws);
       return { ok: r.status === 200, status: r.status, json: async () => JSON.parse(JSON.stringify(r.body)) };
     },
   };
   new Function(...Object.keys(env), js.replaceAll("{{version}}", version))(...Object.values(env));
-  return { els, calls, fairCalls, timers, doc, win, out: els["#out"], root: doc.documentElement };
+  return { els, calls, fairCalls, pastCalls, timers, doc, win, out: els["#out"], root: doc.documentElement };
 }
 const tick = (ms = 0) => new Promise(r => setTimeout(r, ms));
 let passed = 0;
 async function test(name, f) { await f(); passed++; console.log("PASS " + name); }
-async function loaded(body, more = [], fair = undefined) {
-  const p = page({ session: { "bestbefore-key": "k1" }, responses: [{ status: 200, body }, ...more], fair });
+async function loaded(body, more = [], fair = undefined, past = undefined, local = {}) {
+  const p = page({ session: { "bestbefore-key": "k1" }, responses: [{ status: 200, body }, ...more], fair, past, local });
   await tick();
   assert.equal(p.els["#msg"].textContent, "");
   return p;
@@ -370,7 +373,7 @@ await test("account cards: status, charts, alerts and where readings came from",
   assert.deepEqual(pops(a), ["At this pace 32% of the week is still unused when it resets in 22h 15m. Use 1.8%/h to finish it, now 0.4%/h. Readings: Last proxied response, 40s ago."]);
   assert(!a.find("held"), "red for expiring quota doesn't say the account is held back");
   assert.equal(a.findAll(n => n.tagName === "svg" && n.attrs.width).length, 2, "both charts draw");
-  assert.match(b.textContent, /No history yet/);
+  assert.match(b.textContent, /No data before/);
   assert.match(pops(b)[0], /Readings: Provider, 3m ago\.$/);
   assert.match(seen(c), /^backup@example.com Claude Cooling down Tier 3 Provider check failed\. The provider returned HTTP 429\. Next check in 12m\.$/);
   assert.match(e.textContent, /Held back Tier 1 5-hour window 99% used, limit 90%\. New sessions go elsewhere until .*\. This week/);
@@ -1052,6 +1055,83 @@ await test("a zoom that no longer fits is dropped, a double-click leaves no pin,
 await test("closed explanations take up no room", () => {
   const rule = src.match(/^\.about \.pop\{[^}]*\}/m)[0];
   assert(/display:none/.test(rule) && !/visibility/.test(rule), "a hidden box still widens the page");
+});
+
+// ---------- the time shown ----------
+// What the history route answers: these accounts with a reading each hour at the week's
+// and the 5-hour window's use, and whatever else a test needs.
+const days = n => n * 1440;
+const history = (from, to, accounts = { m: () => [30, 5] }, extra = {}) => {
+  const rows = f => { const out = []; for (let t = Math.ceil(from / 3600) * 3600; t < to; t += 3600) { const v = f((t - unix(0)) / 60); if (v) out.push([t, ...v]); } return out; };
+  const list = Object.entries(accounts).map(([id, f]) => ({ id, label: id + "@example.com", provider: "claude", listed: true, since: unix(days(-60)), samples: rows(f), week_resets: [], short_resets: [], ...(f.extra || {}) }));
+  return { status: 200, body: { version: "dev", now, from, to, since: unix(days(-60)), step: 3600, rules: { gate_5h: 90, gate_7d: 98 }, accounts: list, weeks: [], sessions: { total: 0, core: 0, accounts: [] }, ...extra } };
+};
+// Local midnight some days from the fixture's day, in unix seconds.
+const midnightAt = n => { const d = new Date(now); return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n).getTime() / 1000; };
+const stored = body => ({ ...body, history_since: unix(days(-60)) });
+const pressed = p => p.els["#time"].findAll(n => n.attrs["aria-pressed"] === "true").map(n => n.textContent).join();
+const shownName = p => byFk(p.els["#time"], "name").textContent;
+const setSpan = (p, k) => byFk(p.els["#time"], "span:" + k).listeners.click();
+const asks = p => p.pastCalls.map(c => c.url.match(/from=(\d+)&to=(\d+)/).slice(1).map(Number));
+
+await test("at now a week shows, and Day changes the main chart only, without a request", async () => {
+  const p = await loaded(stored(ranking)), { out } = p, week = under(out, "sum"), cards = drawn(out.find("accounts"));
+  assert.deepEqual([shownName(p), pressed(p), p.els["#time"].hidden], ["Last 7 days, next 7", "Week", false]);
+  const ends = m => new Date(at(m)).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }) + ", " + timeAt(m);
+  assert.deepEqual(hintOf(p, byFk(p.els["#time"], "name")), [ends(days(-7)) + " to " + ends(days(7)) + ", " + zoneAt(days(7))]);
+  byFk(p.els["#time"], "span:day").focus();
+  setSpan(p, "day");
+  assert.deepEqual([shownName(p), pressed(p)], ["Last 24 hours, next 24", "Day"]);
+  assert(under(out, "sum").some(t => /\d:\d\d/.test(t)) && under(out, "sum").filter(t => /\d:\d\d/.test(t)).every(t => /:00/.test(t)), "round local hours");
+  assert.equal(p.doc.activeElement, byFk(p.els["#time"], "span:day"), "the button keeps the focus");
+  assert.equal(drawn(out.find("accounts")), cards, "the account cards don't change");
+  setSpan(p, "week");
+  assert.deepEqual([under(out, "sum"), p.pastCalls.length], [week, 0]);
+});
+
+await test("a month at now: the older days from the database, joined to the live ones", async () => {
+  let answer;
+  const body = stored(measuredAccount(() => 40)), local = {}, p = await loaded(body, [ok(body)], undefined, () => new Promise(r => { answer = r; }), local), { out } = p, week = lines(out.find("sum"))[0].attrs.d;
+  setSpan(p, "month");
+  assert.deepEqual([shownName(p), pressed(p)], ["Last 30 days, next 7", "Month"], "the control answers at once");
+  assert(out.has("waiting") && out.attrs["aria-busy"] === "true" && lines(out.find("sum"))[0].attrs.d === week, "the old chart stays, dimmed");
+  await tick(200);
+  assert.deepEqual(asks(p), [[midnightAt(-30), midnightAt(-5)]]);
+  answer(history(...asks(p)[0], { m: () => [30, 5] }));
+  await tick();
+  assert(!out.has("waiting") && out.attrs["aria-busy"] === "false");
+  const d = lines(out.find("sum"))[0].attrs.d, xs = [...d.matchAll(/[ML]([\d.]+)/g)].map(m => +m[1]);
+  assert.equal(d.split("M").length - 1, 1, "one line without a break where they meet");
+  assert(xs.every((x, i) => !i || x >= xs[i - 1]) && xs[0] < 36, "from 30 days ago, in order");
+  // The live answer has the last 7 days, at 40%.
+  const nowX = +svgOf(out, "sum").findAll(n => n.has("nowl"))[0].attrs.x1, say = day => { hitOf(out, "sum").listeners.pointermove({ clientX: nowX + day * 752 / 37, pointerType: "mouse" }); return tipOf(out, "sum"); };
+  assert(/ 30% Claude m/.test(say(-20)) && / 40% Claude m/.test(say(-3)), say(-20));
+  assert(p.els["#time"].hidden === false && local["bestbefore-span"] === "month");
+  // The next live answer needs no new request, and neither does coming back to Month.
+  hitOf(out, "sum").listeners.pointerleave({ pointerType: "mouse" });
+  await again(p.els);
+  setSpan(p, "week");
+  setSpan(p, "month");
+  await tick(200);
+  assert.equal(p.pastCalls.length, 1);
+});
+
+await test("a page opened on Month draws at once, and says when the older days can't be loaded", async () => {
+  const body = stored(measuredAccount(() => 40)), answers = [{ status: 503, body: { error: "The plugin can't read the database." } }], local = { "bestbefore-span": "month" };
+  const p = await loaded(body, [], undefined, (a, b) => answers.shift() || history(a, b), local), { out } = p;
+  await tick(20);
+  assert.equal(lines(out.find("sum")).length, 1);
+  assert(out.find("sum").findAll(n => n.tagName === "text").some(n => n.textContent === "Couldn't load these days"));
+  const says = out.find("sum").find("missing");
+  assert.match(says.textContent, /^Couldn't load Nov 19 to Dec 13\. The plugin can't read the database\. Try again$/);
+  byFk(out, "again").listeners.click();
+  await tick(20);
+  assert(!out.find("sum").find("missing") && p.pastCalls.length === 2);
+  // Without a database there is nothing to ask for.
+  const q = await loaded(measuredAccount(() => 40), [], undefined, undefined, { "bestbefore-span": "month" });
+  await tick(20);
+  assert(q.pastCalls.length === 0 && q.out.find("sum").findAll(n => n.tagName === "text").some(n => /^No data before /.test(n.textContent)));
+  assert.equal(shownName(await loaded(ranking, [], undefined, undefined, { "bestbefore-span": "year" })), "Last 7 days, next 7", "a span it doesn't know");
 });
 
 // ---------- times ----------

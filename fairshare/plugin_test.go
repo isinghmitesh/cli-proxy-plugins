@@ -264,12 +264,86 @@ func TestLedgerSurvivesReload(t *testing.T) {
 
 func TestSplitTokens(t *testing.T) {
 	// Anthropic: cache counted separately, total includes it.
-	if in, _, cr, cw := splitTokens("claude", 10, 5, 100, 100, 50, 165); in != 10 || cr != 100 || cw != 50 {
+	if in, _, cr, cw := splitTokens("claude", tokenCounts{InputTokens: 10, OutputTokens: 5, CachedTokens: 100, CacheReadTokens: 100, CacheCreationTokens: 50, TotalTokens: 165}); in != 10 || cr != 100 || cw != 50 {
 		t.Fatalf("claude: %d %d %d", in, cr, cw)
 	}
 	// OpenAI style: cached tokens are part of input.
-	if in, _, cr, _ := splitTokens("codex", 110, 5, 100, 0, 0, 115); in != 10 || cr != 100 {
+	if in, _, cr, _ := splitTokens("codex", tokenCounts{InputTokens: 110, OutputTokens: 5, CachedTokens: 100, TotalTokens: 115}); in != 10 || cr != 100 {
 		t.Fatalf("openai: %d %d", in, cr)
+	}
+}
+
+// Each record is what the core's usage_helpers.go makes of a provider's answer:
+// parseClaudeUsageNode, parseOpenAIStyleUsageNode, parseGeminiFamilyUsageDetail
+// and parseInteractionsUsageDetail. Only Gemini's thinking is apart from the
+// output, and all of them bill it at the output price.
+func TestPricePerProvider(t *testing.T) {
+	setup(t, `prices:
+  - {match: "gemini-4-hydrogen*", input: 1.5, output: 7.5, cache_read: 0.15, cache_write: 1.5}
+  - {match: "claude-own", input: 4, output: 20, cache_read: 0.2}
+`)
+	claude := func(in, out, thinking, read, write int64, hour any) map[string]any {
+		cached := read
+		if cached == 0 {
+			cached = write
+		}
+		return map[string]any{"InputTokens": in, "OutputTokens": out, "ReasoningTokens": thinking, "CachedTokens": cached, "CacheReadTokens": read,
+			"CacheCreationTokens": write, "TotalTokens": in + out + read + write, "CacheCreation1hTokens": hour}
+	}
+	openai := func(in, out, thinking, cached int64) map[string]any {
+		return map[string]any{"InputTokens": in, "OutputTokens": out, "ReasoningTokens": thinking, "CachedTokens": cached, "CacheReadTokens": cached, "TotalTokens": in + out}
+	}
+	gemini := func(in, out, thinking, cached, total int64) map[string]any {
+		return map[string]any{"InputTokens": in, "OutputTokens": out, "ReasoningTokens": thinking, "CachedTokens": cached, "CacheReadTokens": cached, "TotalTokens": total}
+	}
+	for i, tc := range []struct {
+		name, provider, model string
+		detail                map[string]any
+		want                  float64 // millionths of a dollar at list prices
+	}{
+		{"Claude thinks", "claude", "claude-opus-5-5", claude(2_000, 3_000, 1_200, 80_000, 10_000, 0), 2_000*4 + 3_000*20 + 80_000*.2 + 10_000*5},
+		{"Claude, as much thinking as cache", "claude", "claude-opus-5-5", claude(2_000, 3_000, 1_200, 1_200, 0, nil), 2_000*4 + 3_000*20 + 1_200*.2},
+		{"Claude through Copilot, the same", "copilot", "claude-opus-5-5", claude(2_000, 3_000, 1_200, 1_200, 0, nil), 2_000*4 + 3_000*20 + 1_200*.2},
+		{"Claude writes for an hour", "claude", "claude-opus-5-5", claude(100, 10, 0, 0, 100_000, 100_000), 100*4 + 10*20 + 100_000*8},
+		{"Claude writes for both times", "claude", "claude-opus-5-5", claude(100, 10, 0, 5_000, 100_000, 60_000), 100*4 + 10*20 + 5_000*.2 + 40_000*5 + 60_000*8},
+		{"more for an hour than at all", "claude", "claude-opus-5-5", claude(100, 10, 0, 0, 1_000, 5_000), 100*4 + 10*20 + 1_000*8},
+		{"a price with free cache writes", "claude", "claude-own", claude(100, 10, 0, 0, 100_000, 100_000), 100*4 + 10*20},
+		{"another maker's cache for an hour", "claude", "gpt-6.2-sol", claude(100, 10, 0, 0, 100_000, 100_000), 100*2 + 10*10 + 100_000*2.5},
+		{"OpenAI thinks", "codex", "gpt-6.2-sol", openai(50_000, 5_000, 3_000, 40_000), 10_000*2 + 40_000*.1 + 5_000*10},
+		{"OpenAI, as much thinking as cache", "openai-compatibility", "gpt-6.2-sol", openai(50_000, 5_000, 3_000, 3_000), 47_000*2 + 3_000*.1 + 5_000*10},
+		{"OpenAI's API with thinking apart", "xai", "gpt-6.2-sol", gemini(50_000, 5_000, 3_000, 40_000, 58_000), 10_000*2 + 40_000*.1 + 8_000*10},
+		{"Gemini thinks", "gemini", "gemini-4-hydrogen-high", gemini(100_000, 1_000, 6_000, 80_000, 107_000), 20_000*1.5 + 80_000*.15 + 7_000*7.5},
+		{"Gemini thinks more than it had cached", "antigravity", "gemini-4-hydrogen-high", gemini(10_000, 500, 8_000, 4_000, 18_500), 6_000*1.5 + 4_000*.15 + 8_500*7.5},
+		{"Gemini, as much thinking as cache", "vertex", "gemini-4-hydrogen", gemini(10_000, 500, 4_000, 4_000, 14_500), 6_000*1.5 + 4_000*.15 + 4_500*7.5},
+		{"Gemini without cache", "gemini-interactions", "gemini-4-hydrogen", gemini(60_000, 800, 5_000, 0, 65_800), 60_000*1.5 + 5_800*7.5},
+		{"Gemini, a total that doesn't add up", "aistudio", "gemini-4-hydrogen", gemini(60_000, 800, 5_000, 0, 65_900), 60_000*1.5 + 5_800*7.5},
+		{"Gemini, no total", "gemini", "gemini-4-hydrogen", gemini(10_000, 500, 8_000, 4_000, 0), 6_000*1.5 + 4_000*.15 + 8_500*7.5},
+		{"Gemini doesn't think", "gemini", "gemini-4-hydrogen", gemini(10_000, 500, 0, 4_000, 10_500), 6_000*1.5 + 4_000*.15 + 500*7.5},
+	} {
+		call(t, "usage.handle", map[string]any{"RequestID": fmt.Sprint("p", i), "Provider": tc.provider, "Model": tc.model, "APIKey": nativeKey, "Detail": tc.detail})
+		evs := st.led.events[""]
+		if e := evs[len(evs)-1]; len(evs) != i+1 || !near(e.Cost, tc.want/1e6) {
+			t.Errorf("%s: $%.6f, want $%.6f, from %+v", tc.name, e.Cost, tc.want/1e6, e)
+		}
+	}
+}
+
+// A write for an hour costs twice the input price, so it saves less.
+func TestHourWritesInReport(t *testing.T) {
+	setup(t, "")
+	call(t, "usage.handle", map[string]any{"RequestID": "h1", "Provider": "claude", "Model": "claude-opus-5-5", "APIKey": "fairshare:alice", "Detail": map[string]any{
+		"CacheReadTokens": 1_000_000, "CacheCreationTokens": 100_000, "CacheCreation1hTokens": 60_000, "TotalTokens": 1_100_000}})
+	if got := stored(t, st.led); len(got) != 1 || got[0].CW != 100_000 || got[0].CW1h != 60_000 {
+		t.Errorf("stored %+v", got)
+	}
+	got, _ := admin(t)
+	// Reads save $3.80 per million. Writes cost $1 more than input for five
+	// minutes and $4 more for an hour.
+	if want := 3.8 - 0.04*1 - 0.06*4; !near(got.CachingSaved7d, want) || !near(got.Users[0].CachingSaved7d, want) {
+		t.Errorf("saved %v and %v, want %v", got.CachingSaved7d, got.Users[0].CachingSaved7d, want)
+	}
+	if r := got.Rates; r == nil || !near(r.NewPerM, 0.4*5+0.6*8) {
+		t.Errorf("rates: %+v", r)
 	}
 }
 

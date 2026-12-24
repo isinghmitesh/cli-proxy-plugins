@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -525,14 +526,22 @@ type usageRecord struct {
 	APIKey        string
 	AuthID        string
 	RequestedAt   time.Time
-	Detail        struct {
-		InputTokens         int64
-		OutputTokens        int64
-		CachedTokens        int64
-		CacheReadTokens     int64
-		CacheCreationTokens int64
-		TotalTokens         int64
-	}
+	Detail        tokenCounts
+}
+
+// tokenCounts are what the core read from the provider's answer.
+type tokenCounts struct {
+	InputTokens         int64
+	OutputTokens        int64
+	ReasoningTokens     int64
+	CachedTokens        int64
+	CacheReadTokens     int64
+	CacheCreationTokens int64
+	TotalTokens         int64
+
+	// CacheCreation1hTokens is the part of CacheCreationTokens that lasts an
+	// hour. The core sends null when the provider didn't say.
+	CacheCreation1hTokens int64
 }
 
 func handleUsage(body []byte) ([]byte, error) {
@@ -564,14 +573,15 @@ func handleUsage(body []byte) ([]byte, error) {
 		st.seenUsage[r.RequestID] = now
 	}
 	model := firstNonEmpty(r.Model, r.ResponseModel, r.Alias)
-	in, out, cr, cw := splitTokens(r.Provider, r.Detail.InputTokens, r.Detail.OutputTokens,
-		r.Detail.CachedTokens, r.Detail.CacheReadTokens, r.Detail.CacheCreationTokens, r.Detail.TotalTokens)
+	in, out, cr, cw := splitTokens(r.Provider, r.Detail)
 	if in+out+cr+cw == 0 {
 		return okEnvelope(struct{}{})
 	}
+	hour := min(max(r.Detail.CacheCreation1hTokens, 0), cw)
 	p, _ := priceFor(st.cfg, model)
-	cost := (float64(in)*p.Input + float64(out)*p.Output + float64(cr)*p.CacheRead + float64(cw)*p.CacheWrite) / 1e6
-	e := event{T: now.UnixMilli(), User: person, Model: model, Cost: cost, In: in, Out: out, CR: cr, CW: cw,
+	cost := (float64(in)*p.Input + float64(out)*p.Output + float64(cr)*p.CacheRead +
+		float64(cw-hour)*p.CacheWrite + float64(hour)*p.hourWrite(model)) / 1e6
+	e := event{T: now.UnixMilli(), User: person, Model: model, Cost: cost, In: in, Out: out, CR: cr, CW: cw, CW1h: hour,
 		Provider: r.Provider, Account: r.AuthID}
 	if err := st.led.add(e, now); err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -579,20 +589,28 @@ func handleUsage(body []byte) ([]byte, error) {
 	return okEnvelope(struct{}{})
 }
 
-// splitTokens returns uncached input, output, cache reads and cache writes.
-// Anthropic reports input without cache tokens and a total that adds them;
-// OpenAI-style APIs count cached tokens inside input.
-func splitTokens(provider string, input, output, cached, cacheRead, cacheWrite, total int64) (int64, int64, int64, int64) {
-	if cacheRead == 0 && cacheWrite == 0 && cached > 0 {
-		cacheRead = cached
+// splitTokens returns uncached input, output with thinking, cache reads and
+// cache writes. The core passes on what each provider counts
+// (parseClaudeUsageNode, parseOpenAIStyleUsageNode and
+// parseGeminiFamilyUsageDetail in its usage_helpers.go):
+//   - Anthropic's input leaves out cache tokens, and its total adds them.
+//   - OpenAI-style APIs count cached tokens inside input.
+//   - Gemini does too, and leaves thinking out of output. Its total adds it.
+func splitTokens(provider string, d tokenCounts) (input, output, cacheRead, cacheWrite int64) {
+	input, output, cacheRead, cacheWrite = d.InputTokens, d.OutputTokens, d.CacheReadTokens, d.CacheCreationTokens
+	if cacheRead == 0 && cacheWrite == 0 && d.CachedTokens > 0 {
+		cacheRead = d.CachedTokens
 	}
 	cache := cacheRead + cacheWrite
+	if thinkingApart(provider, d, cache) {
+		output += d.ReasoningTokens
+	}
 	separate := false
 	switch {
 	case cache == 0:
 		separate = true
-	case total > 0:
-		separate = total >= input+output+cache
+	case d.TotalTokens > 0:
+		separate = d.TotalTokens >= input+output+cache
 	default:
 		p := strings.ToLower(provider)
 		separate = strings.Contains(p, "claude") || strings.Contains(p, "anthropic")
@@ -601,6 +619,24 @@ func splitTokens(provider string, input, output, cached, cacheRead, cacheWrite, 
 		input = max(input-cache, 0)
 	}
 	return input, output, cacheRead, cacheWrite
+}
+
+// geminiCounts are in the names of the providers whose answers the core reads
+// the way it reads Gemini's.
+var geminiCounts = []string{"gemini", "vertex", "aistudio", "antigravity", "interactions", "google", "devin"}
+
+// thinkingApart says whether the output leaves thinking out. The total tells.
+// If it fits both ways, as when Anthropic's cache tokens are as many as its
+// thinking, or neither way, the provider's name does.
+func thinkingApart(provider string, d tokenCounts, cache int64) bool {
+	sum := d.InputTokens + d.OutputTokens
+	apart := d.TotalTokens == sum+d.ReasoningTokens
+	inside := d.TotalTokens == sum || d.TotalTokens == sum+cache
+	if apart != inside {
+		return apart
+	}
+	p := strings.ToLower(provider)
+	return slices.ContainsFunc(geminiCounts, func(name string) bool { return strings.Contains(p, name) })
 }
 
 func firstNonEmpty(vs ...string) string {

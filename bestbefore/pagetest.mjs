@@ -125,7 +125,7 @@ class Node_ {
 // proxy without the plugin. past answers the history route: it gets from and to in
 // unix seconds and gives a response or a promise of one. deaf makes its answers come
 // even after the page has taken the request back.
-function page({ session = {}, local = {}, stores = {}, responses = [], fair = { status: 404 }, past = () => ({ status: 404 }), deaf = false, hidden = false, version = "dev" }) {
+function page({ session = {}, local = {}, stores = {}, responses = [], fair = { status: 404 }, past = () => ({ status: 404 }), deaf = false, hidden = false, version = "dev", speed = 10 }) {
   const els = {};
   const body = new Node_("body");
   doc = { body, activeElement: body, hidden, documentElement: new Node_("html"), listeners: {} };
@@ -148,8 +148,8 @@ function page({ session = {}, local = {}, stores = {}, responses = [], fair = { 
     document: doc, window: win,
     sessionStorage: stores.session || store(session), localStorage: stores.local || store(local), location: { host: "proxy.example:8317" }, navigator: { userAgent: "test-agent" },
     setInterval: f => { timers.push(f); return 0; },
-    // The page's own waits, ten times as fast. None of them keeps the tests from ending.
-    setTimeout: (f, ms = 0) => { const t = setTimeout(f, ms / 10); t.unref(); return t; }, getComputedStyle: () => ({ top: "8px" }),
+    // The page's own waits, ten times as fast or more. None of them keeps the tests from ending.
+    setTimeout: (f, ms = 0) => { const t = setTimeout(f, ms / speed); t.unref(); return t; }, getComputedStyle: () => ({ top: "8px" }),
     fetch: async (url, opts) => {
       assert(opts.signal && opts.cache === "no-store", "every request can time out, and none is answered from the cache");
       const other = url.startsWith("/v0/management/fairshare/"), q = url.match(/bestbefore\/history\?from=(\d+)&to=(\d+)$/);
@@ -354,7 +354,7 @@ await test("explanations sit behind eye buttons", async () => {
     assert(pop && pop.attrs.role === "tooltip" && e.attrs["aria-describedby"] === pop.attrs.id && /^About /.test(e.attrs["aria-label"]));
   }
   const weekly = byFk(out, "about:weekly use");
-  assert.match(weekly.parent.find("pop").textContent, /drag across it to zoom in.*Measured At this pace/);
+  assert.match(weekly.parent.find("pop").textContent, /^Measured At this pace.*Drag across the chart to zoom in/);
   assert.match(seen(out.find("sum")), /^Weekly use Table/, "the chart's heading has no paragraph under it");
   weekly.listeners.click();
   assert(weekly.parent.has("open"));
@@ -651,7 +651,7 @@ await test("dollars on quota that will expire: cost over percent, from the same 
   // Both eyes say what the dollars are, and the tooltip and the card carry the same label.
   const { out } = await loaded(money(), [], late);
   assert.match(pops(out.find("card"))[0], /The unused part is worth about \$60 at API prices\./);
-  assert.match(pops(out.find("sum"))[0], /Dollars are at API prices\./);
+  assert.match(pops(out.find("sum"))[0], /Dollars are at API prices,/);
   assert(!/API prices/.test(seen(out)), "the explanation stays behind the eye");
   for (const part of ["summary", "card"]) assert.match(seen(out.find(part)), /30% will expire, about \$60/);
   byFk(out, "chart:sum").listeners.keydown(key("End"));
@@ -727,7 +727,7 @@ await test("expired unused: a bar per account and ended week, with dollars when 
   const ended = hintOf(p, rows[1].find("when"));
   assert.equal(ended[0], inFull(-16080));
   assert.match(ended[1], /^The week ended, 11d 4h ago\. Last reading .*, 9h 0m before the reset\.$/);
-  assert.match(pops(panel)[0], /hatched part expired.*Counting since .*"At most" means.*Dollars are at API prices\./);
+  assert.match(pops(panel)[0], /hatched part expired.*Counting since .*"At most" means.*Dollars are at API prices,/);
 
   // Percents alone without Fair Share, and no word about dollars or "at most" that isn't needed.
   const bare = (await loaded({ ...body, expired: { since: at(-30000), weeks: weeks.slice(0, 1) } })).out.find("expired");
@@ -738,7 +738,7 @@ await test("expired unused: a bar per account and ended week, with dollars when 
   assert.deepEqual(zeros.findAll(n => n.has("ex-say")).map(n => n.textContent), ["50% expired 50% used", "Nothing expired 100% used", "100% expired 0% used"]);
   // Weeks of an account whose price isn't known make the sum the least it can be.
   const part = (await loaded({ ...body, expired: { since: at(-30000), weeks: [week("m", "m", -6000, 68), week("old", "old", -7000, 40)] } }, [], fairShare(-2400, [{ id: "m", provider: "claude", costs_1h: costs(() => 1) }]))).out.find("expired");
-  assert.equal(part.find("ex-say").textContent, "46% expired, at least about $64 54% used");
+  assert.equal(part.find("ex-say").textContent, "46% expired, at least $64 54% used");
   // The newest 8 show, and a button opens the rest.
   const many = (await loaded({ ...body, expired: { since: at(-90000), weeks: Array.from({ length: 11 }, (_, i) => week("m", "m@example.com", -6000 - i * 10080, 50)) } })).out.find("expired");
   assert.equal(many.children.filter(n => n.has("rs-row") && !n.has("total")).length, 8);
@@ -1419,6 +1419,184 @@ await test("a past time without any reading", async () => {
   const p = await loaded(live, [], undefined, (a, b) => history(a, b, {}, { sessions: { total: 0, core: 0, accounts: [] } }));
   await move(p, "back");
   assert.equal(seen(p.out), "Weekly use No readings in this time. Expired unused No weekly limit reset in this time. Where new sessions went No choice was recorded yet.");
+});
+
+// The fixture's account in a past time, hour by hour from the start of the window: f gives
+// its weekly and 5-hour use.
+const hourly = f => (a, b) => history(a, b, { m: m => f(Math.floor((unix(m) - a) / 3600 + 1e-6)) });
+const cardAt = p => p.out.find("card").findAll(n => n.has("chart-h")).map(seen).join(" "), tableRows = (p, chart) => byFk(p.out, "chart:" + chart).parent.findAll(n => n.tagName === "tr").slice(1).map(r => r.children.map(c => c.textContent));
+
+await test("a past card's numbers: the highest use, the time at the gate, and the steps of a month", async () => {
+  // At the gate for three readings in a row, and later for a single one.
+  const peak = h => [h < 15 ? 30 + h : 2, { 10: 95, 11: 97, 12: 93, 20: 92 }[h] ?? 5], p = await loaded(live, [], undefined, hourly(peak));
+  setSpan(p, "day");
+  await move(p, "back");
+  assert.match(cardAt(p), /Weekly use 44% highest Table 5-hour windows 97% highest · 2h 0m at the gate Table/);
+  assert.match(byFk(p.out, "chart:short:m").attrs["aria-label"], /Highest 97%, 2h 0m at the gate\.$/);
+  // A month's 5-hour chart has the highest use of each 6 hours, and so has its table.
+  setSpan(p, "month");
+  await tick(25);
+  assert.match(cardAt(p), /5-hour windows, highest in each 6 hours 97% highest/);
+  const rows = tableRows(p, "short:m").map(r => r[1]);
+  assert(rows.length >= 119 && rows.length <= 121, rows.length + " rows for 30 days");
+  assert.deepEqual([rows.filter(v => v !== "5%"), rows[1], rows[2], rows[3]], [["97%", "93%", "92%"], "97%", "93%", "92%"]);
+  hitOf(p.out, "short:m").listeners.pointermove({ clientX: 34 + 752 / 120 * 1.5, pointerType: "mouse" });
+  assert.match(tipOf(p.out, "short:m"), /97% of the 5-hour window used/);
+});
+
+await test("a past card's weeks: what they lost on average, and the even pace of each", async () => {
+  const half = 3.5 * 86400, ended = (a, used, at, stale) => ({ account: "m", label: "m@example.com", provider: "claude", reset_at: new Date((a + at) * 1000).toISOString(), used_percent: used, unused_percent: 100 - used, stale });
+  let stale = false;
+  const p = await loaded(live, [], undefined, (a, b) => { const r = history(a, b, { m: () => [30, 5] }, { weeks: [ended(a, 10, half + 7 * 86400, false), ended(a, 30, half, stale)] }); r.body.accounts[0].week_resets = [a + half, a + half + 7 * 86400].filter(t => t < b); r.body.weeks = r.body.weeks.filter(w => Date.parse(w.reset_at) / 1000 < b); return r; });
+  await move(p, "back");
+  assert.match(seen(p.out.find("sum-item")), /30% highest 70% expired$/);
+  // Halfway through its week when the window begins, so the even pace is at 50%, and rises.
+  const tipAt = day => { hitOf(p.out, "week:m").listeners.pointermove({ clientX: 34 + 752 / 7 * day, pointerType: "mouse" }); return tipOf(p.out, "week:m"); };
+  assert.match(tipAt(0), /50% even pace/);
+  assert.match(tipAt(2), /7[89]% even pace/);
+  stale = true;
+  setSpan(p, "month");
+  await tick(25);
+  assert.match(seen(p.out.find("sum-item")), /at most 80% expired$/, "the average of two weeks, one read long before its end");
+});
+
+await test("a request that was taken back leaves the page waiting for the next one", async () => {
+  const p = await loaded(live, [], undefined, () => new Promise(() => {})), { out } = p;
+  await move(p, "back");
+  control(p, "back").listeners.click();
+  await tick(5);
+  assert(p.pastCalls.length === 1 && p.pastCalls[0].signal.aborted);
+  assert(out.has("waiting") && out.attrs["aria-busy"] === "true" && !out.find("missing"), "still dimmed, without an error");
+  // Nobody waits longer than 30 seconds for one.
+  const q = page({ session: { "bestbefore-key": "k1" }, responses: [ok(live)], past: () => new Promise(() => {}), speed: 1000 });
+  await tick(5);
+  await move(q, "back");
+  await tick(60);
+  assert.match(seen(q.out), /Couldn't load .* The plugin didn't answer within 30 seconds\. Try again/);
+});
+
+await test("clicks that follow each other make one request, 150 ms after the last", async () => {
+  const p = await loaded(live, [], undefined, was);
+  for (let i = 0; i < 6; i++) { control(p, "back").listeners.click(); await tick(1); }
+  assert.equal(p.pastCalls.length, 0);
+  await tick(40);
+  assert.deepEqual(asks(p), [[midnightAt(-48), midnightAt(-41)]]);
+});
+
+await test("yesterday gets its date after midnight, which the charts' labels have from the start", async () => {
+  const p = await loaded(live, [{ throws: "x" }, { throws: "x" }, { throws: "x" }], undefined, was), label = () => byFk(p.out, "chart:sum").attrs["aria-label"];
+  setSpan(p, "day");
+  await move(p, "back");
+  assert.equal(shownName(p), "Yesterday");
+  assert(!/Yesterday/.test(label()) && label().includes(dateAt(days(-1))), label());
+  await later(p, 86400);
+  assert.match(shownName(p), new RegExp(dateAt(days(-1)) + "$"));
+});
+
+await test("moving in time drops the zoom and the pin, and one chart has the button to zoom out", async () => {
+  const p = await loaded(live, [], undefined, was), { out } = p, at = x => ({ clientX: x, pointerType: "mouse", button: 0 }), zoomed = () => out.findAll(n => n.has("zoomed")).length;
+  const drag = chart => { const l = hitOf(out, chart).listeners; l.pointerdown(at(200)); l.pointermove(at(400)); l.pointerup(at(400)); l.click(at(400)); };
+  await move(p, "back");
+  hitOf(out, "sum").listeners.pointermove(at(300));
+  hitOf(out, "sum").listeners.click(at(300));
+  assert.equal(out.find("pinchip").hidden, false);
+  drag("short:m");
+  assert.equal(zoomed(), 3, "all three charts");
+  assert.deepEqual(out.findAll(n => n.has("tc-zoom") && !n.hidden).map(n => n.attrs["data-fk"]), ["zoom:short:m"]);
+  // Both would still fit the week that begins a day earlier.
+  await move(p, "back", { shiftKey: true });
+  assert.deepEqual([zoomed(), out.find("pinchip").hidden], [0, true]);
+  drag("sum");
+  byFk(out, "zoom:sum").listeners.click();
+  assert.equal(zoomed(), 0);
+});
+
+await test("a redraw keeps what the viewer looks at in place", async () => {
+  const p = await loaded(live, [], undefined, was), { out, win } = p, moved = [], rect = Object.getPrototypeOf(out).getBoundingClientRect, first = out.children[0];
+  // The card is 120 px under the control's bottom, and 70 px higher after the redraw.
+  Object.getPrototypeOf(out).getBoundingClientRect = function () {
+    const base = { "week:m": 220, "short:m": 420, m: 180 }[this.attrs["data-chart"] ?? this.attrs["data-acct"]];
+    return this === p.els["#time"] ? { top: 8, bottom: 64 } : { left: 0, right: 800, width: 800, height: 100, top: (base ?? -500) - (out.children[0] === first ? 0 : 70), bottom: 0 };
+  };
+  win.scrollBy = (x, y) => { moved.push(y); win.scrollY += y; };
+  try {
+    await move(p, "back");
+    assert.deepEqual(moved, [], "nothing moves at the top of the page");
+    await move(p, "forth");
+    win.scrollY = 900;
+    moved.length = 0;
+    const now = out.children[0], real = Object.getPrototypeOf(out).getBoundingClientRect;
+    Object.getPrototypeOf(out).getBoundingClientRect = function () { const r = real.call(this); return { ...r, top: r.top + (out.children[0] === now ? 70 : 0) }; };
+    await move(p, "back");
+    assert.deepEqual(moved, [-70]);
+  } finally { Object.getPrototypeOf(out).getBoundingClientRect = rect; }
+});
+
+await test("a week that begins a moment ahead of the plugin's clock draws like any other", async () => {
+  const body = JSON.parse(JSON.stringify(ranking)), x = body.providers[0].places[0];
+  Object.assign(x, { history: [], week: { ...x.week, used_percent: 0, starts_at: new Date(Date.parse(now) + 5000).toISOString(), resets_at: at(days(7)) } });
+  const p = await loaded(body), count = q => q.out.findAll(n => n.has("card")).length;
+  assert.equal(count(p), count(await loaded(ranking)));
+  assert(svgOf(p.out, "week:" + x.id));
+});
+
+await test("an account keeps its color and line when the page opened before the plugin knew it", async () => {
+  const colors = p => p.out.findAll(n => n.has("sw-line")).map(n => [n.style["--k"], n.has("alt")]), plain = colors(await loaded(live));
+  const early = (a, b) => { const r = was(a, b); r.body.accounts.forEach(x => Object.assign(x, { listed: false, label: x.id, provider: "" })); return r; };
+  const p = await loaded(stored({ ...live, fetched_at: undefined, providers: [] }), [ok(live)], undefined, early);
+  await move(p, "back");
+  assert.match(seen(p.out.find("accounts")), /Waiting for the account list 1 account/);
+  assert(!/No longer in the pool/.test(seen(p.out)));
+  await again(p.els);
+  await move(p, "forth");
+  assert.deepEqual(colors(p), plain);
+});
+
+await test("a stretch without readings is hatched at now too, and the crosshair stops at the first and last reading", async () => {
+  const rows = []; for (let m = -days(7) + 5; m <= 0; m += 30) if (m < -days(3) || m > -days(2)) rows.push([unix(m), 40, 5]);
+  const body = stored(measuredAccount(() => 40)); body.providers[0].places[0].history = rows;
+  const p = await loaded(body), { out } = p, hatched = name => svgOf(out, name).find("xbands").children.filter(n => /h\)$/.test(n.style.fill || n.attrs.style)).length;
+  assert.deepEqual([hatched("sum"), hatched("week:m")], [1, 1]);
+  // Its words, where there is room for them, stay clear of the 50% line.
+  const [text] = svgOf(out, "week:m").findAll(n => n.has("blank")), fifty = svgOf(out, "week:m").find("grid").children.filter(n => n.has("gl") && !n.has("v")).map(n => +n.attrs.y1);
+  assert(text.textContent === "No readings" && fifty.length && fifty.every(y => Math.abs(y - text.attrs.y + 4) > 12));
+  const box = byFk(out, "chart:sum");
+  box.listeners.keydown(key("Home"));
+  assert.match(tipOf(out, "sum"), /40% Claude m/);
+  const q = await loaded(live, [], undefined, (a, b) => { const r = was(a, b); r.body.accounts[0].samples = r.body.accounts[0].samples.map(([t, ...v]) => [t + 300, ...v]); return r; });
+  await move(q, "back");
+  for (const k of ["Home", "End"]) { byFk(q.out, "chart:sum").listeners.keydown(key(k)); assert.match(tipOf(q.out, "sum"), /33% Claude m/, k); }
+});
+
+await test("texts for people: a proxy that doesn't answer, an old copy, long names", async () => {
+  const p = await loaded(live, [], undefined, () => Promise.reject(Object.assign(new Error("Failed to fetch"), { name: "TypeError" })));
+  await move(p, "back");
+  assert.match(seen(p.out), /Couldn't load .*\. The proxy didn't answer\. Try again/);
+  // A copy from another day isn't about now.
+  const local = { "cli-proxy-auth": panelKey }, plate = q => svgOf(q.out, "sum").findAll(n => n.has("pl"))[0].textContent;
+  page({ local, responses: [ok(live)] });
+  await tick();
+  skew += 864e5;
+  assert.match(plate(page({ local, responses: [new Promise(() => {})] })), /^As of /);
+  const body = JSON.parse(JSON.stringify(live));
+  body.providers[0].places[0].label = "a-very-long-shared-mailbox-of-the-whole-platform-team@example.com";
+  const names = svgOf((await loaded(body)).out, "sum").findAll(n => n.has("dlab")).map(n => n.textContent);
+  assert.deepEqual(names, ["Claude a-very-long\u2026atform-team"]);
+});
+
+await test("a window with a clock change names both zones, and Page Down keeps the time of day", async () => {
+  const p = await loaded(live, [], undefined, was), input = p.els["#time"].findAll(n => n.tagName === "input")[0];
+  input.value = "2026-11-03";
+  input.listeners.change();
+  await tick(25);
+  const [from, to] = asks(p)[0].map(t => zoneAt((t - unix(0)) / 60)), [says] = hintAt(p, "name"), [first] = tableRows(p, "week:m");
+  if (from === to) assert(says.endsWith(", " + to) && !says.includes(" " + from + " to ") && !first[0].includes(from));
+  else assert(says.endsWith(" " + to) && says.includes(" " + from + " to ") && first[0].endsWith(" " + from));
+  const box = byFk(p.out, "chart:week:m"), time = () => tipOf(p.out, "week:m").match(/^\w+, (\w+ \d+), (\d+:\d+ [AP]M)/).slice(1);
+  box.listeners.keydown(key("Home"));
+  const [day, clock] = time();
+  for (let i = 0; i < 5; i++) box.listeners.keydown(key("PageDown"));
+  assert.deepEqual([day, time()], ["Oct 28", ["Nov 2", clock]]);
 });
 
 await test("a window with a clock change in it has whole days and right ticks", async () => {

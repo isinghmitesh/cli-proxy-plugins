@@ -23,7 +23,9 @@ header{border-bottom:1px solid var(--line);padding-bottom:16px;margin-bottom:24p
 .version,#updated,.sub,.keys{font-size:13px;font-weight:400;color:var(--muted)}
 .time{position:sticky;top:8px;z-index:40;display:flex;align-items:center;flex-wrap:wrap;gap:6px 14px;margin:-12px -10px 6px;padding:7px 9px;border:1px solid transparent;border-radius:18px;transition:background .15s,box-shadow .15s}
 .time[hidden]{display:none}.time.stuck{background:color-mix(in srgb,var(--panel) 88%,transparent);border-color:var(--line);box-shadow:var(--sh);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
-[data-embedded] .time{top:66px}
+/* The Management Center's floating buttons are 24 to 76px from the top, and on a phone 12 to
+   60px. The bar shares their line where it's wide enough, and goes under them where it isn't. */
+[data-embedded] .time{top:22px}@media(max-width:900px){[data-embedded] .time{top:82px}}@media(max-width:600px){[data-embedded] .time{top:66px}}
 .seg{display:flex;flex:none;gap:2px;padding:3px;border:1px solid var(--line);border-radius:13px;background:var(--panel)}
 .seg button{display:inline-flex;align-items:center;justify-content:center;min-width:36px;height:32px;padding:0 13px;border:0;border-radius:9px;background:none}
 .seg button:hover{background:var(--bg)}.seg [aria-pressed=true],.seg [aria-pressed=true]:hover{color:var(--accent);background:var(--soft)}
@@ -34,7 +36,7 @@ header{border-bottom:1px solid var(--line);padding-bottom:16px;margin-bottom:24p
 .busy .turn .ic{opacity:0;transition:opacity 0s .3s}.busy .turn i{opacity:1;transition:opacity 0s .3s;animation:turn .8s linear infinite}@keyframes turn{to{transform:rotate(1turn)}}
 .shown>span{position:relative;display:inline-flex}.shown input{position:absolute;left:0;bottom:0;width:100%;height:100%;padding:0;border:0;opacity:0;pointer-events:none}
 .shown [data-fk=tonow]{padding:5px 12px;color:var(--accent)}.shown [hidden]{display:none}
-main{transition:opacity .15s}main:not(:empty){min-height:100vh}main.waiting{opacity:.4;pointer-events:none}
+main{transition:opacity .15s}main:not(:empty){min-height:100vh}main.waiting{opacity:.4;pointer-events:none;transition:opacity .2s .6s}
 h1,h2,h3,p{margin:0}h2{font-size:18px;font-weight:700;letter-spacing:-.35px}h3{font-size:15px}
 h2.lead{font-size:27px;letter-spacing:-.85px}.after-top{margin-top:30px}
 button,input{font:inherit;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink);padding:7px 14px;transition:border-color .15s,background .15s,color .15s}
@@ -85,6 +87,7 @@ summary{font-size:15px}details details{margin-top:12px}.choices summary{font-siz
 .tc-box svg{display:block;overflow:visible}
 .tc text{font:500 10.5px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;letter-spacing:.1px;fill:var(--muted)}
 .tc .tc-lab{font-size:11.5px;font-weight:650;fill:var(--ink);paint-order:stroke;stroke:var(--panel);stroke-width:3px;stroke-linejoin:round}
+.tc .blank{paint-order:stroke;stroke:var(--panel);stroke-width:5px;stroke-linejoin:round}
 .tc .gl{stroke:var(--grid);stroke-width:1}.tc .gl.v{stroke-dasharray:1 4;stroke:var(--axis);opacity:.7}
 .tc .ax{stroke:var(--axis);stroke-width:1}
 .tc .ref{stroke:var(--muted);stroke-width:1;stroke-dasharray:5 4;opacity:.7}
@@ -110,7 +113,7 @@ summary{font-size:15px}details details{margin-top:12px}.choices summary{font-siz
 .tip[hidden]{display:none}
 .tip .tt{font-weight:650;white-space:nowrap}.tip .ta{color:var(--tip-muted);margin-bottom:4px}
 .tip .tr{display:grid;grid-template-columns:14px auto 1fr;align-items:center;gap:7px;white-space:nowrap}
-.tip .tr b{font-size:13px}.tip .tr span{color:var(--tip-muted);white-space:normal}
+.tip .tr b{font-size:13px}.tip .tr span{color:var(--tip-muted);white-space:normal;overflow-wrap:anywhere}
 .tip .k{height:2.5px;border-radius:2px;background:var(--tip-muted)}.tip .k.dash{background:repeating-linear-gradient(90deg,var(--tip-muted) 0 4px,transparent 4px 7px)}
 .tip .k.g{background:var(--g)}.tip .k.a{background:var(--a)}.tip .k.r{background:var(--r)}
 .tip .k.dash.g{background:repeating-linear-gradient(90deg,var(--g) 0 4px,transparent 4px 7px)}.tip .k.dash.a{background:repeating-linear-gradient(90deg,var(--a) 0 4px,transparent 4px 7px)}.tip .k.dash.r{background:repeating-linear-gradient(90deg,var(--r) 0 4px,transparent 4px 7px)}
@@ -118,19 +121,21 @@ summary{font-size:15px}details details{margin-top:12px}.choices summary{font-siz
 .when:hover,.when:focus-visible{cursor:help;text-decoration:underline dotted 1px;text-underline-offset:3px}.when:focus-visible{outline-offset:1px;border-radius:3px}
 .hint{position:fixed;z-index:60;left:0;top:0;width:max-content;max-width:min(300px,calc(100vw - 16px));padding:8px 11px;border-radius:10px;background:var(--tip);color:var(--tip-ink);font-size:12.5px;font-weight:400;line-height:1.45;letter-spacing:0;text-align:left;white-space:normal;box-shadow:0 12px 30px -8px rgba(8,16,28,.45)}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-.hint[hidden]{display:none}.hint b,.hint span{display:block}.hint b{font-weight:650}.hint b+span,.hint span+span{color:var(--tip-muted)}
-.tbtn{font-size:12px;padding:3px 10px;border-radius:8px;font-weight:600;color:var(--muted)}
+.hint[hidden]{display:none}.hint b,.hint span{display:block}#hint b{font-size:inherit;font-weight:650}.hint b+span,.hint span+span{color:var(--tip-muted)}
+.tbtn{flex:none;font-size:12px;padding:3px 10px;border-radius:8px;font-weight:600;color:var(--muted);white-space:nowrap}
 .tc.as-table .tc-box{display:none}
 .tc-tablewrap{display:none;max-height:260px;overflow:auto}
 .tc.as-table .tc-tablewrap{display:block}
 .tc-table{width:100%;border-collapse:collapse;font-size:12.5px}
 .tc-table th,.tc-table td{text-align:right;padding:4px 8px;border-top:1px solid var(--line);white-space:nowrap}
 .tc-table th:first-child,.tc-table td:first-child{text-align:left}
+.tc-table th:not(:first-child),.tc-table td:last-child{white-space:normal}.tc-table th{vertical-align:bottom}
+.tc-table th:last-child,.tc-table td:last-child{min-width:130px;padding-left:20px;text-align:left}
 .tc-table thead th{color:var(--muted);font-weight:600;border-top:0;position:sticky;top:0;background:var(--panel)}
 .prov-h{display:flex;align-items:baseline;gap:10px;margin-top:22px}
 .prov-h h3{font-size:17px}
 .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,500px),1fr));gap:14px;margin-top:10px}
-.card{display:flex;flex-direction:column;scroll-margin-top:96px}
+.card{display:flex;flex-direction:column}
 .card.next{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset,0 22px 44px -28px var(--accent),var(--sh)}
 .card-h{display:flex;justify-content:space-between;align-items:flex-start;gap:8px 12px;flex-wrap:wrap}
 .card-h .who b{font-size:16px}
@@ -206,7 +211,7 @@ summary{font-size:15px}details details{margin-top:12px}.choices summary{font-siz
 .eye .ic{width:16px;height:16px;stroke-width:1.7}
 .about .pop{position:absolute;z-index:30;top:100%;left:-6px;margin-top:6px;width:max-content;max-width:min(360px,82vw);padding:11px 13px;border:1px solid var(--line);border-radius:14px;background:var(--panel);color:var(--ink);box-shadow:0 18px 44px -10px rgba(8,16,28,.35);display:none;text-align:left}
 .about .pop::before{content:"";position:absolute;left:0;right:0;top:-8px;height:8px}
-.about:hover .pop,.eye:focus-visible+.pop,.pop:focus-within,.about.open .pop{display:block;animation:pop .12s ease-out}@keyframes pop{from{opacity:0}}
+.about:hover .pop,.about.linger .pop,.eye:focus-visible+.pop,.pop:focus-within,.about.open .pop{display:block;animation:pop .12s ease-out}@keyframes pop{from{opacity:0}}
 .pop p+p,.pop p+div,.pop div+p{margin-top:7px}
 .pop .keys,.pop .statuskey{flex-direction:column;align-items:flex-start;gap:5px;margin-top:9px;font-size:12.5px}
 .name-row .about{margin-left:-4px}
@@ -379,6 +384,12 @@ function about(topic, ...body) {
   };
   b.addEventListener("pointerenter", place);
   b.addEventListener("focus", place);
+  // It stays for a moment, because the way to it can cross what's beside it.
+  w.addEventListener("pointerleave", e => {
+    if (e.pointerType !== "mouse") return;
+    w.classList.add("linger");
+    setTimeout(() => w.classList.remove("linger"), 400);
+  });
   b.addEventListener("click", () => { w.classList.toggle("open"); place(); });
   return w;
 }
@@ -447,6 +458,11 @@ function timeOf(m) {
   e._moment = m;
   return hint(e, now => [inFull(m, now), m.what + ", " + away(m.at, now) + (m.note ? ". " + m.note : "")]);
 }
+// A name that shows in full when it's cut off.
+function cutName(name) {
+  const b = bold(name);
+  return hint(b, () => b.scrollWidth > b.clientWidth ? [name] : []);
+}
 // The tooltip of a text with moments in it: each one in full, then the text.
 const explain = text => now => [...moments(text).map(m => inFull(m, now)), words(text, now)];
 // Rewrites each time whose text has changed, and the open tooltip.
@@ -471,16 +487,18 @@ function showHint() {
   if (box._said !== lines.join("|")) box.replaceChildren(...lines.map((s, i) => el(i || lines.length < 2 ? "span" : "b", "", s)));
   box._said = lines.join("|");
   box.hidden = false;
-  // Above its text, or below it when there is no room, and always inside the window.
-  const r = hinted.getBoundingClientRect(), w = box.offsetWidth, above = r.top - box.offsetHeight - 7;
+  // Above its text, or below it when there is no room, and always inside the window. One
+  // that belongs to the time control stays off all of it, so it never covers the arrows.
+  const r = hinted.getBoundingClientRect(), off = (hinted.closest("#time") || hinted).getBoundingClientRect(), w = box.offsetWidth, above = off.top - box.offsetHeight - 7;
   const vw = document.documentElement.clientWidth || window.innerWidth;
   box.style.left = Math.max(8, Math.min(vw - w - 8, (r.left + r.right - w) / 2)) + "px";
-  box.style.top = (above >= 4 ? above : r.bottom + 7) + "px";
+  box.style.top = (above >= 4 ? above : off.bottom + 7) + "px";
 }
 function openHint(e, by) {
   clearTimeout(hintTimer);
   if (e === hinted) return;
   closeHint();
+  if (!e._hint(serverNow()).some(Boolean)) return;
   hinted = e;
   hintBy = by;
   // Inside an explanation, so pointing at the tooltip doesn't close that.
@@ -909,7 +927,7 @@ function zoomTo(fig, a, b, t) {
   if (a == null) delete ui.zoom[key];
   else {
     const half = Math.max(minSpan(spec), b - a) / 2, mid = Math.max(f0 + half, Math.min(f1 - half, (a + b) / 2));
-    ui.zoom[key] = [mid - half, mid + half];
+    ui.zoom[key] = Object.assign([mid - half, mid + half], { by: spec.name });
   }
   if (fig._hover) fig._hover.hide();
   for (const f of document.querySelectorAll("#out [data-chart]")) if (zoomKey(f._spec) === key) { f._w = 0; f._draw(); }
@@ -922,6 +940,8 @@ function sameTime(t, days) {
 }
 // About how wide a text is, which is enough to keep labels apart.
 const wide = (s, px = 10.5) => s.length * px * .58;
+// A long name beside a line loses its middle, because names often differ only at the end.
+const clipped = s => s.length > 30 ? s.slice(0, 18) + "\u2026" + s.slice(-11) : s;
 // Where a value beside its dot can go, and a name at the end of its line: [dx, dy, anchor].
 const BESIDE = [[9, -8, "start"], [-9, -8, "end"], [9, 18, "start"], [-9, 18, "end"], [0, -13, "middle"], [0, 23, "middle"], [11, 4, "start"], [-11, 4, "end"], [9, -22, "start"], [-9, -22, "end"], [9, 32, "start"], [-9, 32, "end"]];
 const ATEND = [[9, 4, "start"], [9, -9, "start"], [9, 17, "start"], [-8, -9, "end"], [9, -23, "start"], [32, -9, "start"], [32, -23, "start"], [-8, -23, "end"], [58, -9, "start"], [58, -23, "start"], ...[20, 33, 46, 59, 72, 85].flatMap(dy => [[-8, dy, "end"], [9, dy, "start"]])];
@@ -935,11 +955,12 @@ function drawTime(fig, box, tip, spec) {
   const pad = Object.assign({ l: 36, r: 14, t: 12, b: 24 }, spec.pad || {});
   const zoom = zoomOf(spec);
   fig.classList.toggle("zoomed", !!zoom);
-  fig._unzoom.hidden = !zoom;
+  // Charts that zoom together have one button, on the chart that was dragged.
+  fig._unzoom.hidden = !zoom || ui.zoom[zoomKey(spec)].by !== spec.name;
   const [x0, x1] = zoom || spec.x, [y0, y1] = spec.y || [0, 100];
   // Lines that run to the right edge have their names in a margin beside it, where the
   // chart is wide enough.
-  const names = spec.names ? spec.names(x0, x1) : [], beside = W >= 720 ? names.filter(m => m.edge) : [];
+  const names = spec.names ? spec.names(x0, x1).map(m => ({ ...m, text: clipped(m.text) })) : [], beside = W >= 620 ? names.filter(m => m.edge) : [];
   if (beside.length) pad.r = Math.max(...beside.map(m => wide(m.text))) + 30;
   const inX = t => t >= x0 && t <= x1;
   const pw = W - pad.l - pad.r, ph = HH - pad.t - pad.b;
@@ -973,12 +994,13 @@ function drawTime(fig, box, tip, spec) {
   const clip = id + "c";
   defs.append(S("clipPath", { id: clip }, S("rect", { x: pad.l, y: 0, width: pw, height: HH })));
   const layer = (cls, clipped) => { const g = S("g", { class: cls, "clip-path": clipped ? "url(#" + clip + ")" : null }); svg.append(g); return g; };
-  const L = { xb: layer("xbands", 1), bands: layer("bands"), grid: layer("grid"), area: layer("areas", 1), ref: layer("refs", 1), line: layer("lines", 1), mark: layer("marks", 1), lab: layer("labels") };
+  const L = { xb: layer("xbands", 1), bands: layer("bands"), grid: layer("grid"), blank: layer("blanks", 1), area: layer("areas", 1), ref: layer("refs", 1), line: layer("lines", 1), mark: layer("marks", 1), lab: layer("labels") };
 
   for (const b of spec.xbands || []) {
     const a = X(Math.max(x0, b.from)), c = X(Math.min(x1, b.to));
     if (c > a) L.xb.append(S("rect", { x: a, y: pad.t, width: c - a, height: ph, style: "fill:url(#" + (b.hatch ? hatch + ")" : ahead + ");opacity:" + (b.op ?? 0.55)) }));
-    if (b.label && c - a > 60) L.xb.append(S("text", { x: (a + c) / 2, y: pad.t + ph / 2 + 4, "text-anchor": "middle" }, b.label));
+    // Halfway between the axis and the 50% line, which would strike it through.
+    if (b.label && c - a > Math.max(60, wide(b.label))) L.blank.append(S("text", { x: (a + c) / 2, y: pad.t + ph * .75 + 4, "text-anchor": "middle", class: "blank" }, b.label));
   }
   for (const b of spec.bands || []) {
     const top = Y(Math.min(y1, b.to)), bot = Y(b.from);
@@ -1175,8 +1197,8 @@ function winStatus(w, gate) {
 let spend;
 // With less use than this to go by, the price of one percent is too rough to show.
 const MIN_GAIN = 5;
-const MONEY = "Dollars are at API prices. One percent of a week is worth what Fair Share counted for the account this week, divided by the percent it used in the same time. Use outside this proxy makes it read low.";
-const dollars = (v, most) => v < 1 ? "under $1" : (most ? "up to about $" : "about $") + Math.round(v).toLocaleString("en-US");
+const MONEY = "Dollars are at API prices, going by what Fair Share counted for the account this week. Use outside this proxy makes them read low.";
+const dollars = (v, how = "about") => v < 1 ? "under $1" : how + " $" + Math.round(v).toLocaleString("en-US");
 // The cost of one percent of an account's week, or null when it isn't known.
 // Cost and use both count from the start of the week, its last refill or the
 // start of Fair Share's complete records, whichever is latest. The costs are
@@ -1346,14 +1368,15 @@ const COLORS = [1, 2, 3, 4, 5, 6, 7, 8].map(i => "var(--c" + i + ")");
 // Colors follow the account, not its rank: providers in the API's order, then
 // priority, then ID. An account without a weekly reading never draws a line, so it
 // doesn't take one. From the ninth account on they come again, with a dashed line.
-// Accounts that have left the pool take the next ones, in the order the page met them.
+// Accounts that have left the pool take the next ones, in the order the page met them. One
+// that the page met before the plugin knew its accounts counts once.
 const left = [];
 function identities(d) {
   const ids = new Map();
   ids.alt = new Set();
   d.providers.filter(p => p.quota_supported)
     .flatMap(p => all(p).filter(x => x.week).sort((a, b) => (b.priority || 0) - (a.priority || 0) || String(a.id).localeCompare(String(b.id))))
-    .map(x => x.id).concat(left)
+    .map(x => x.id).concat(left).filter((id, i, all) => all.indexOf(id) === i)
     .forEach((id, i) => { ids.set(id, COLORS[i % COLORS.length]); if (i >= COLORS.length) ids.alt.add(id); });
   return ids;
 }
@@ -1374,6 +1397,8 @@ const glide = () => typeof matchMedia === "function" && matchMedia("(prefers-red
 function jump(id) {
   const target = [...document.querySelectorAll(".accounts [data-acct]")].find(e => e.dataset.acct === id);
   if (!target) return;
+  // Clear of the time control, which is two lines high on a phone.
+  target.style.scrollMarginTop = (parseFloat(getComputedStyle($("#time")).top) || 0) + $("#time").offsetHeight + 12 + "px";
   target.scrollIntoView({ behavior: glide(), block: "start" });
   target.focus({ preventScroll: true });
   target.classList.remove("flash");
@@ -1442,15 +1467,17 @@ function lineOf(ctx, p, x) {
   return { p, x, w, run, id: x.id, group: brand(p.provider), label: x.label, color: ctx.ids.get(x.id) || "var(--muted)", alt: ctx.ids.alt.has(x.id), name, pts, proj, first: (known[0] || [now])[0], endV, loss, losing, segs, gems, coming, ended: [],
     past: peaks(pts, g7, name), used: w.missing_use || w.used_percent == null ? null : w.used_percent, tag: { t: at, v: valueAt(at) ?? 0 }, valueAt, says, missing };
 }
-// A chart's table: a row for each of some round moments, and for each event with its
-// text. valuesAt gives a moment's cells, or null to leave the row out.
-function rowsOf(times, events, valuesAt, now) {
-  const at = new Map(times.map(t => [t, []]));
+// A chart's table from x0 to x1: a row for each of some round moments, and for each event
+// with its text. valuesAt gives a moment's cells, or null to leave the row out. The time
+// zone is in the head, or in each row when the clocks change in between.
+function tableFrom(x0, x1, [time, ...cols], times, events, valuesAt, now) {
+  const at = new Map(times.map(t => [t, []])), one = zoneName(x0) === zoneName(x1);
   for (const e of events) at.set(e.t, [...(at.get(e.t) || []), e.text]);
-  return [...at].sort((a, b) => a[0] - b[0]).flatMap(([t, texts]) => {
+  const rows = [...at].sort((a, b) => a[0] - b[0]).flatMap(([t, texts]) => {
     const cells = valuesAt(t, texts.length > 0);
-    return cells ? [[longWhen(t), ...cells, [...(t > now ? ["projected"] : []), ...texts].join(", ")]] : [];
+    return cells ? [[longWhen(t) + (one ? "" : " " + zoneName(t)), ...cells, [...(t > now ? ["projected"] : []), ...texts].join(", ")]] : [];
   });
+  return { cols: [time + (one ? ", " + zoneName(x0) : ""), ...cols, "Note"], rows };
 }
 // What a week lost, in percent. A zero is left out of the JSON.
 const lostOf = w => w.unused_percent ?? 100 - (w.used_percent ?? 0);
@@ -1472,6 +1499,8 @@ function silences(pts, x0, x1, since) {
 // Where two lists of such times overlap.
 const overlap = (a, b) => a.flatMap(p => b.map(q => ({ from: Math.max(p.from, q.from), to: Math.min(p.to, q.to), label: q.label })).filter(q => q.to > q.from));
 const hatched = list => list.map(q => ({ ...q, hatch: true }));
+// The same at now, where a chart has its own words for the time before its first reading.
+const gapsIn = (pts, x0, now) => silences(pts, x0, now, 0).filter(q => q.from > x0);
 // One account's line in a past time: what was measured, and the weeks that ended.
 function pastLine(ctx, a) {
   const g7 = ctx.d.rules.gate_7d, name = ctx.names.get(a.id), hist = rowsAsPoints(a.samples), pts = hist.map(q => [q.t, q.w]), shorts = hist.map(q => [q.t, q.s]), known = pts.filter(q => q[1] != null);
@@ -1482,7 +1511,8 @@ function pastLine(ctx, a) {
     coming: a.week_resets.map(t => ({ t: t * 1000, text: name + (atEnd(weeks, t * 1000) ? " resets" : " starts a new week") })), past: peaks(pts, g7, name), used: null, tag: { t, v }, top: Math.max(...known.map(q => q[1])), quiet: silences(pts, ctx.from, ctx.to, since),
     ended: weeks.map(w => ({ t: ms(w.reset_at), v: w.used_percent ?? 0, lost: lostOf(w) })), valueAt: t => interp(pts, t), says: saysOf(segs, shorts, Infinity), missing: t => t < since ? "No data yet" : "No reading" };
 }
-const groupOf = a => a.listed ? brand(a.provider) : "No longer in the pool";
+// Before its first account list the plugin knows nobody, so then no account is called gone.
+const groupOf = a => a.listed ? brand(a.provider) : a.early ? "Waiting for the account list" : "No longer in the pool";
 const weeksOf = (h, a) => h.weeks.filter(w => w.account === a.id);
 // Whether a week ran its course until t. A banked reset can start a new one early instead.
 const atEnd = (weeks, t) => weeks.some(w => Math.abs(ms(w.reset_at) - t) < H);
@@ -1506,10 +1536,12 @@ function weekUse(ctx) {
   }
   const first = Math.min(...lines.map(l => l.first)), coming = lines.flatMap(l => l.coming);
   const events = [...(past ? [] : [{ t: now, text: "now" }]), ...coming, ...lines.flatMap(l => l.past)].filter(e => e.t >= x0 && e.t <= x1);
-  // The crosshair moves by 10 minutes behind now and by half hours ahead of it.
-  const snaps = [now, ...events.map(e => e.t)];
-  for (let t = Math.ceil(x0 / (10 * M)) * 10 * M; t < now; t += 10 * M) snaps.push(t);
-  for (let t = Math.ceil(now / (30 * M)) * 30 * M; t <= x1; t += 30 * M) snaps.push(t);
+  // The crosshair moves by 10 minutes behind now and by half hours ahead of it. The first
+  // reading is a few minutes inside the chart and so is the last past one, and it stops there.
+  const near = 90 * M, starts = lines.map(l => l.first).filter(t => t - x0 < near), stops = past ? lines.map(l => l.tag.t).filter(t => x1 - t < near) : [];
+  const begin = starts.length ? Math.max(...starts) : x0, stop = stops.length ? Math.min(...stops) : now, snaps = [begin, stop, ...events.map(e => e.t)];
+  for (let t = Math.ceil(begin / (10 * M)) * 10 * M; t < stop; t += 10 * M) snaps.push(t);
+  for (let t = Math.ceil(now / (30 * M)) * 30 * M; t <= x1 && !past; t += 30 * M) snaps.push(t);
   const series_ = [], dots = [];
   for (const l of lines) {
     series_.push(...measured(l.pts, l.w, d, { color: l.color, key: l.id, area: "ar", alt: l.alt }), { pts: l.proj, color: l.color, key: l.id, dash: true });
@@ -1535,7 +1567,7 @@ function weekUse(ctx) {
     name: "sum", zoomKey: past ? "past" : null, cls: "sumc", height: tall, pad: { l: 34, r: 14, t: over, b: under }, x: [x0, x1], y: [0, 100], yTicks: [0, 50],
     bands: [{ from: g7 - WARN, to: g7, lv: "a", op: .1 }, { from: g7, to: 100, lv: "r", op: .16 }],
     // In the past, the times no account has a reading for are hatched.
-    xbands: past ? hatched(lines.map(l => l.quiet).reduce(overlap)) : [{ from: now, to: x1, op: .5 }].concat(first > x0 + 90 * M ? [{ from: x0, to: first, hatch: true, label: ctx.missing || "No data before " + shortDay(first) }] : []),
+    xbands: past ? hatched(lines.map(l => l.quiet).reduce(overlap)) : [{ from: now, to: x1, op: .5 }].concat(first > x0 + 90 * M ? [{ from: x0, to: first, hatch: true, label: ctx.missing || "No data before " + shortDay(first) }] : [], hatched(lines.map(l => silences(l.pts, x0, now, 0)).reduce(overlap)).filter(q => q.from >= first)),
     refs: [{ y: g7, label: g7 + "%", lx: 28, anchor: "end", ly: 3.5 }],
     vrefs: past ? [] : [{ t: now, label: ctx.nowText }],
     series: series_, dots,
@@ -1560,7 +1592,7 @@ function weekUse(ctx) {
     hoverDots: t => lines.map(l => { const v = l.valueAt(t); return v == null ? null : { v, color: l.color, key: l.id }; }).filter(Boolean),
     onDraw: () => paint(),
     label: "Weekly use of every subscription" + (past ? ". " : " in use. ") + ctx.spanText + ". " + lines.map(l => l.name + ": " + ends(l)).join(". ") + ".",
-    table: { cols: ["Time, " + zoneName(now), ...lines.map(l => l.name), "Note"], rows: rowsOf(hourTicks(x0, x1, x1 - x0 > 15 * D ? 1440 : x1 - x0 > 3 * D ? 720 : 120), events, cells, now) },
+    table: tableFrom(x0, x1, ["Time", ...lines.map(l => l.name)], hourTicks(x0, x1, x1 - x0 > 15 * D ? 1440 : x1 - x0 > 3 * D ? 720 : 120), events, cells, now),
   });
   fig.style.setProperty("--list", tall + "px");
   // Picking accounts brings their lines forward and fades the others.
@@ -1656,18 +1688,19 @@ function weekUse(ctx) {
     el("span", "", el("i", "losek"), past ? "Expired unused" : "Expires unused at this pace"),
     el("span", "", el("i", "lanek", el("b"), el("b"), el("b")), "Status strips, one per account: on track, near a gate, held back"),
     lines.some(l => l.gems.length) ? el("span", "", el("i", "gemk"), "A banked reset expires") : null);
-  const use = "Hover the chart for every account at one moment, click to pin it, and drag across it to zoom in. Double-click or press Reset zoom to see the whole range. Pick an account below the chart to bring its line forward, and hold Shift to compare several.";
+  // The key comes first, because it's what most viewers open this for.
   const says = past ? [
-    "One line per account, as the plugin measured it at the time. A line falls to zero when the week resets, and the bar above that point is quota that expired unused.",
     "The gates are today's settings. The plugin doesn't record what they were before.",
-    lines.some(l => l.ended.some(e => e.lost > 0) && ctx.worth.get(l.id)) ? MONEY : null, use + " The charts of the accounts follow this one.",
+    lines.some(l => l.ended.some(e => e.lost > 0) && ctx.worth.get(l.id)) ? MONEY : null,
+    "Drag across a chart to zoom in on all of them, and click to pin a moment. Shift-click compares accounts.",
   ] : [
-    "One line per subscription in use, measured up to now and going on at the current pace. Each line ends at its weekly reset, and the bar above that point is quota that expires unused.",
-    "Pace is use over the last 24 hours. In a week's last day, it's use over as much time as is left, and at least the last hour. An account's card turns purple when more than " + LOSS + "% of its week expires within a day.",
-    lines.some(l => l.loss && l.loss.worth) ? MONEY : null, use + " The numbers are the order in which each provider's accounts get new sessions.",
+    "Pace is use over the last 24 hours, or over the time that's left on a week's last day.",
+    lines.some(l => l.loss && l.loss.worth) ? MONEY : null,
+    "Drag across the chart to zoom in, and click to pin a moment. Shift-click compares accounts.",
   ];
-  sec.append(div("sum-head", titled("h2", "", "Weekly use", about("weekly use", ...says, keys)), div("row", chip, tableButton(fig, "sum", "Weekly use"))), fig, order);
+  sec.append(div("sum-head", titled("h2", "", "Weekly use", about("weekly use", keys, ...says)), div("row", chip, tableButton(fig, "sum", "Weekly use"))), fig);
   if (ctx.failed) sec.append(couldnt(ctx.failed));
+  sec.append(order);
   if (idle.length) sec.append(div("sum-idle", "Not in use: " + idle.map(e => brand(e.p.provider) + " " + e.x.label + (e.x.week?.running ? "" : ", no week running")).join("; ") + "."));
   return sec;
 }
@@ -1701,7 +1734,9 @@ function pastItem(ctx, l) {
   top.style.background = l.color;
   gate.style.left = "calc(" + ctx.d.rules.gate_7d + "% - 1px)";
   bar.append(top, gate);
-  const gone = lost > 0 ? fmt.pct(lost / n) + " expired" + (price ? ", " + dollars(lost * price) : "") : n ? "nothing expired" : "no week ended";
+  // One whose last reading was long before its reset may have lost less.
+  const most = l.weeks.some(w => w.stale);
+  const gone = lost > 0 ? (most ? "at most " : "") + fmt.pct(lost / n) + " expired" + (price ? ", " + dollars(lost * price, most ? "up to about" : undefined) : "") : n ? "nothing expired" : "no week ended";
   const says = div("n" + (lost > 0 ? " gone" : ""), gone);
   return [
     div("t", swatch(ctx.ids, l.id), hint(bold(l.label), () => [l.label, l.group])),
@@ -1726,9 +1761,9 @@ function expiredPanel(ctx) {
   }
   const worth = worthOf(d);
   const rows = weeks.map(w => {
-    const name = w.label || w.account, use = w.used_percent ?? 0, lost = lostOf(w), money = lost > 0 && worth.get(w.account) ? ", " + dollars(lost * worth.get(w.account), w.stale) : "";
+    const name = w.label || w.account, use = w.used_percent ?? 0, lost = lostOf(w), money = lost > 0 && worth.get(w.account) ? ", " + dollars(lost * worth.get(w.account), w.stale ? "up to about" : undefined) : "";
     const ended = moment(w.reset_at, shortDay, "The week ended", { note: w.read_at ? "Last reading " + longWhen(w.read_at) + ", " + duration(ms(w.reset_at) - ms(w.read_at)) + " before the reset." : "" });
-    return expiredRow([div("nm", swatch(ids, w.account), hint(bold(name), () => [name])), sub(w.provider ? brand(w.provider) + " · ended " : "Ended ", ended)],
+    return expiredRow([div("nm", swatch(ids, w.account), cutName(name)), sub(w.provider ? brand(w.provider) + " · ended " : "Ended ", ended)],
       name + ", week ended " + exact(w.reset_at), use, lost, (w.stale ? "At most " : "") + fmt.pct(lost) + " expired" + money, ids.get(w.account));
   });
   fill(sec, div("sum-head", titled("h2", "", "Expired unused", about("expired quota",
@@ -1757,7 +1792,7 @@ function expiredTotal(weeks, worth) {
   const n = weeks.length, gone = weeks.filter(w => lostOf(w) > 0), paid = gone.filter(w => worth.get(w.account));
   if (n < 2) return null;
   const lost = weeks.reduce((sum, w) => sum + lostOf(w), 0) / n, money = paid.reduce((sum, w) => sum + lostOf(w) * worth.get(w.account), 0);
-  const says = fmt.pct(lost) + " expired" + (money ? ", " + (paid.length < gone.length ? "at least " : "") + dollars(money) : "");
+  const says = fmt.pct(lost) + " expired" + (money ? ", " + dollars(money, paid.length < gone.length ? "at least" : "about") : "");
   const row = expiredRow([bold("All " + n + " weeks"), sub("Since ", moment(Math.min(...weeks.map(w => ms(w.reset_at))), shortDay, "The first of these weeks ended"))], "All " + n + " weeks", 100 - lost, lost, says);
   row.classList.add("total");
   return row;
@@ -1823,7 +1858,7 @@ function resetsPanel(ctx) {
       say.append(div("rs-worth", bar, "Adds " + q.worth_percent + "% of a week" + (more ? ", up to " + q.best_worth_percent + "%" : "")));
     }
     const kind = sub(brand(p.provider) + (q.label ? " · " + q.label.replace(/\s*\([^)]*\)$/, "") : ""));
-    const row = div("rs-row", div("rs-who", div("nm", swatch(ids, x.id), hint(bold(x.label), () => [x.label])), q.label ? hint(kind, () => [q.label]) : kind), track, say);
+    const row = div("rs-row", div("rs-who", div("nm", swatch(ids, x.id), cutName(x.label)), q.label ? hint(kind, () => [q.label]) : kind), track, say);
     row.dataset.action = q.action;
     row.style.setProperty("--k", ids.get(x.id) || "var(--muted)");
     track.setAttribute("role", "img");
@@ -1853,7 +1888,8 @@ function weekChart(ctx, x) {
   if (!w.running && !over) return none(w.used_percent || w.blocked || w.missing_use ? "The weekly reset time is unknown." : "No weekly window is running. One starts on the next request.");
   if (!over && w.missing_use) return none("The weekly window resets ", weekEnds(w, clock), ". Its use is unknown.");
   if (!over && !w.starts_at) return none(w.used_percent + "% used. The weekly window resets ", weekEnds(w, clock), ".");
-  const p = over ? null : pace(w, now), { start, end } = over || p, until = Math.min(now, end);
+  // A week can begin a moment ahead of the plugin's clock.
+  const p = over ? null : pace(w, now), { start, end } = over || { start: Math.min(p.start, now), end: p.end }, until = Math.min(now, end);
   const hist = readings(x, d).filter(q => q.t >= start && q.t < end).map(q => [q.t, q.w]);
   const full = hist[0][0] - start <= gapOf(d);
   if (full) hist.unshift([start, 0]);
@@ -1887,7 +1923,7 @@ function weekChart(ctx, x) {
   const fig = timeChart({
     name, height: 196, pad: { l: 34, r: 14, t: 20, b: 22 }, x: [start, end], y: [0, 100], yTicks: [0, 50],
     bands: gateBands(gate),
-    xbands: (over ? [] : [{ from: now, to: end, op: .5 }]).concat(full ? [] : [{ from: start, to: hist[0][0], hatch: true, label: "No data before " + shortDay(hist[0][0]) }]),
+    xbands: (over ? [] : [{ from: now, to: end, op: .5 }]).concat(full ? [] : [{ from: start, to: hist[0][0], hatch: true, label: "No data before " + shortDay(hist[0][0]) }], hatched(gapsIn(hist, start, until))),
     refs: [{ y: gate, label: gate + "%", lx: 28, anchor: "end", ly: 3.5 }, { cls: "pace", from: start, to: end, y0: 0, y1: 100 }],
     vrefs: marks,
     series: [...(over ? [{ pts: hist, gate, area: true }] : measured(hist, w, d, { gate, area: true })), { pts: proj, gate, dash: true }],
@@ -1906,7 +1942,7 @@ function weekChart(ctx, x) {
     },
     hoverDots: t => [{ v: valueAt(t), lv: levelOf(valueAt(t), gate) }],
     label: x.label + (over ? ", last week: " + fmt.pct(used) + " used when it ended " + exact(end) : ", this week: " + used + "% used, " + (endV != null ? Math.round(endV) + "% projected at the reset " : "resets ") + exact(end)) + (gateAt ? ", reaching the " + gate + "% gate about " + exact(gateAt) : "") + (due ? ", with a banked reset to use by " + exact(due.use_by) : "") + ".",
-    table: { cols: ["Time, " + zoneName(now), "Used", "Even pace", "Note"], rows: rowsOf(hourTicks(start, end, 360), events, cells, now) },
+    table: tableFrom(start, end, ["Time", "Used", "Even pace"], hourTicks(start, end, 360), events, cells, now),
   });
   return { el: fig, over, btn: tableButton(fig, name, x.label + ", " + (over ? "last week" : "this week") + ",") };
 }
@@ -1929,7 +1965,7 @@ function shortChart(ctx, x) {
   const fig = timeChart({
     name, zoomKey: "short", height: 118, pad: { l: 34, r: 14, t: 10, b: 22 }, x: [x0, x1], y: [0, 100], yTicks: [0, 50],
     bands: gateBands(gate),
-    xbands: [{ from: now, to: x1, op: .5 }].concat(first > x0 + 30 * M ? [{ from: x0, to: first, hatch: true, label: "No data before " + shortDay(first) }] : []),
+    xbands: [{ from: now, to: x1, op: .5 }].concat(first > x0 + 30 * M ? [{ from: x0, to: first, hatch: true, label: "No data before " + shortDay(first) }] : [], hatched(gapsIn(hist, x0, now))),
     marks: [{ at: now, label: ctx.nowText, cls: "nowlab", must: true }].concat(p ? [{ at: p.end, label: fmt.time(p.end), cls: "rstlab", must: true }] : []),
     refs: [{ y: gate, label: gate + "%", lx: 28, anchor: "end", ly: 3.5 }],
     vrefs: [{ t: now }].concat(p ? [{ t: p.end, cls: "endl" }] : []),
@@ -1946,7 +1982,7 @@ function shortChart(ctx, x) {
     },
     hoverDots: t => { const v = valueAt(t); return [{ v, lv: levelOf(v, gate), label: fmt.pct(v) }]; },
     label: x.label + ", 5-hour windows over the last 24 hours" + (s && s.running ? ". Now " + s.used_percent + "%, " + (gateAt ? "reaches the " + gate + "% gate about " + exact(gateAt) + ", " : "") + "resets " + exact(s.resets_at) : "") + ".",
-    table: { cols: ["Time, " + zoneName(now), "Used", "Note"], rows: rowsOf(hourTicks(x0, x1, 60), events, cells, now) },
+    table: tableFrom(x0, x1, ["Time", "Used"], hourTicks(x0, x1, 60), events, cells, now),
   });
   return { el: fig, btn: tableButton(fig, name, x.label + ", 5-hour windows") };
 }
@@ -2060,7 +2096,8 @@ function pastChart(ctx, a, week) {
     },
     hoverDots: t => { const v = valueAt(t); return [{ v, lv: levelOf(v, gate), label: fmt.pct(v) }]; },
     label: a.label + (week ? ", weekly use. " : ", 5-hour windows. ") + ctx.spanText + ". Highest " + fmt.pct(top) + (held ? ", " + duration(held) + " at the gate" : "") + ended.map(e => ", " + fmt.pct(e.v) + " used at the reset " + exact(e.t)).join("") + ".",
-    table: { cols: ["Time, " + zoneName(x1), "Used", "Note"], rows: rowsOf(hourTicks(x0, x1, x1 - x0 > 15 * D ? 1440 : x1 - x0 > 3 * D ? 360 : 60), events, cells, Infinity) },
+    // A row for each step of a month's 5-hour chart, so its highest is in the table too.
+    table: tableFrom(x0, x1, steps ? ["6 hours from", "Highest"] : ["Time", "Used"], hourTicks(x0, x1 - (steps ? 1 : 0), x1 - x0 > 15 * D && week ? 1440 : x1 - x0 > 3 * D ? 360 : 60), events, cells, Infinity),
   });
   return { el: fig, btn: tableButton(fig, name, a.label + ", " + (week ? "weekly use" : "5-hour windows")), says: el("span", "", el("strong", "", fmt.pct(top) + " highest"), held ? " · " + duration(held) + " at the gate" : "") };
 }
@@ -2070,7 +2107,7 @@ function pastCard(ctx, a) {
   c.dataset.fk = "acct:" + a.id;
   c.tabIndex = -1;
   return fill(c,
-    div("card-h", div("who", el("span", "nm", ctx.drawn.has(a.id) ? swatch(ctx.ids, a.id) : null, bold(a.label)), sub(a.listed ? brand(a.provider) : "No longer in the pool"))),
+    div("card-h", div("who", el("span", "nm", ctx.drawn.has(a.id) ? swatch(ctx.ids, a.id) : null, bold(a.label)), sub(groupOf(a)))),
     div("chart-h", bold("Weekly use"), div("rt", week.says, week.btn)), week.el,
     div("chart-h", bold("5-hour windows" + (ctx.to - ctx.from > 15 * D ? ", highest in each 6 hours" : "")), div("rt", short.says, short.btn)), short.el);
 }
@@ -2174,15 +2211,19 @@ function dateName(t, now, weekday) {
   if (d.getFullYear() !== new Date(now).getFullYear()) o.year = "numeric";
   return d.toLocaleDateString(undefined, o);
 }
-function windowName(w, now) {
+// dated names yesterday by its date, for a text that stays past midnight.
+function windowName(w, now, dated) {
   if (w.end == null) return LIVE[w.span];
   const [from] = bounds(w, now), last = midnight(w.end, -1);
-  if (w.span === "day") return from === midnight(now, -1) ? "Yesterday" : dateName(from, now, true);
+  if (w.span === "day") return from === midnight(now, -1) && !dated ? "Yesterday" : dateName(from, now, true);
   return dateName(from, now) + " to " + dateName(last, now);
 }
-// The exact ends and the zone they are in.
+// The exact ends and the zone they are in, or each one's when the clocks change in between.
 const windowEnds = (w, now) => w.end == null ? nowBounds(w.span, now) : bounds(w, now);
-const windowExact = (w, now) => { const [from, to] = windowEnds(w, now); return longWhen(from) + " to " + longWhen(to) + ", " + zoneName(to); };
+function windowExact(w, now) {
+  const [from, to] = windowEnds(w, now), a = zoneName(from), b = zoneName(to);
+  return longWhen(from) + (a === b ? "" : " " + a) + " to " + longWhen(to) + (a === b ? ", " : " ") + b;
+}
 // What an input of type date holds.
 const dateValue = t => { const d = new Date(t), two = n => String(n).padStart(2, "0"); return d.getFullYear() + "-" + two(d.getMonth() + 1) + "-" + two(d.getDate()); };
 
@@ -2326,15 +2367,37 @@ function draw() {
   else if (got) renderPast(got);
   else if (failed) replace(out => out.append(el("section", "panel", el("h2", "", "Weekly use"), couldnt(failed))));
 }
+// The page's parts by name, in order. The charts and cards have the same names at now and
+// in the past.
+function parts() {
+  return [...document.querySelectorAll("#out [data-chart], #out [data-acct], #out section")].filter(e => !e.classList.contains("accounts"))
+    .map(e => ({ name: e.dataset.chart || e.dataset.acct || e.className, top: e.getBoundingClientRect().top }));
+}
+// Where to scroll after a redraw: what the viewer looks at stays where it is, although
+// what's above it can get longer or shorter. That is the first part that starts below the
+// control, or else the one that fills the window. At the top of the page nothing has to move.
+let kept = null;
+function holdPlace() {
+  if (!(window.scrollY > 0)) return () => {};
+  const edge = $("#time").getBoundingClientRect().bottom - 8, all = parts(), below = all.findIndex(p => p.top >= edge);
+  const best = below < 0 ? all.reverse() : [...all.slice(below), ...all.slice(0, below).reverse()];
+  return () => {
+    const now = new Map(parts().map(p => [p.name, p.top])), part = best.find(p => now.has(p.name));
+    if (!part || Math.abs(now.get(part.name) - part.top) < 1) return;
+    window.scrollBy(0, now.get(part.name) - part.top);
+    kept = window.scrollY;
+  };
+}
 // Puts new content on the page, and the keyboard focus and scrolled tables back where they were.
 function replace(build) {
   const out = $("#out"), active = document.activeElement, fk = active && active.dataset ? active.dataset.fk : null;
   const times = () => [...out.querySelectorAll("time")], nth = times().indexOf(active);
   const tables = () => [...out.querySelectorAll(".as-table .tc-tablewrap")], nameOf = t => t.closest("[data-chart]").dataset.chart;
-  const tops = new Map(tables().map(t => [nameOf(t), t.scrollTop])), inside = !!(active && active.closest && active.closest("#out"));
+  const tops = new Map(tables().map(t => [nameOf(t), t.scrollTop])), inside = !!(active && active.closest && active.closest("#out")), back = holdPlace();
   out.replaceChildren();
   build(out);
   drawIn(out);
+  back();
   for (const t of tables()) t.scrollTop = tops.get(nameOf(t)) || 0;
   const to = !inside ? null : nth >= 0 ? times()[nth] : fk && [...out.querySelectorAll("[data-fk]")].find(e => e.dataset.fk === fk);
   if (to) to.focus({ preventScroll: true });
@@ -2343,13 +2406,15 @@ function replace(build) {
 // The page about a past time. Everything on it is from h, the route's answer, except the
 // accounts' colors and names and what a percent is worth. Nothing on it is about now.
 function renderPast(h) {
-  const pool = poolOf(last), mine = id => pool.has(id) ? { listed: true, label: pool.get(id).x.label, provider: pool.get(id).p.provider } : {};
-  h = { ...h, accounts: h.accounts.map(a => ({ ...a, ...mine(a.id) })), weeks: (h.weeks || []).map(w => ({ ...w, ...mine(w.account) })) };
+  const pool = poolOf(last), mine = id => pool.has(id) ? { listed: true, label: pool.get(id).x.label, provider: pool.get(id).p.provider } : { early: !last.fetched_at };
+  // In the order they have at now, so no card changes places on the way to the past.
+  const order = [...pool.keys()], place = a => pool.has(a.id) ? order.indexOf(a.id) : order.length;
+  h = { ...h, accounts: h.accounts.map(a => ({ ...a, ...mine(a.id) })).sort((a, b) => place(a) - place(b)), weeks: (h.weeks || []).map(w => ({ ...w, ...mine(w.account) })) };
   // A week or a session can be an account's that has no reading in this time.
   const colored = identities(last);
   for (const id of [...h.accounts.map(a => a.id), ...h.weeks.map(w => w.account), ...h.sessions.accounts.map(a => a.id)]) if (!colored.has(id) && !left.includes(id)) left.push(id);
   const d = { ...last, rules: { ...last.rules, ...h.rules } }, ids = identities(last), group = syncGroup();
-  const ctx = { past: true, h, d, now: serverNow(), from: h.from * 1000, to: h.to * 1000, ids, names: namesOf(last, h.accounts), worth: worthOf(last), drawn: new Set(), group, spanText: windowName(win, serverNow()) };
+  const ctx = { past: true, h, d, now: serverNow(), from: h.from * 1000, to: h.to * 1000, ids, names: namesOf(last, h.accounts), worth: worthOf(last), drawn: new Set(), group, spanText: windowName(win, serverNow(), true) };
   replace(out => fill(out, weekUse(ctx), expiredPanel(ctx), pastSessions(ctx), h.accounts.length ? pastCards(ctx) : null));
 }
 
@@ -2426,7 +2491,7 @@ const AUTO = 10 * M, LOCK = M, FOLLOW = 30;
 // A plugin that couldn't read the account list has no new numbers yet.
 const good = d => !!d.fetched_at && !d.error;
 let busy = false, triedAt = 0, gotAt = 0, dueAt = 0, follow = 0;
-// Whether the last read failed.
+// Whether the last read failed, or there was none since the page opened with an old copy.
 let lost = false;
 // How long an answer is good for: 10 minutes, or until just after the next moment
 // it knows about (a reset, a gate, a switch or a check), but a minute at least.
@@ -2483,6 +2548,7 @@ function recall() {
     spend = c.spend;
     drift = ms(c.data.now) - c.at;
     last = c.data;
+    lost = Date.now() - c.at > AUTO;
     render(last);
     gotAt = triedAt = c.at;
     nameTime();
@@ -2493,6 +2559,7 @@ function recall() {
   } catch (e) {
     spend = undefined;
     last = null;
+    lost = false;
     drift = 0;
     $("#out").replaceChildren();
   }
@@ -2500,7 +2567,8 @@ function recall() {
 function ask(path, method = "GET", signal) {
   const opts = { method, cache: "no-store", headers: { Authorization: "Bearer " + key }, signal };
   try { opts.signal = signal || AbortSignal.timeout(30000); } catch (e) {}
-  return fetch("/v0/management/" + path, opts);
+  // Each browser has its own words for a proxy that isn't there, and none are for people.
+  return fetch("/v0/management/" + path, opts).catch(e => { throw e.name === "TypeError" ? new Error("The proxy didn't answer.") : e; });
 }
 // Fair Share may not be on this proxy, so the page draws without it and adds
 // the dollars when they come. Any failure leaves the percents alone.
@@ -2570,7 +2638,7 @@ async function refresh(check) {
   } catch (e) {
     follow = 0;
     dueAt = Date.now() + M;
-    const why = " the account order: " + e.message + ". ";
+    const why = " the account order: " + e.message.replace(/\.$/, "") + ". ";
     message(last ? ["Couldn't refresh" + why + "This is ", moment(gotAt + drift, () => "the last update", "The plugin's last answer"), "."]
       : ["Couldn't load" + why + "The page tries again ", moment(dueAt + drift, () => "in a minute", "The next try"), "."], true);
     // The numbers stay, and "Now" becomes the time they are from.
@@ -2618,9 +2686,18 @@ document.addEventListener("focusin", e => {
   if (keyed && t) openHint(t, "key");
 });
 document.addEventListener("focusout", () => { if (hinted && hintBy === "key") closeHint(); });
+// The tooltip of one row can lie over the next one. Pointing there means that row.
+$("#hint").addEventListener("pointermove", e => {
+  if (hintBy !== "mouse") return;
+  const under = document.elementsFromPoint(e.clientX, e.clientY).map(n => n.closest("[data-hint]")).find(Boolean);
+  if (under && under !== hinted) openHint(under, "mouse");
+});
 window.addEventListener("scroll", () => {
-  // Tab scrolls to the time it moves to, whose tooltip has to stay.
-  if (hinted) { if (hintBy === "key") showHint(); else closeHint(); }
+  // Tab scrolls to the time it moves to, whose tooltip has to stay. A redraw that scrolls
+  // to keep its place moves nothing under the pointer.
+  const own = kept != null && Math.abs(window.scrollY - kept) < 1;
+  kept = null;
+  if (hinted && !own) { if (hintBy === "key") showHint(); else closeHint(); }
   // The control gets a surface of its own once the page runs under it.
   const bar = $("#time"), at = parseFloat(getComputedStyle(bar).top) || 0;
   bar.classList.toggle("stuck", window.scrollY > 0 && bar.getBoundingClientRect().top <= at + 1);

@@ -916,11 +916,19 @@ await run("burn-up over 5 hours uses the plugin's projection, and a blocked pers
   const t = burnOf(ids).text;
   assert(t.includes("(at this pace)") && t.includes("At limit"), "table: " + t.slice(0, 200));
 });
+await run("someone at a limit reads what comes back, not a pace", { me: burner("zoe", { blocked_until: new Date(T0 + HR).toISOString(), dollars_per_hour: 0 }) }, async ({ ids }) => {
+  await signIn(ids, "sk-team-abc");
+  press(burnOf(ids), "End");
+  assert(shown(burnOf(ids)).includes("Without new use") && !/pace of/.test(shown(burnOf(ids))) && says(burnOf(ids)).includes(", without new use, "), "burn-up: " + shown(burnOf(ids)));
+  burnButton(ids, "Table").onclick();
+  assert(burnOf(ids).text.includes("(without new use)") && !burnOf(ids).text.includes("(at this pace)"), "the table");
+});
 await run("different limits show in dollars, and use far above a limit isn't cut off", { stored: MK, users: [burner("alice"), burner("bob", { limit_7d: 100 })] }, async ({ ids }) => {
   const limits = () => all(drawing(burnOf(ids)), n => n.class === "limit own"), marks = () => all(drawing(burnOf(ids)), n => n.tagName === "text" && /limit/.test(n.text));
   // bob used $168 of $100, so the axis goes to a round number above that.
   assert(texts(burnOf(ids)).includes("200%") && !texts(burnOf(ids)).includes("112%"), "percent axis: " + texts(burnOf(ids)));
   burnButton(ids, "Dollars").onclick();
+  assert(!shown(burnOf(ids)).includes("Even pace"), "a key for a line that isn't there");
   assert(limits().length === 2 && marks().map(n => n.text).sort().join() === "alice's limit, $336,bob's limit, $100", "limits: " + marks().map(n => n.text));
   pickOf(ids, "bob").onclick();
   const whole = marks().filter(n => n.parent.opacity === "1").map(n => n.text);
@@ -938,9 +946,11 @@ await run("a kept view is back after a reload", { stored: MK, users: [burner("al
   assert(byTag(ids, "select").value === "bob" && ["5h"].every(t => button(ids, t)["aria-pressed"] === "true") && pickOf(ids, "bob")["aria-pressed"] === "true"
     && burnButton(ids, "Dollars")["aria-pressed"] === "true" && burnButton(ids, "5-hour limit")["aria-pressed"] === "true", "the view is lost");
 });
-await run("time before the first record is hatched, and isn't taken for zero", { stored: MK, users: [{ ...burner("new", { since_ms: T0 - 30 * HR }), costs_15m: Array(97).fill(0) }, burner("none", { since_ms: 0 })], top: { since_ms: T0 - 6 * HR } }, async ({ ids }) => {
+await run("time before the first record is hatched, and isn't taken for zero", { stored: MK, users: [{ ...burner("new", { since_ms: T0 - 30 * HR }), costs_15m: Array(97).fill(0) }, burner("none", { since_ms: 0, costs_15m: Array(97).fill(0) })], top: { since_ms: T0 - 6 * HR } }, async ({ ids }) => {
   const hatched = node => all(drawing(node), n => String(n.fill).startsWith("url(#stripes") && n.opacity === "0.45");
-  assert(hatched(use(ids)).length === 1 && texts(use(ids)).includes("No data before " + shortDate(T0 - 6 * HR)), "the team: " + texts(use(ids)));
+  assert(hatched(use(ids)).length === 1 && texts(use(ids)).includes("No data before " + weekdayTime(T0 - 6 * HR)), "the team: " + texts(use(ids)));
+  press(use(ids), "Home");
+  assert(says(use(ids)).endsWith(", No data"), "an hour before the first record: " + says(use(ids)));
   const burn = ids.out.find(n => n.className === "burn");
   assert(hatched(burn).length === 1 && texts(burn).includes("No data before " + shortDate(T0 - 30 * HR)), "the burn-up: " + texts(burn));
   const picker = byTag(ids, "select");

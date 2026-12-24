@@ -104,7 +104,7 @@ const usagePage = `<!doctype html>
   .day .line { flex: 0 0 var(--amount); order: 1; justify-content: flex-end; }
   .day strong { font-size: 13px; font-weight: 550; color: var(--text); }
   .labels .line { font-size: 12px; }
-  .labels .line span { font-weight: 400; }
+  .labels .line span + span { font-weight: 400; }
 
   .count { margin-left: 6px; font-weight: 500; }
   .flags { display: flex; gap: 14px; margin: 0 auto 0 12px; }
@@ -275,6 +275,7 @@ const usagePage = `<!doctype html>
   .picks button:hover, .picks button[aria-pressed=true] { border-color: var(--k); }
   .picks button[aria-pressed=true] { box-shadow: 0 0 0 1px var(--k) inset; }
   .picks .who { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; font-weight: 600; }
+  .picks .small b { font-weight: 600; color: var(--text); }
   .picks .bar { position: relative; margin: 2px 0; }
   .picks .bar i { position: absolute; inset: 0 auto 0 0; background: var(--k); }
   .picks .bar i.next { opacity: .35; }
@@ -293,7 +294,7 @@ const usagePage = `<!doctype html>
     .calls { display: none; }
     .meter .mobile:last-child { display: block; margin-top: 5px; font-size: 12px; }
     .day { gap: 6px; }
-    .labels .line span { display: none; }
+    .labels .line span + span { display: none; }
   }
   @media (max-width: 880px) {
     .burn .panel { padding: 14px; }
@@ -1186,7 +1187,7 @@ function noData({ root, X, x0, x1, T, bottom }, since, now = x1) {
   if (!(since === 0 || since > x0)) return;
   const x = X(x0), w = X(Math.min(since || now, x1)) - x;
   root.append(svg("rect", { x, y: T, width: w, height: bottom - T, fill: stripes(root, 7, 1), opacity: .45 }));
-  const words = since ? "No data before " + shortDay(since) : "No requests yet";
+  const words = since ? "No data before " + (x1 - x0 <= 2 * DAY ? dayTime(since) : shortDay(since)) : "No requests yet";
   if (w > words.length * 6.4 + 12) root.append(label(x + w / 2, T + (bottom - T) / 2 + 4, words, "name", "middle"));
 }
 
@@ -1254,6 +1255,9 @@ function barsOf(use, x0, x1) {
   }
   return out;
 }
+// What a bar adds up to. A time before the first record isn't zero.
+const beforeData = (b, since) => since === 0 || b.to <= since;
+const barSum = (b, use, since) => b.from > use.now ? "Not yet" : beforeData(b, since) ? "No data" : dollars(b.cost) + ", " + requests(b.requests);
 const isOpen = (b, use) => b.from <= use.now && use.now < b.to;
 // The time a bar covers, in words: a whole day, or a date with both times.
 function stretch(b, use) {
@@ -1317,8 +1321,7 @@ function useChart(use, who) {
         step: (t, by) => mid(bars[Math.max(0, Math.min(bars.length - 1, bars.indexOf(over(t)) + by))]),
         read: t => {
           const b = over(t), rows = parts.map(p => ({ ...p, v: p.at.reduce((a, i) => a + b.parts[i], 0) })).filter(p => p.v > 0).sort((a, c) => c.v - a.v);
-          const lines = alone || b.from > use.now ? [] : rows;
-          const sum = b.from > use.now ? "Not yet" : dollars(b.cost) + ", " + requests(b.requests);
+          const lines = alone ? [] : rows, sum = barSum(b, use, since);
           return {
             text: [stretch(b, use), sum, ...lines.map(p => p.name + " " + dollars(p.v))].join(", "),
             tip: [...tipHead(stretch(b, use), sum), ...lines.map(p => el("div", {}, swatch(p), el("b", {}, dollars(p.v)), el("span", {}, p.name)))],
@@ -1357,7 +1360,7 @@ function rowChart(name, use, most) {
       const over = t => bars.find(b => t < b.to) || bars.at(-1), mid = b => (b.from + b.to) / 2;
       return { start: mid(bars.at(-1)), snap: t => mid(over(t)), step: (t, by) => mid(bars[Math.max(0, Math.min(bars.length - 1, bars.indexOf(over(t)) + by))]),
         read: t => {
-          const b = over(t), sum = dollars(b.cost) + ", " + requests(b.requests);
+          const b = over(t), sum = barSum(b, use, use.people[0].since);
           return { text: stretch(b, use) + ", " + sum, tip: tipHead(stretch(b, use), sum), marks: [svg("rect", { class: "over", x: X(b.from), y: T, width: X(b.to) - X(b.from), height: bottom - T })] };
         } };
     } });
@@ -1482,6 +1485,8 @@ function timeTicks(x0, x1, width) {
 // The first letter of each name, or as many as it takes to tell them apart.
 const initials = names => names.map(n => [1, 2, 3].map(k => n.slice(0, k)).find(s => !names.some(o => o !== n && o.toLowerCase().startsWith(s.toLowerCase()))) || n.slice(0, 3));
 
+// What the lines ahead of now assume. Someone at a limit can't use anything.
+const goingOn = lines => lines.every(l => l.u?.blocked_until) ? "without new use" : "at this pace";
 // The lines of a stretch of time. now is where the past ends, or null when all of it is past.
 function burnChart(lines, span, pct, full, now) {
   const scale = (l, v) => pct ? v / l.limit * 100 : v, format = (l, v) => pct ? Math.round(v / l.limit * 100) + "%" : dollars(v);
@@ -1521,7 +1526,7 @@ function burnChart(lines, span, pct, full, now) {
       noData(on, began.length ? Math.min(...began) : 0, now ?? x1);
       root.append(plot);
       // An even pace spends exactly the limit over the 7 days.
-      if (now !== null && span === "7d" && limitY) plot.append(rule("even", X(full[0]), Y(0), X(now), Y(limitY)));
+      if (now !== null && span === "7d" && limitY > 0) plot.append(rule("even", X(full[0]), Y(0), X(now), Y(limitY)));
       if (now !== null && now >= x0 && now <= x1) root.append(rule("nowline", X(now), T, X(now), bottom), label(Math.max(nowHalf(), Math.min(W - nowHalf(), X(now))), 13, nowText(), "now", "middle"));
       marks = [];
       // only is the opacity of something that shows for one person at a time.
@@ -1568,7 +1573,7 @@ function burnChart(lines, span, pct, full, now) {
           const ahead = now !== null && t > now + MIN, rows = lines.map(l => ({ l, v: l.at(t) }));
           // In the order of the lines at this moment, so a row is found at a glance.
           rows.sort((a, b) => (b.v === null ? -1 : scale(b.l, b.v)) - (a.v === null ? -1 : scale(a.l, a.v)));
-          const off = now !== null && !lost && Math.abs(t - now) < MIN ? "now" : away(t, serverNow()) + (ahead ? ", at this pace" : ""), k = picked();
+          const off = now !== null && !lost && Math.abs(t - now) < MIN ? "now" : away(t, serverNow()) + (ahead ? ", " + goingOn(lines) : ""), k = picked();
           return {
             text: [exact(t), off, ...rows.map(({ l, v }) => l.name + " " + value(l, t) + (pct && v !== null ? ", " + dollars(v) : ""))].join(", "),
             tip: [...tipHead(exact(t), off), ...rows.map(({ l, v }) => {
@@ -1581,7 +1586,8 @@ function burnChart(lines, span, pct, full, now) {
         },
       };
     } });
-  return { fig, focusLine };
+  // An even pace needs one limit for everyone.
+  return { fig, focusLine, even: now !== null && span === "7d" && limitY > 0 };
 }
 
 // The same as a table. now has a row of its own, and the table opens there.
@@ -1592,7 +1598,7 @@ function burnTable(lines, span, pct, full, now) {
   return el("div", { className: "tc-table", tabIndex: 0, fk: "table", onscroll: e => { ui.tableTop = e.currentTarget.scrollTop; } }, el("table", {},
     el("thead", {}, el("tr", {}, el("th", {}, "Time"), ...lines.map(l => el("th", {}, l.name)))),
     el("tbody", {}, ...times.map(t => el("tr", { className: t === now ? "now" : "" },
-      el("td", {}, ...(t === now ? [el("span", { className: "nowrow" }, nowRow())] : []), longWhen(t) + (now !== null && t > now ? " (at this pace)" : "")), ...lines.map(l => el("td", {}, cell(l, l.at(t), t))))))));
+      el("td", {}, ...(t === now ? [el("span", { className: "nowrow" }, nowRow())] : []), longWhen(t) + (now !== null && t > now ? " (" + goingOn(lines) + ")" : "")), ...lines.map(l => el("td", {}, cell(l, l.at(t), t))))))));
 }
 
 // Rebuilding the row of cards would send it back to the first person, and the table to its
@@ -1632,8 +1638,8 @@ function burnUp(users) {
     const key = (cls, style, ...words) => { const i = el("i", { className: cls }); i.setAttribute("style", style); return el("span", {}, i, el("span", {}, ...words)); };
     const keys = el("div", { className: "keys" },
       key("swatch", "--k:var(--text)", ...(span === "7d" ? ["Used since ", counted("7 days ago", span), ", at API prices"] : ["Used in the 5 hours before, at API prices"])),
-      key("swatch dash", "--k:var(--text)", "At the pace of ", span === "7d" ? period("the last 24 hours", DAY, "Their use sets the pace") : period("the last hour", HOUR, "Their use sets the pace")));
-    if (span === "7d" && (pct || limited.length)) keys.append(key("swatch dash", "--k:var(--muted);border-top-style:dotted", "Even pace"));
+      key("swatch dash", "--k:var(--text)", ...(goingOn(lines) === "without new use" ? ["Without new use"] : ["At the pace of ", span === "7d" ? period("the last 24 hours", DAY, "Their use sets the pace") : period("the last hour", HOUR, "Their use sets the pace")])));
+    if (chart?.even) keys.append(key("swatch dash", "--k:var(--muted);border-top-style:dotted", "Even pace"));
     const left = el("div", {}, chart ? chart.fig : burnRows);
     if (one) left.prepend(el("p", { className: "hint" }, el("b", {}, lines[0].name), " " + dollars(lines[0].used) + cap(lines[0].limit) + ", ", ...burnText(lines[0], span)));
     if (chart) left.append(keys);

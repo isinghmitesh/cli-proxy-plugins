@@ -1483,6 +1483,25 @@ await test("clicks that follow each other make one request, 150 ms after the las
   assert.deepEqual(asks(p), [[midnightAt(-48), midnightAt(-41)]]);
 });
 
+await test("24 past answers are kept for the visit, and none after a refused key", async () => {
+  const p = await loaded(live, [{ status: 401 }, ok(live)], undefined, was);
+  setSpan(p, "day");
+  for (let i = 0; i < 26; i++) await move(p, "back");
+  for (let i = 0; i < 23; i++) await move(p, "forth");
+  assert.equal(p.pastCalls.length, 26, "the last 24 days need no request");
+  await move(p, "forth");
+  assert.equal(p.pastCalls.length, 27, "the one before them does");
+  await again(p.els);
+  assert.equal(p.els["#signin"].hidden, false);
+  p.els["#key"].value = "k2";
+  p.els["#signin"].listeners.submit({ preventDefault() {} });
+  await tick();
+  await move(p, "back");
+  await move(p, "back");
+  await move(p, "back");
+  assert.deepEqual([p.pastCalls.length, p.pastCalls.at(-1).auth], [30, "Bearer k2"], "another key reads for itself");
+});
+
 await test("yesterday gets its date after midnight, which the charts' labels have from the start", async () => {
   const p = await loaded(live, [{ throws: "x" }, { throws: "x" }, { throws: "x" }], undefined, was), label = () => byFk(p.out, "chart:sum").attrs["aria-label"];
   setSpan(p, "day");

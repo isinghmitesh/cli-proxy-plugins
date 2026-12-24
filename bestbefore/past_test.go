@@ -316,6 +316,16 @@ func TestHistoryRouteEdges(t *testing.T) {
 	if err != nil || !strings.Contains(plan, "USING COVERING INDEX decisions_at") {
 		t.Errorf("the choices are read by %q, %v", plan, err)
 	}
+
+	// While the plugin stops, its database is still open for a moment.
+	stopping := func(on bool) {
+		st.Lock()
+		st.stopped = on
+		st.Unlock()
+	}
+	stopping(true)
+	defer stopping(false)
+	refused(t, "a request while the plugin stops", now, between(hour(-24).Unix(), now.Unix()), 503, "stopping")
 }
 
 // TestHistoryResets is about the reset times of an answer, and about the

@@ -420,6 +420,9 @@ func interceptBefore(body []byte) ([]byte, error) {
 // checks the person's key before it builds that response, so a teammate's usage
 // is served on a key-checked API route. Plugin resource routes are public, and
 // management routes need the management key, which teammates don't have.
+//
+// from=<unix s>&to=<unix s> asks for that window, any other value for the
+// usage now. The core passes on no query string.
 const usageHeader = "X-Fairshare-Usage"
 
 // modelListPrefix starts every model-list response the core hands to
@@ -452,11 +455,23 @@ func interceptResponse(body []byte) ([]byte, error) {
 	if err := json.Unmarshal(body, &req); err != nil {
 		return nil, err
 	}
-	if req.RequestHeaders.Get(usageHeader) == "" {
+	asked := req.RequestHeaders.Get(usageHeader)
+	if asked == "" {
 		return pass()
 	}
 	scope, _ := req.Metadata["caller_scope"].(string)
-	answer := ownUsage(scope)
+	var answer any
+	if q, _ := url.ParseQuery(asked); q.Has("from") || q.Has("to") {
+		h, failed := ownHistory(scope, q)
+		switch {
+		case failed != nil: // an interceptor can't set the status
+			answer = map[string]string{"error": failed.text}
+		case h != nil:
+			answer = h
+		}
+	} else if r := ownUsage(scope); r != nil {
+		answer = r
+	}
 	if answer == nil {
 		return pass()
 	}
@@ -911,10 +926,11 @@ func registerManagement() ([]byte, error) {
 	return okEnvelope(map[string]any{
 		"routes": []map[string]string{
 			{"Method": "GET", "Path": "fairshare/usage", "Description": "Every team member's usage and limits."},
+			{"Method": "GET", "Path": "fairshare/history", "Description": "Every team member's usage from one unix time to another, 32 days at most."},
 		},
 		// Resource routes are public, so the only one is the page itself, the
 		// same bytes for every request. The data it shows comes from key-checked
-		// routes: /v0/management/fairshare/usage and GET /v1/models.
+		// routes: /v0/management/fairshare/usage and history, and GET /v1/models.
 		"resources": []map[string]string{
 			{"Path": "usage", "Menu": "Fair Share", "Description": "Usage page. Teammates sign in with their key, admins with the management key."},
 		},
@@ -938,6 +954,12 @@ func handleManagement(body []byte) ([]byte, error) {
 	// The core checked the management key before calling us.
 	case strings.HasPrefix(path, "/v0/management/") && strings.HasSuffix(path, "/fairshare/usage"):
 		return jsonResponse(http.StatusOK, teamUsage(time.Now()))
+	case strings.HasPrefix(path, "/v0/management/") && strings.HasSuffix(path, "/fairshare/history"):
+		out, failed := teamHistory(req.Query)
+		if failed != nil {
+			return jsonResponse(failed.status, map[string]string{"error": failed.text})
+		}
+		return jsonResponse(http.StatusOK, out)
 	case strings.HasSuffix(path, "/plugins/"+pluginID+"/usage"):
 		h := http.Header{}
 		h.Set("Content-Type", "text/html; charset=utf-8")

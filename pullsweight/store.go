@@ -185,7 +185,7 @@ type db struct {
 	ctx      map[ctxKey]ctxCount
 	rtkSeen  map[string]int64 // rtk's tool call IDs
 	reported map[string]int64 // each person's last local report, however old
-	reports  map[string]int64 // the first hour, in Unix time, that a report was about since the plugin started
+	reports  map[string]int64 // the first hour, in Unix time, that each person's reports were about, as far as memory knows
 	late     []lateRow
 	dirty    dirtySet
 	writing  dirtySet // what the save that is running now writes

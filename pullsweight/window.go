@@ -20,7 +20,7 @@ type window struct {
 	rng        string // 24h, 7d or 30d from a page older than 0.5.0. Empty with from and to
 	from, to   int64  // Unix seconds, as the page asked. A range has no to
 	start, end int64  // the first hour that counts, and the first after them (Unix time / 3600)
-	live       bool   // it has the current hour, so nothing in the records comes after it
+	live       bool   // it isn't over, so nothing in the records comes after it
 }
 
 // badWindow is what is wrong with from or to, in words for people.
@@ -46,9 +46,7 @@ func windowOf(q url.Values, now time.Time) (window, error) {
 	case to > from+maxWindow:
 		return window{}, badWindow("from and to can be at most 32 days apart")
 	}
-	w := window{from: from, to: to, start: hourAfter(from), end: hourAfter(to)}
-	w.live = w.end > now.Unix()/3600
-	return w, nil
+	return window{from: from, to: to, start: hourAfter(from), end: hourAfter(to), live: to > now.Unix()}, nil
 }
 
 // rangeWindow is the window of a page older than 0.5.0. range is 24h, 7d or

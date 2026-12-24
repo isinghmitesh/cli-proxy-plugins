@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"math/rand"
 	"net/http"
 	"net/url"
@@ -30,6 +31,8 @@ type event struct {
 // a test can check them against the truth.
 type story struct {
 	events []event
+	played int64 // up to when it has happened
+	exact  int64 // from when the database has the chats of every hour
 	rtk    []rtkEvent
 	saved  map[savedKey]rtkCount
 	ctx    map[ctxKey]ctxCount
@@ -85,7 +88,7 @@ func tell(seed int64, days int) *story {
 				}
 				s.events = append(s.events, e)
 				if person != "p3" && session != "" && r.Intn(2) == 0 {
-					s.rtk = append(s.rtk, rtkEvent{at: at + r.Int63n(60), person: person, session: session, program: "git", rewritten: r.Intn(3) > 0})
+					s.rtk = append(s.rtk, rtkEvent{at: at + r.Int63n(60), person: person, session: session, program: []string{"git", "go"}[r.Intn(2)], rewritten: r.Intn(3) > 0})
 				}
 				// Usually the next minute, often hours later, sometimes days.
 				at += []int64{40, 40, 3000, 3000, 20000, 200000}[r.Intn(6)] + r.Int63n(400)
@@ -114,7 +117,7 @@ func tell(seed int64, days int) *story {
 	for range 40 * days {
 		hour, person := storyStart.Unix()/3600+r.Int63n(int64(days)*24), []string{"p1", "p2"}[r.Intn(2)]
 		s.saved[savedKey{hour, person}] = rtkCount{r.Int63n(9000), 3}
-		s.ctx[ctxKey{hour, person, fmt.Sprint("s", r.Intn(4)), "Bash"}] = ctxCount{1, r.Int63n(3) * 4001, 50}
+		s.ctx[ctxKey{hour, person, fmt.Sprint("s", r.Intn(4)), []string{"Bash", "Read"}[r.Intn(2)]}] = ctxCount{1 + r.Int63n(5), r.Int63n(3) * 4001, r.Int63n(900)}
 	}
 	return s
 }
@@ -132,6 +135,7 @@ func definitions(names []string) []offered {
 // It saves now and then, and the reporter sends its rows some minutes late.
 func (s *story) play(t *testing.T, d *db, from, to int64) {
 	t.Helper()
+	s.played = to
 	n, seen := 0, map[string]bool{}
 	for _, e := range s.events {
 		seen[e.person+e.session] = seen[e.person+e.session] || e.at < to
@@ -171,7 +175,13 @@ func (s *story) play(t *testing.T, d *db, from, to int64) {
 
 // truth has every number of a report, by name. Counts of chats are apart,
 // because a report may answer them with a range.
-type truth struct{ exact, chats, offered, defs map[string]int64 }
+type truth struct {
+	exact, chats  map[string]int64
+	offered, defs map[string]int64 // by the tools each chat had at the end of the window
+	// The database doesn't have those for the time before chat_hours. For a
+	// chat last seen there a report goes by the largest set of its life.
+	offeredKnown, defsKnown map[string]int64
+}
 
 // truthOf works the numbers out from the story itself.
 func (s *story) truthOf(from, to int64, person string) truth {
@@ -181,7 +191,7 @@ func (s *story) truthOf(from, to int64, person string) truth {
 	for to%3600 != 0 {
 		to++
 	}
-	out := truth{map[string]int64{}, map[string]int64{}, map[string]int64{}, map[string]int64{}}
+	out := truth{map[string]int64{}, map[string]int64{}, map[string]int64{}, map[string]int64{}, map[string]int64{}, map[string]int64{}}
 	counted := map[string]bool{}
 	chat := func(what, id string) {
 		if !counted[what+"\x00"+id] {
@@ -189,7 +199,8 @@ func (s *story) truthOf(from, to int64, person string) truth {
 			out.chats[what]++
 		}
 	}
-	clients, sets, present := map[string]string{}, map[string][]string{}, map[string]string{}
+	kept := map[string]int64{} // context-mode's bytes by person
+	clients, sets, ever, last := map[string]string{}, map[string][]string{}, map[string][]string{}, map[string]int64{}
 	for _, e := range s.events {
 		session := e.session
 		if session == "" {
@@ -202,6 +213,9 @@ func (s *story) truthOf(from, to int64, person string) truth {
 		if e.at < to && len(e.tools) >= len(sets[id]) {
 			sets[id] = e.tools
 		}
+		if e.at < s.played && len(e.tools) >= len(ever[id]) {
+			ever[id] = e.tools
+		}
 		if e.at < from || e.at >= to {
 			continue
 		}
@@ -210,7 +224,7 @@ func (s *story) truthOf(from, to int64, person string) truth {
 		if person != "" && e.person != person {
 			continue
 		}
-		present[id] = e.person
+		last[id] = e.at
 		chat("all", id)
 		chat("agent "+clients[id], id)
 		for _, x := range e.calls {
@@ -231,28 +245,44 @@ func (s *story) truthOf(from, to int64, person string) truth {
 				}
 			}
 			if x.Denied != "" {
-				out.exact["total denied"]++
+				for _, row := range rows[:3] {
+					out.exact[row+" denied"]++
+				}
 				out.exact["denied "+e.client+" "+r.Group+" "+r.Name+" "+x.Detail+" "+x.Denied]++
 			}
 			out.exact[fmt.Sprint("hour ", e.at/3600*3600)]++
+			out.exact[fmt.Sprint("sent in ", e.at/3600*3600)] += int64(x.Bytes)
 		}
 	}
-	for id := range present {
+	offer := func(tools []string, offered, defs map[string]int64) {
 		groups := map[string]bool{}
-		for _, x := range definitions(sets[id]) {
+		for _, x := range definitions(tools) {
 			r := place(x.Name, "")
-			out.offered["tool "+r.Group+" "+r.Key]++
-			out.defs["tool "+r.Group+" "+r.Key] = int64(x.Bytes)
+			offered["tool "+r.Group+" "+r.Key]++
+			defs["tool "+r.Group+" "+r.Key] = int64(x.Bytes)
 			if !groups[r.Group] {
 				groups[r.Group] = true
-				out.offered["group "+r.Group]++
+				offered["group "+r.Group]++
 			}
 		}
 	}
+	for id, at := range last {
+		offer(sets[id], out.offered, out.defs)
+		if at < s.exact {
+			sets[id] = ever[id]
+		}
+		offer(sets[id], out.offeredKnown, out.defsKnown)
+	}
 	for _, x := range s.rtk {
-		if x.at < from || x.at >= to || (person != "" && x.person != person) {
+		if x.at < from || x.at >= to {
 			continue
 		}
+		done := map[bool]string{true: "rewritten", false: "passed"}[x.rewritten]
+		out.exact["rtk of "+x.person+" "+done]++
+		if person != "" && x.person != person {
+			continue
+		}
+		out.exact["program "+x.program+" "+done]++
 		if x.rewritten {
 			out.exact["rtk rewritten"]++
 			if x.known {
@@ -263,18 +293,31 @@ func (s *story) truthOf(from, to int64, person string) truth {
 		}
 	}
 	for k, n := range s.saved {
-		if k.Hour*3600 >= from && k.Hour*3600 < to && (person == "" || person == k.Person) {
-			out.exact["rtk saved"] += n[0]
-			out.exact[fmt.Sprint("saved at ", k.Hour*3600)] += n[0]
+		if k.Hour*3600 >= from && k.Hour*3600 < to {
+			out.exact["saved by "+k.Person] += n[0]
+			if person == "" || person == k.Person {
+				out.exact["rtk saved"] += n[0]
+				out.exact[fmt.Sprint("saved at ", k.Hour*3600)] += n[0]
+			}
 		}
 	}
 	for k, n := range s.ctx {
-		if k.Hour*3600 >= from && k.Hour*3600 < to && (person == "" || person == k.Person) {
-			out.exact["ctx kept"] += n[1]
-			if n[1] > 0 {
-				chat("ctx", k.Person+"\x00"+k.Session)
+		if k.Hour*3600 >= from && k.Hour*3600 < to {
+			kept[k.Person] += n[1]
+			if person == "" || person == k.Person {
+				for i, what := range []string{"events", "kept", "returned"} {
+					out.exact["ctx "+k.Kind+" "+what] += n[i]
+				}
+				out.exact["ctx kept"] += n[1]
+				out.exact["ctx returned"] += n[2]
+				if n[1] > 0 {
+					chat("ctx", k.Person+"\x00"+k.Session)
+				}
 			}
 		}
+	}
+	for id, bytes := range kept {
+		out.exact["saved by "+id] += bytes / 4
 	}
 	return out
 }
@@ -291,10 +334,12 @@ func numbers(r report) (exact map[string]int64, chats, offered map[string][2]int
 	chats["all"], chats["called a tool"] = ends(r.Totals.Chats, r.Totals.ChatsMax), ends(r.Totals.ToolChats, r.Totals.ToolChatsMax)
 	for _, g := range r.Groups {
 		put("group "+g.ID, g.Calls, g.Errors, g.Bytes)
+		exact["group "+g.ID+" denied"] = g.Denied
 		chats["group "+g.ID], offered["group "+g.ID] = ends(g.Chats, g.ChatsMax), ends(g.Offered, g.OfferedMax)
 		for _, x := range g.Rows {
 			row := "tool " + g.ID + " " + x.Key
 			put(row, x.Calls, x.Errors, x.Bytes)
+			exact[row+" denied"] = x.Denied
 			chats[row], offered[row], defs[row] = ends(x.Chats, x.ChatsMax), ends(x.Offered, x.OfferedMax), x.Defs
 		}
 	}
@@ -307,6 +352,11 @@ func numbers(r report) (exact map[string]int64, chats, offered map[string][2]int
 	for _, p := range r.People {
 		exact["calls of "+p.ID] = p.Calls
 		chats["person "+p.ID] = ends(p.Chats, p.ChatsMax)
+		if p.SavedTokens != nil {
+			exact["saved by "+p.ID] = *p.SavedTokens
+		}
+		rewritten := int64(math.Round(p.RTKShare * float64(p.RTKCommands)))
+		exact["rtk of "+p.ID+" rewritten"], exact["rtk of "+p.ID+" passed"] = rewritten, p.RTKCommands-rewritten
 	}
 	for _, c := range r.Clients {
 		chats["agent "+c.Name] = ends(c.Chats, c.ChatsMax)
@@ -322,8 +372,19 @@ func numbers(r report) (exact map[string]int64, chats, offered map[string][2]int
 			exact[fmt.Sprint("hour ", h[0])] += n
 		}
 	}
+	for _, h := range r.SentSeries.Hours {
+		for _, n := range h[1:] {
+			exact[fmt.Sprint("sent in ", h[0])] += n
+		}
+	}
 	exact["rtk rewritten"], exact["rtk passed"], exact["rtk saved"] = r.RTK.Rewritten, r.RTK.Passed, r.RTK.Saved
-	exact["ctx kept"] = r.Ctx.Kept
+	for _, x := range r.RTK.Programs {
+		exact["program "+x.Name+" rewritten"], exact["program "+x.Name+" passed"] = x.Rewritten, x.Passed
+	}
+	exact["ctx kept"], exact["ctx returned"] = r.Ctx.Kept, r.Ctx.Returned
+	for _, x := range r.Ctx.Kinds {
+		exact["ctx "+x.Name+" events"], exact["ctx "+x.Name+" kept"], exact["ctx "+x.Name+" returned"] = x.Events, x.Kept, x.Returned
+	}
 	chats["rtk"], chats["ctx"] = ends(r.RTK.Chats, r.RTK.ChatsMax), ends(r.Ctx.Chats, 0)
 	for _, h := range r.Saved.Hours {
 		exact[fmt.Sprint("saved at ", h[0])] = h[1]
@@ -359,8 +420,17 @@ func (w truth) check(t *testing.T, what string, r report, exactly bool) (open in
 		}
 	}
 	inside("chats", chats, w.chats, exactly)
-	inside("offered", offered, w.offered, exactly)
-	for k, n := range w.defs {
+	sets, sizes := w.offered, w.defs
+	if !exactly {
+		sets, sizes = w.offeredKnown, w.defsKnown
+		for k, n := range offered {
+			if n[0] > w.offered[k] {
+				t.Errorf("%s: at least %d chats were offered %s, and the truth is %d", what, n[0], k, w.offered[k])
+			}
+		}
+	}
+	inside("offered", offered, sets, exactly)
+	for k, n := range sizes {
 		if defs[k] != n {
 			t.Errorf("%s: the definition of %s has %d bytes, and the truth is %d", what, k, defs[k], n)
 		}
@@ -528,6 +598,7 @@ func TestPastAgainstTheTruth(t *testing.T) {
 			t.Fatalf("story %d: chats are exact since %d, want %d", seed, d.exact, exactFrom)
 		}
 
+		s.exact = exactFrom
 		r := rand.New(rand.NewSource(seed))
 		open, all, exact := 0, 0, 0
 		read := func(moment string, database bool) {
@@ -580,7 +651,7 @@ func TestPastAgainstTheTruth(t *testing.T) {
 			}
 		}
 		store := d.store
-		d.store = nil
+		d.store, s.exact = nil, end // no table at all
 		read("in memory only", false)
 		d.store = store
 		t.Logf("story %d: %d windows are exact, and in the others %d of %d chat counts are ranges", seed, exact, open, all)
@@ -836,6 +907,43 @@ func TestWindowsOfLocalDays(t *testing.T) {
 	}
 }
 
+// In India a day ends in the middle of a stored hour. That hour counts for the
+// day it starts in, and goes on for 30 minutes after midnight. Yesterday is over
+// all the same, so its report says nothing about now.
+func TestYesterdayRightAfterMidnight(t *testing.T) {
+	midnight := time.Date(2026, 12, 20, 18, 30, 0, 0, time.UTC).Unix()
+	now := time.Unix(midnight+15*60, 0)
+	for _, database := range []bool{true, false} {
+		d := reopen(t, filepath.Join(t.TempDir(), "usage.db"), now.Add(-48*time.Hour)).use(t)
+		for i, at := range []int64{midnight - 5*3600, midnight - 20*60, midnight + 10*60} { // the last one isn't saved
+			if i == 2 {
+				persist(t, d, now)
+			}
+			d.record(time.Unix(at, 0), "ann", "Claude Code", scanned{Session: fmt.Sprint(i), Tools: definitions([]string{"Bash", "Edit"}), Calls: []call{{ID: fmt.Sprint(i), Name: "Bash", Bytes: 5}}})
+		}
+		if err := d.recordReport(now, "ann", localReport{V: 1, S: []json.RawMessage{json.RawMessage(fmt.Sprintf("[%d, 100, 1]", midnight-5*3600))}}); err != nil {
+			t.Fatal(err)
+		}
+		store := d.store
+		if !database {
+			d.store = nil
+		}
+		r := buildReport(between(midnight-86400, midnight), now)
+		if r.Totals.Calls != 3 || r.Totals.Chats != 3 || r.Totals.ChatsMax != 0 || r.Totals.ToolChats != 3 || r.Totals.ToolChatsMax != 0 {
+			t.Errorf("database %v: yesterday: %+v", database, r.Totals)
+		}
+		if x := rowOf(r, "builtin", "Edit"); r.DeadWeight != nil || x == nil || x.Recent != nil || x.Offered != 3 || !r.People[0].RTKReport.IsZero() || r.People[0].LastCall != 0 {
+			t.Errorf("database %v: yesterday's report is about now: %+v, %+v, %+v", database, r.DeadWeight, x, r.People)
+		}
+		// Today has none of it yet, and is at now.
+		r = buildReport(between(midnight, midnight+86400), now)
+		if r.Totals != (totals{}) || r.DeadWeight == nil {
+			t.Errorf("database %v: today: %+v, %+v", database, r.Totals, r.DeadWeight)
+		}
+		d.store = store
+	}
+}
+
 // soon fails the test if f doesn't finish, instead of hanging with it.
 func soon(t *testing.T, what string, f func()) {
 	t.Helper()
@@ -897,6 +1005,28 @@ func TestSlowPastReport(t *testing.T) {
 	if code := <-answer; code != 200 {
 		t.Errorf("the slow report got %d", code)
 	}
+}
+
+// A bug in a report about the past is an error for the one who asked, and the
+// next one gets an answer.
+func TestPastReportPanics(t *testing.T) {
+	quiesceable(t)
+	read := readPast
+	defer func() { readPast = read }()
+	readPast = func(*db, window) error { panic("boom") }
+	now := time.Now().Unix()
+	q := between(now-3*86400, now-86400)
+	body := mustJSON(t, map[string]any{"Method": "GET", "Path": "/v0/management/pullsweight/report", "Query": q})
+	if _, err := safeHandle("management.handle", body); err == nil || !strings.Contains(err.Error(), "boom") {
+		t.Errorf("the panic should be an error: %v", err)
+	}
+	readPast = read
+	soon(t, "the next one", func() {
+		if code, body := ask(t, q); code != 200 {
+			t.Errorf("the next one: %d %s", code, body)
+		}
+		flush(time.Now())
+	})
 }
 
 // Several people page through the past while the worker counts and saves and

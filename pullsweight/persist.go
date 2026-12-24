@@ -531,6 +531,15 @@ func load(s *sqliteDB, d *db, now time.Time) error {
 	if err := s.query("SELECT person, at FROM reporters", func(r sqliteRow) { d.reported[r.text(0)] = r.int(1) }); err != nil {
 		return err
 	}
+	for k := range d.rtk {
+		d.reportOn(k.Person, k.Hour)
+	}
+	for k := range d.saved {
+		d.reportOn(k.Person, k.Hour)
+	}
+	for k := range d.ctx {
+		d.reportOn(k.Person, k.Hour)
+	}
 	err := readRows(s, start, math.MaxInt64, []rowStep{
 		{"SELECT hour, person, agent, kind, name, calls, errors, bytes, denied FROM plugin_usage WHERE hour >= ?1 AND hour < ?2", func(r sqliteRow) {
 			d.plugins[pluginKey{r.int(0) / 3600, r.text(1), r.text(2), r.text(3), r.text(4)}] = &agg{r.int(5), r.int(6), r.int(7), r.int(8)}
@@ -595,9 +604,9 @@ func readRows(s *sqliteDB, from, to int64, steps []rowStep) error {
 	return nil
 }
 
-// add puts a row in m unless m has it. A report for the past starts from the
-// rows that aren't saved yet, and those are newer.
-func add[K comparable, V any](m map[K]V, k K, v V) {
+// addMissing puts a row in m unless m has it. A report for the past starts from
+// the rows that aren't saved yet, and those are newer.
+func addMissing[K comparable, V any](m map[K]V, k K, v V) {
 	if _, ok := m[k]; !ok {
 		m[k] = v
 	}
@@ -607,19 +616,19 @@ func add[K comparable, V any](m map[K]V, k K, v V) {
 func readHours(s *sqliteDB, d *db, from, to int64) error {
 	return readRows(s, from, to, []rowStep{
 		{"SELECT hour, person, agent, tool, detail, calls, errors, bytes, denied FROM tool_calls WHERE hour >= ?1 AND hour < ?2", func(r sqliteRow) {
-			add(d.hours, aggKey{r.int(0) / 3600, r.text(1), r.text(2), r.text(3), r.text(4)}, &agg{r.int(5), r.int(6), r.int(7), r.int(8)})
+			addMissing(d.hours, aggKey{r.int(0) / 3600, r.text(1), r.text(2), r.text(3), r.text(4)}, &agg{r.int(5), r.int(6), r.int(7), r.int(8)})
 		}},
 		{"SELECT hour, person, agent, tool, detail, reason, calls FROM denials WHERE hour >= ?1 AND hour < ?2", func(r sqliteRow) {
-			add(d.denials, denyKey{r.int(0) / 3600, r.text(1), r.text(2), r.text(3), r.text(4), r.text(5)}, r.int(6))
+			addMissing(d.denials, denyKey{r.int(0) / 3600, r.text(1), r.text(2), r.text(3), r.text(4), r.text(5)}, r.int(6))
 		}},
 		{"SELECT hour, person, program, rewritten, passed FROM rtk_commands WHERE hour >= ?1 AND hour < ?2", func(r sqliteRow) {
-			add(d.rtk, rtkKey{r.int(0) / 3600, r.text(1), r.text(2)}, &rtkCount{r.int(3), r.int(4)})
+			addMissing(d.rtk, rtkKey{r.int(0) / 3600, r.text(1), r.text(2)}, &rtkCount{r.int(3), r.int(4)})
 		}},
 		{"SELECT hour, person, tokens, commands FROM rtk_savings WHERE hour >= ?1 AND hour < ?2", func(r sqliteRow) {
-			add(d.saved, savedKey{r.int(0) / 3600, r.text(1)}, rtkCount{r.int(2), r.int(3)})
+			addMissing(d.saved, savedKey{r.int(0) / 3600, r.text(1)}, rtkCount{r.int(2), r.int(3)})
 		}},
 		{"SELECT hour, person, session, kind, events, bytes_kept_out, bytes_returned FROM ctx_savings WHERE hour >= ?1 AND hour < ?2", func(r sqliteRow) {
-			add(d.ctx, ctxKey{r.int(0) / 3600, r.text(1), r.text(2), r.text(3)}, ctxCount{r.int(4), r.int(5), r.int(6)})
+			addMissing(d.ctx, ctxKey{r.int(0) / 3600, r.text(1), r.text(2), r.text(3)}, ctxCount{r.int(4), r.int(5), r.int(6)})
 		}},
 	})
 }
@@ -666,9 +675,9 @@ func readChats(s *sqliteDB, d *db, from, to int64) error {
 func readChatHours(s *sqliteDB, d *db, from, to int64) error {
 	return readRows(s, from, to, []rowStep{
 		{"SELECT hour, chat, tool, detail, toolset FROM chat_hours WHERE hour >= ?1 AND hour < ?2", func(r sqliteRow) {
-			add(d.chatHours, chatHour{r.int(0) / 3600, r.text(1), r.text(2), r.text(3)}, r.text(4))
+			addMissing(d.chatHours, chatHour{r.int(0) / 3600, r.text(1), r.text(2), r.text(3)}, r.text(4))
 		}},
-		{"SELECT " + chatColumns + " " + chatsSeen, func(r sqliteRow) { add(d.chats, r.text(0), chatOf(r)) }},
+		{"SELECT " + chatColumns + " " + chatsSeen, func(r sqliteRow) { addMissing(d.chats, r.text(0), chatOf(r)) }},
 		readToolsets(d, "SELECT toolset FROM chat_hours WHERE hour >= ?1 AND hour < ?2"),
 	})
 }

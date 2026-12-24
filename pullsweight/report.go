@@ -228,7 +228,9 @@ type groupRow struct {
 	*Recent
 }
 
-// maxChats are the most that Chats and Offered of a row can be.
+// maxChats are the most that Chats and Offered of a row can be. Before
+// chats_exact_since, Offered and Defs go by the largest tool set of a chat's
+// life, because the database doesn't have the one it had at the time.
 type maxChats struct {
 	ChatsMax   int64 `json:"chats_max,omitempty"`
 	OfferedMax int64 `json:"offered_max,omitempty"`

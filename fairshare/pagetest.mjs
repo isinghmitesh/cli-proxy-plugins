@@ -1419,6 +1419,15 @@ await run("the tooltip opens on hover, focus and tap, and closes on leaving, Esc
   move(handlers, "pointerover", t); handlers.scroll(); assert(!open(), "scrolling");
   handlers.pointerdown({ target: t, pointerType: "mouse" }); t.focus(); assert(!open(), "a click isn't the keyboard");
 });
+await run("the ring of the next refresh has the tooltip of its countdown", { stored: MK, now: NOON }, async ({ ids, handlers, pass, faults }) => {
+  await pass(MINUTE);
+  move(handlers, "pointerover", ids.next);
+  assert(!ids.hint.hidden && ids.hint.text.includes(hm(NOON + 10 * MINUTE)) && ids.hint.text.endsWith("The page reads usage again, in 9m"), "ring: " + ids.hint.text);
+  faults[USAGE] = "hang";
+  ids.refresh.listeners.click(); await flush();
+  move(handlers, "pointerover", ids.out); move(handlers, "pointerover", ids.next);
+  assert(ids.hint.text === "Reading usage now", "while it reads: " + ids.hint.text);
+});
 await run("times go on between reads, by the plugin's clock", { stored: MK, now: NOON, sized: Sized, users: [
   burner("soon", { projected_5h_ms: NOON + 5 * MINUTE }), burner("stuck", { blocked_until: new Date(NOON + 6 * MINUTE).toISOString() }),
 ] }, async ({ ids, calls, pass, faults }) => {

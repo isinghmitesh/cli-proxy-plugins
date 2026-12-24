@@ -714,6 +714,9 @@ function fillIn(sel, ...kids) {
   tickTimes(e);
 }
 
+// On a phone the ring is all that shows of the next refresh, so it has the same tooltip.
+hint($("#next"), now => { const t = $("#left").querySelector("time"); return t ? t._hint(now) : ["Reading usage now"]; });
+
 // Escape closes the dialog without saving, except while a save is running.
 editor.addEventListener("cancel", e => { if (saving) e.preventDefault(); });
 // A click on the backdrop closes the dialog only if nothing in it was changed.
@@ -2106,7 +2109,7 @@ function priceSection(p) {
   const missing = p.models.filter(m => m.source === "fallback").map(m => m.model);
   if (missing.length) box.append(el("p", { className: "hint warn" }, (missing.length === 1 ? "1 model has" : missing.length + " models have") +
     " no price and costs $1 input and $5 output per million tokens until models.dev lists it: " + missing.join(", ")));
-  if (!p.models.length) box.append(el("p", { className: "hint" }, "No requests in the last 7 days."));
+  if (!p.models.length) box.append(el("p", { className: "hint" }, "No requests in ", counted("the last 7 days", "7d"), "."));
   for (const m of p.models) {
     box.append(el("div", { className: "price" }, el("b", {}, m.model),
       el("span", { className: m.source === "fallback" ? "warn" : "" }, priceSource[m.source] || m.source),

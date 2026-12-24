@@ -138,7 +138,7 @@ func TestLimitsAndUsage(t *testing.T) {
 	var b64 []byte
 	json.Unmarshal(raw, &b64)
 	json.Unmarshal(b64, &body)
-	if body["type"] != "error" || !strings.Contains(body["error"].(map[string]any)["message"].(string), "$1.00 of the $1 limit for the last 5 hours") {
+	if body["type"] != "error" || !strings.Contains(body["error"].(map[string]any)["message"].(string), "$1.00 of the $1 limit for the last 5 hours. Usage frees up in 5h, ") {
 		t.Fatalf("body: %s", b64)
 	}
 	// bob has no 5h limit and is unaffected by alice.
@@ -148,6 +148,25 @@ func TestLimitsAndUsage(t *testing.T) {
 	// Native keys are never touched.
 	if r := intercept(t, "owner-native-key", "r4", "claude-opus-5-5"); r["Terminate"] == true {
 		t.Fatalf("native key blocked: %v", r)
+	}
+}
+
+func TestWaitUntil(t *testing.T) {
+	now := time.Date(2026, 12, 24, 22, 31, 20, 0, time.FixedZone("IST", 19800))
+	for wait, want := range map[time.Duration]string{
+		0:                             "1m, Thu 24 Dec 22:32 IST",
+		41 * time.Second:              "1m, Thu 24 Dec 22:33 IST",
+		59*time.Minute + time.Second:  "1h, Thu 24 Dec 23:31 IST",
+		4*time.Hour + 10*time.Minute:  "4h 10m, Fri 25 Dec 02:42 IST",
+		23*time.Hour + 59*time.Minute: "23h 59m, Fri 25 Dec 22:31 IST",
+		23*time.Hour + 59*time.Minute + time.Second: "1d, Fri 25 Dec 22:31 IST",
+		6*window24h + 3*time.Hour:                   "6d 3h, Thu 31 Dec 01:32 IST",
+		6*window24h + 3*time.Hour + time.Second:     "6d 4h, Thu 31 Dec 01:32 IST",
+		window7d - time.Second:                      "7d, Thu 31 Dec 22:32 IST",
+	} {
+		if got := waitUntil(now.Add(wait), now); got != want {
+			t.Errorf("%v: got %q, want %q", wait, got, want)
+		}
 	}
 }
 

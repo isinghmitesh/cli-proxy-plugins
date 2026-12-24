@@ -387,10 +387,12 @@ function about(topic, ...body) {
   b.addEventListener("pointerenter", place);
   b.addEventListener("focus", place);
   // It stays for a moment, because the way to it can cross what's beside it.
+  let stay;
   w.addEventListener("pointerleave", e => {
     if (e.pointerType !== "mouse") return;
     w.classList.add("linger");
-    setTimeout(() => w.classList.remove("linger"), 400);
+    clearTimeout(stay);
+    stay = setTimeout(() => w.classList.remove("linger"), 400);
   });
   b.addEventListener("click", () => { w.classList.toggle("open"); place(); });
   return w;
@@ -966,8 +968,10 @@ function drawTime(fig, box, tip, spec) {
   const pad = Object.assign({ l: 36, r: 14, t: 12, b: 24 }, spec.pad || {});
   const zoom = zoomOf(spec);
   fig.classList.toggle("zoomed", !!zoom);
-  // Charts that zoom together have one button, on the chart that was dragged.
-  fig._unzoom.hidden = !zoom || ui.zoom[zoomKey(spec)].by !== spec.name;
+  // Charts that zoom together have one button, on the chart that was dragged. When its
+  // account has left the page, each of them has one.
+  const by = zoom && ui.zoom[zoomKey(spec)].by;
+  fig._unzoom.hidden = !zoom || by !== spec.name && [...document.querySelectorAll("#out [data-chart]")].some(e => e.dataset.chart === by);
   const [x0, x1] = zoom || spec.x, [y0, y1] = spec.y || [0, 100];
   // Lines that run to the right edge have their names in a margin beside it, where the
   // chart is wide enough.
@@ -1457,7 +1461,8 @@ const saysOf = (segs, shorts, until, loss) => t => {
 // history stays after the week has ended. Null for an account with nothing to draw.
 function lineOf(ctx, p, x) {
   const { d, now } = ctx, w = x.week || {}, run = pace(x.week, now), name = ctx.names.get(x.id), g7 = d.rules.gate_7d;
-  const old = ctx.older && ctx.older.get(x.id), resets = (old ? old.week_resets.map(t => t * 1000) : []).concat(w.starts_at ? ms(w.starts_at) : []);
+  const old = ctx.older && ctx.older.get(x.id), ended = (d.expired?.weeks || []).filter(e => e.account === x.id).map(e => ms(e.reset_at));
+  const resets = ended.concat(old ? old.week_resets.map(t => t * 1000) : [], w.starts_at ? ms(w.starts_at) : []);
   const hist = readings(x, d, old && old.samples).filter(q => q.t >= ctx.from), pts = hist.map(q => [q.t, q.w]), shorts = hist.map(q => [q.t, q.s]), known = pts.filter(q => q[1] != null), line = fallAt(pts, resets);
   if (!run && !known.some(q => q[1] > 0)) return null;
   const proj = [], endV = run && run.est ? Math.min(100, run.at(run.end)) : null;
@@ -1549,9 +1554,10 @@ function weekUse(ctx) {
   const first = Math.min(...lines.map(l => l.first)), coming = lines.flatMap(l => l.coming);
   const events = [...(past ? [] : [{ t: now, text: "now" }]), ...coming, ...lines.flatMap(l => l.past)].filter(e => e.t >= x0 && e.t <= x1);
   // The crosshair moves by 10 minutes behind now and by half hours ahead of it. The first
-  // reading is a few minutes inside the chart and so is the last past one, and it stops there.
-  const near = 90 * M, starts = lines.map(l => l.first).filter(t => t - x0 < near), stops = past ? lines.map(l => l.tag.t).filter(t => x1 - t < near) : [];
-  const begin = starts.length ? Math.max(...starts) : x0, stop = stops.length ? Math.min(...stops) : now, snaps = [begin, stop, ...events.map(e => e.t)];
+  // reading is a few minutes inside the chart and so is the last past one, and it stops
+  // there. An account that was silent by then doesn't hold it back from the others.
+  const near = 90 * M, around = (list, t) => list.filter(q => Math.abs(q - t) < 15 * M), starts = lines.map(l => l.first).filter(t => t - x0 < near), stops = past ? lines.map(l => l.tag.t).filter(t => x1 - t < near) : [];
+  const begin = starts.length ? Math.max(...around(starts, Math.min(...starts))) : x0, stop = stops.length ? Math.min(...around(stops, Math.max(...stops))) : now, snaps = [begin, stop, ...events.map(e => e.t)];
   for (let t = Math.ceil(begin / (10 * M)) * 10 * M; t < stop; t += 10 * M) snaps.push(t);
   for (let t = Math.ceil(now / (30 * M)) * 30 * M; t <= x1 && !past; t += 30 * M) snaps.push(t);
   const series_ = [], dots = [];
@@ -2384,16 +2390,19 @@ function draw() {
 // in the past.
 function parts() {
   return [...document.querySelectorAll("#out [data-chart], #out [data-acct], #out section")].filter(e => !e.classList.contains("accounts"))
-    .map(e => ({ name: e.dataset.chart || e.dataset.acct || e.className, top: e.getBoundingClientRect().top }));
+    .map(e => { const { top, bottom } = e.getBoundingClientRect(); return { name: e.dataset.chart || e.dataset.acct || e.className, chart: !!e.dataset.chart, top, bottom }; });
 }
 // Where to scroll after a redraw: what the viewer looks at stays where it is, although
-// what's above it can get longer or shorter. That is the first part that starts below the
-// control, or else the one that fills the window. At the top of the page nothing has to move.
+// what's above it can get longer or shorter. That is a chart that the control cuts off, if
+// a good part of it shows, or else the first part that starts below the control, or else
+// the one that fills the window. While the page's top shows, nothing has to move, and a
+// new warning there has to be seen.
 let kept = null;
 function holdPlace() {
-  if (!(window.scrollY > 0)) return () => {};
-  const edge = $("#time").getBoundingClientRect().bottom - 8, all = parts(), below = all.findIndex(p => p.top >= edge);
-  const best = below < 0 ? all.reverse() : [...all.slice(below), ...all.slice(0, below).reverse()];
+  const edge = $("#time").getBoundingClientRect().bottom - 8;
+  if (!(window.scrollY > 0) || $("#out").getBoundingClientRect().top >= edge) return () => {};
+  const all = parts(), cut = all.findLastIndex(p => p.chart && p.top < edge && p.bottom > edge + 120), at = cut < 0 ? all.findIndex(p => p.top >= edge) : cut;
+  const best = at < 0 ? all.reverse() : [...all.slice(at), ...all.slice(0, at).reverse()];
   return () => {
     const now = new Map(parts().map(p => [p.name, p.top])), part = best.find(p => now.has(p.name));
     if (!part || Math.abs(now.get(part.name) - part.top) < 1) return;

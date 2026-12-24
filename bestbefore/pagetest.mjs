@@ -1495,9 +1495,11 @@ await test("where use falls, the reset decides which week a number is from, and 
   }
   // At now, the week that runs began 6,000 minutes ago. The crosshair stops within 5 minutes
   // of the moment asked for, which is nearer to the new week's first reading there.
-  const body = stored(measuredAccount(() => 40));
-  body.providers[0].places[0].history = [[unix(-9000), 60, 0], [unix(-6030), 60, 0], [unix(-5995), 1, 0]];
-  assert.equal(say(await loaded(body), unix(-6006)), "60%");
+  // The week before it ended 8,000 minutes ago, which the list of ended weeks says.
+  const body = stored({ ...measuredAccount(() => 40), expired: { since: at(-30000), weeks: [{ account: "m", label: "m@example.com", provider: "claude", reset_at: at(-8000), used_percent: 70, unused_percent: 30, read_at: at(-8030) }] } });
+  body.providers[0].places[0].history = [[unix(-9000), 70, 0], [unix(-8030), 70, 0], [unix(-7995), 5, 0], [unix(-6030), 60, 0], [unix(-5995), 1, 0]];
+  const p = await loaded(body);
+  assert.deepEqual([say(p, unix(-8006)), say(p, unix(-6006))], ["70%", "60%"]);
 });
 
 await test("a request that was taken back leaves the page waiting for the next one", async () => {
@@ -1589,6 +1591,91 @@ await test("a redraw keeps what the viewer looks at in place", async () => {
     await move(p, "back");
     assert.deepEqual(moved, [-70]);
   } finally { Object.getPrototypeOf(out).getBoundingClientRect = rect; }
+});
+
+await test("a redraw keeps a chart that the control cuts off, and moves nothing while the page's top shows", async () => {
+  const p = await loaded(live, [], undefined, was), { out, win } = p, proto = Object.getPrototypeOf(out), rect = proto.getBoundingClientRect, moved = [];
+  // Each redraw puts the main chart and its panel 81 px lower, and leaves the rest where it is.
+  let before = out.children[0], top = -60;
+  proto.getBoundingClientRect = function () {
+    if (this === p.els["#time"]) return { top: 8, bottom: 64 };
+    const y = this === out ? top - 100 : this.tagName === "section" || this.attrs["data-chart"] === "sum" ? top + (out.children[0] === before ? 0 : 81) : 600;
+    return { left: 0, right: 800, width: 800, height: 400, top: y, bottom: y + 400 };
+  };
+  win.scrollBy = (x, y) => moved.push(y);
+  win.scrollY = 240;
+  try {
+    await move(p, "back");
+    assert.deepEqual(moved, [81]);
+    [before, top] = [out.children[0], 170];
+    await move(p, "back");
+    assert.deepEqual(moved, [81]);
+  } finally { proto.getBoundingClientRect = rect; }
+});
+
+await test("an account that was silent at the end doesn't hold the crosshair back", async () => {
+  const p = await loaded(live, [], undefined, (a, b) => {
+    const r = history(a, b, { m: () => [30, 5], g: () => [20, 5] }), [m, g] = r.body.accounts;
+    m.samples = [[a + 300, 31, 5], [a + 3600, 35, 5], [b - 3600, 40, 5], [b - 300, 44, 5]];
+    g.samples = [[a + 3900, 20, 5], [b - 3900, 22, 5]];
+    return r;
+  });
+  await move(p, "back");
+  for (const [k, use] of [["Home", "31%"], ["End", "44%"]]) { keyOn(p.out, "sum", k); assert(tipOf(p.out, "sum").includes(use + " Claude m"), tipOf(p.out, "sum")); }
+});
+
+await test("when the chart that was dragged is gone, the others have the button to zoom out", async () => {
+  const less = JSON.parse(JSON.stringify(ranking)), [x] = less.providers[0].places.splice(0, 1);
+  const p = await loaded(ranking, [ok(less)]), { out } = p, at = x => ({ clientX: x, pointerType: "mouse", button: 0 }), l = hitOf(out, "short:" + x.id).listeners;
+  const buttons = () => out.findAll(n => n.has("tc-zoom") && !n.hidden).length, zoomed = () => out.findAll(n => n.has("zoomed")).length;
+  l.pointerdown(at(200)); l.pointermove(at(400)); l.pointerup(at(400)); l.click(at(400)); l.pointerleave(at(900));
+  assert(buttons() === 1 && zoomed() > 1);
+  await again(p.els);
+  assert(!svgOf(out, "sum") || !byFk(out, "chart:short:" + x.id));
+  assert(zoomed() > 0 && buttons() === zoomed(), buttons() + " of " + zoomed());
+});
+
+await test("tooltips stay off the time control, give way to the row under them, and show a name only when it's cut off", async () => {
+  const weeks = [1, 2].map(n => ({ account: "m", label: "m@example.com", provider: "claude", reset_at: at(-days(8 + n)), used_percent: 60, unused_percent: 40 }));
+  const p = await loaded(live, [], undefined, (a, b) => was(a, b, { weeks })), name = control(p, "name"), box = p.els["#hint"];
+  // On a phone the control has two lines, and the name is in the second one.
+  p.els["#time"].getBoundingClientRect = () => ({ left: 8, right: 382, top: 60, bottom: 150 });
+  name.getBoundingClientRect = () => ({ left: 20, right: 200, top: 110, bottom: 140 });
+  hintOf(p, name);
+  const top = parseFloat(box.style.top);
+  assert(top + 40 <= 60 || top >= 150, "it's 40 px high and starts at " + top);
+  await move(p, "back");
+  const rows = p.out.find("expired"), [first, second] = rows.findAll(n => n.tagName === "time").slice(-2);
+  const under_ = hintOf(p, second), over = hintOf(p, first);
+  assert.notDeepEqual(over, under_);
+  p.doc.elementsFromPoint = () => [box, second];
+  box.listeners.pointermove({ clientX: 5, clientY: 5 });
+  assert.deepEqual(box.children.map(n => n.textContent), under_);
+  const label = rows.findAll(n => n.tagName === "b" && n.attrs["data-hint"] !== undefined)[0];
+  assert.deepEqual(hintOf(p, label), []);
+  label.scrollWidth = 900;
+  assert.deepEqual(hintOf(p, label), ["m@example.com"]);
+});
+
+await test("an explanation stays for a moment after the pointer has left it, each time", async () => {
+  const p = page({ session: { "bestbefore-key": "k1" }, responses: [ok(live)], speed: 2 });
+  await tick(5);
+  const box = p.els["#out"].find("about"), leave = () => box.listeners.pointerleave({ pointerType: "mouse" });
+  leave();
+  await tick(120);
+  leave();
+  await tick(120);
+  assert(box.has("linger"), "200 ms from the second time on");
+  await tick(150);
+  assert(!box.has("linger"));
+});
+
+await test("styles that keep the page calm and readable", () => {
+  for (const [rule, why] of [
+    [/^main\{.*main\.waiting\{[^}]*transition:opacity \.2s \.6s\}/m, "a quick answer doesn't dim the page"],
+    [/^\[data-embedded\] \.time\{top:22px\}/m, "in the Management Center the control is on the line of its buttons"],
+    [/\.tc-table td:last-child\{white-space:normal\}/, "a table's notes wrap"],
+  ]) assert.match(src, rule, why);
 });
 
 await test("a week that begins a moment ahead of the plugin's clock draws like any other", async () => {

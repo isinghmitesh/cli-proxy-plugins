@@ -113,6 +113,7 @@ const (
 	sqliteOK        = 0
 	sqliteHasRow    = 100
 	sqliteDone      = 101
+	sqliteReadOnly  = 0x1
 	sqliteReadWrite = 0x2
 	sqliteCreate    = 0x4
 )
@@ -128,6 +129,13 @@ type sqliteDB struct{ p *C.pw_db }
 
 // sqliteOpen opens or creates the database at path.
 func sqliteOpen(path string) (*sqliteDB, error) {
+	return sqliteConnect(path, sqliteReadWrite|sqliteCreate)
+}
+
+// sqliteOpenReader opens the database at path for reading only.
+func sqliteOpenReader(path string) (*sqliteDB, error) { return sqliteConnect(path, sqliteReadOnly) }
+
+func sqliteConnect(path string, flags C.int) (*sqliteDB, error) {
 	sqliteOnce.Do(func() { sqliteAvailable = C.pw_load() == 1 })
 	if !sqliteAvailable {
 		return nil, errNoSQLite
@@ -135,7 +143,7 @@ func sqliteOpen(path string) (*sqliteDB, error) {
 	cpath := C.CString(path)
 	defer C.free(unsafe.Pointer(cpath))
 	var db *C.pw_db
-	rc := C.pw_open(cpath, sqliteReadWrite|sqliteCreate, &db)
+	rc := C.pw_open(cpath, flags, &db)
 	d := &sqliteDB{db}
 	if rc != sqliteOK {
 		err := d.err("open", rc)

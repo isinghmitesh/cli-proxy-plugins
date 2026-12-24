@@ -3,23 +3,23 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"net/url"
+	"math"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 )
-
-var ranges = map[string]time.Duration{"24h": 24 * time.Hour, "7d": 7 * 24 * time.Hour, "30d": 30 * 24 * time.Hour}
 
 // seriesGroups is how many groups get their own color in the chart. The rest
 // add up to "other".
 const seriesGroups = 6
 
+// report is the answer. A field that a page older than 0.5.0 doesn't know is
+// missing from the answer to its range.
 type report struct {
 	Version    string      `json:"version"`
 	Now        time.Time   `json:"now"`
-	Range      string      `json:"range"`
+	Range      string      `json:"range,omitempty"`
+	Window     *timeSpan   `json:"window,omitempty"` // from and to, as the page asked
 	From       time.Time   `json:"from"`
 	DataSince  time.Time   `json:"data_since,omitzero"`
 	Person     string      `json:"person,omitempty"`
@@ -37,16 +37,23 @@ type report struct {
 	Clients    []countRow  `json:"clients"`
 	Health     health      `json:"health"`
 	Saved      savedView   `json:"saved"`
-	SentSeries series      `json:"sent_series"` // result bytes instead of calls, with each built-in tool as its own group
-	DeadWeight deadWeight  `json:"dead_weight"`
+	SentSeries series      `json:"sent_series"`           // result bytes instead of calls, with each built-in tool as its own group
+	DeadWeight *deadWeight `json:"dead_weight,omitempty"` // about now, so missing in a window from the past
+}
+
+// timeSpan is a time in Unix seconds.
+type timeSpan struct {
+	From int64 `json:"from"`
+	To   int64 `json:"to"`
 }
 
 // savedView is what rtk and context-mode kept out of the model's context in
-// the range, in tokens.
+// the window, in tokens.
 type savedView struct {
-	RTK  int64      `json:"rtk_tokens"`
-	Ctx  int64      `json:"ctx_tokens"` // context-mode counts bytes: 4 of them make a token
-	Bars []savedBar `json:"bars"`
+	RTK   int64      `json:"rtk_tokens"`
+	Ctx   int64      `json:"ctx_tokens"`     // context-mode counts bytes: 4 of them make a token
+	Bars  []savedBar `json:"bars,omitempty"` // for a range
+	Hours [][3]int64 `json:"hours,omitzero"` // for from and to: hour start in Unix seconds, rtk's tokens, context-mode's
 }
 
 // savedBar is one hour of the 24h range or one of the viewer's days of the
@@ -99,6 +106,7 @@ type rtkView struct {
 	Passed    int64        `json:"passed"`       // commands it let through unchanged
 	Saved     int64        `json:"saved_tokens"` // tokens its filters saved, by rtk's own count
 	Chats     int64        `json:"chats"`        // chats where it rewrote a command
+	ChatsMax  int64        `json:"chats_max,omitempty"`
 	Programs  []rtkProgram `json:"programs"`
 }
 
@@ -124,13 +132,18 @@ type rtkProgram struct {
 	Passed    int64  `json:"passed"`
 }
 
+// totals are exact, but for chats in a window from the past. Their number can be
+// a range, here and in every row: chats is the least it can be, and chats_max
+// the most. Without a chats_max, chats is exact.
 type totals struct {
-	Calls     int64 `json:"calls"`
-	Errors    int64 `json:"errors"`
-	Denied    int64 `json:"denied"` // calls the agent didn't run
-	Bytes     int64 `json:"bytes"`
-	Chats     int64 `json:"chats"`      // chats with a request in the range
-	ToolChats int64 `json:"tool_chats"` // of those, chats that called a tool
+	Calls        int64 `json:"calls"`
+	Errors       int64 `json:"errors"`
+	Denied       int64 `json:"denied"` // calls the agent didn't run
+	Bytes        int64 `json:"bytes"`
+	Chats        int64 `json:"chats"` // chats with a request in the window
+	ChatsMax     int64 `json:"chats_max,omitempty"`
+	ToolChats    int64 `json:"tool_chats"` // of those, chats that called a tool
+	ToolChatsMax int64 `json:"tool_chats_max,omitempty"`
 }
 
 // series is calls or bytes per hour. Each row is [hour start in Unix seconds,
@@ -153,7 +166,14 @@ type groupRow struct {
 	Defs    int64      `json:"def_bytes"` // size of its tool definitions, sent with every request
 	Rows    []*toolRow `json:"rows"`
 	rows    map[string]*toolRow
+	maxChats
 	*Recent
+}
+
+// maxChats are the most that Chats and Offered of a row can be.
+type maxChats struct {
+	ChatsMax   int64 `json:"chats_max,omitempty"`
+	OfferedMax int64 `json:"offered_max,omitempty"`
 }
 
 type toolRow struct {
@@ -167,15 +187,17 @@ type toolRow struct {
 	Chats   int64  `json:"chats"`
 	Offered int64  `json:"offered"`
 	Defs    int64  `json:"def_bytes"`
+	maxChats
 	*Recent
 }
 
 type detailRow struct {
-	Name   string `json:"name"`
-	Calls  int64  `json:"calls"`
-	Errors int64  `json:"errors"`
-	Bytes  int64  `json:"bytes"`
-	Chats  int64  `json:"chats"`
+	Name     string `json:"name"`
+	Calls    int64  `json:"calls"`
+	Errors   int64  `json:"errors"`
+	Bytes    int64  `json:"bytes"`
+	Chats    int64  `json:"chats"`
+	ChatsMax int64  `json:"chats_max,omitempty"`
 }
 
 type personRow struct {
@@ -184,6 +206,8 @@ type personRow struct {
 	Known bool   `json:"known"` // named by a Fair Share person
 	Calls int64  `json:"calls"`
 	Chats int64  `json:"chats"`
+	// ChatsMax is the most Chats can be.
+	ChatsMax int64 `json:"chats_max,omitempty"`
 	// RTKReport is when this person's rtk reporter last sent anything.
 	RTKReport time.Time `json:"rtk_report,omitzero"`
 	RTKShare  float64   `json:"rtk_share"` // share of their shell commands rtk rewrote in the range
@@ -193,8 +217,9 @@ type personRow struct {
 }
 
 type countRow struct {
-	Name  string `json:"name"`
-	Chats int64  `json:"chats"`
+	Name     string `json:"name"`
+	Chats    int64  `json:"chats"`
+	ChatsMax int64  `json:"chats_max,omitempty"`
 }
 
 type health struct {
@@ -215,89 +240,95 @@ func callerScopeFor(principal string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// buildReport answers GET /v0/management/pullsweight/report. Query: range is
-// 24h, 7d or 30d; person is a caller scope from people[].id; each name is a
-// Fair Share person, which the core knows only by a hash of their name.
-func buildReport(q url.Values, now time.Time) report {
-	rng := q.Get("range")
-	if _, ok := ranges[rng]; !ok {
-		rng = "24h"
+// sheet has the rows of a report's tables while they fill up.
+type sheet struct {
+	groups  map[string]*groupRow
+	details map[string]map[string]*detailRow // by table: shell, skills, agents and commands
+}
+
+func newSheet() *sheet {
+	return &sheet{groups: map[string]*groupRow{}, details: map[string]map[string]*detailRow{"shell": {}, "skills": {}, "agents": {}, "commands": {}}}
+}
+
+// tool returns the rows of a tool and its group, which it adds if they are new.
+func (s *sheet) tool(r row) (*groupRow, *toolRow) {
+	g := s.groups[r.Group]
+	if g == nil {
+		k := groupKind(r.Group)
+		g = &groupRow{ID: r.Group, Kind: k.kind, Name: k.name, rows: map[string]*toolRow{}}
+		s.groups[r.Group] = g
 	}
-	person := q.Get("person")
-	from := rangeStart(rng, now, q.Get("tz"))
-	// An hour counts if it starts inside the range, the same rule the page's
-	// chart uses, so the totals add up to the bars.
-	fromHour := (from.Unix() + 3599) / 3600
-	names := map[string]string{}
-	for _, n := range q["name"] {
-		if n = strings.TrimSpace(n); n != "" {
-			names[callerScopeFor("fairshare:"+n)] = n
+	t := g.rows[r.Key]
+	if t == nil {
+		t = &toolRow{Key: r.Key, Name: r.Name, Kind: r.Kind}
+		g.rows[r.Key] = t
+	}
+	return g, t
+}
+
+// addCalls adds an hour of calls to one tool to its rows.
+func (s *sheet) addCalls(k aggKey, r row, a *agg) {
+	g, t := s.tool(r)
+	g.Calls += a.Calls
+	g.Errors += a.Errors
+	g.Denied += a.Denied
+	g.Bytes += a.Bytes
+	t.Calls += a.Calls
+	t.Errors += a.Errors
+	t.Denied += a.Denied
+	t.Bytes += a.Bytes
+	if table, name := detailKey(k.Tool, k.Detail); table != "" {
+		x := s.details[table][name]
+		if x == nil {
+			x = &detailRow{Name: name}
+			s.details[table][name] = x
+		}
+		x.Calls += a.Calls
+		x.Errors += a.Errors
+		x.Bytes += a.Bytes
+	}
+}
+
+// chatsOf lists the chat counts that a chat's calls to a tool belong to. A tool
+// without calls in the window has no rows, and none of these.
+func (s *sheet) chatsOf(key string, buf []chatCount) []chatCount {
+	tool, detail, _ := strings.Cut(key, "\x00")
+	r := place(tool, detail)
+	g := s.groups[r.Group]
+	if g == nil {
+		return buf
+	}
+	buf = append(buf, chatCount{&g.Chats, &g.ChatsMax})
+	if t := g.rows[r.Key]; t != nil {
+		buf = append(buf, chatCount{&t.Chats, &t.ChatsMax})
+	}
+	if table, name := detailKey(tool, detail); table != "" {
+		if x := s.details[table][name]; x != nil {
+			buf = append(buf, chatCount{&x.Chats, &x.ChatsMax})
 		}
 	}
+	return buf
+}
 
-	out := report{Version: pluginVersion, Now: now, Range: rng, From: from, Person: person,
-		Groups: []*groupRow{}, Shell: []detailRow{}, Skills: []detailRow{}, Agents: []detailRow{}, Commands: []detailRow{}, Denied: []deniedRow{},
-		RTK: rtkView{Programs: []rtkProgram{}}, Ctx: ctxView{Kinds: []ctxKind{}}, People: []personRow{}, Clients: []countRow{},
-		Saved: savedView{Bars: savedBars(rng, from)}, SentSeries: series{Groups: []string{}, Hours: [][]int64{}}}
-
-	st.Lock()
-	defer st.Unlock()
-	out.Health = health{Scanned: st.scanned, Dropped: dropped.Load(), Failed: st.failed, LastError: st.lastErr, LastErrorAt: st.lastErrAt, SaveError: st.saveErr, DataFile: st.cfg.dataFile}
-	d := st.db
-	if d == nil {
-		return out
+// report puts a report together from the rows in d. The caller holds st if d is
+// the plugin's own.
+func (d *db) report(a *asked) report {
+	w, person := a.w, a.person
+	out := report{Version: pluginVersion, Now: a.now, Range: w.rng, From: time.Unix(w.from, 0), Person: person, Health: a.health,
+		Shell: []detailRow{}, Skills: []detailRow{}, Agents: []detailRow{}, Commands: []detailRow{}, Denied: []deniedRow{}, Groups: []*groupRow{},
+		RTK: rtkView{Programs: []rtkProgram{}}, Ctx: ctxView{Kinds: []ctxKind{}}, People: []personRow{}, Clients: []countRow{}}
+	if w.rng == "" {
+		out.Window = &timeSpan{w.from, w.to}
 	}
 	if d.since != 0 {
 		out.DataSince = time.Unix(d.since, 0)
-	}
-
-	groups := map[string]*groupRow{}
-	group := func(id string) *groupRow {
-		g := groups[id]
-		if g == nil {
-			g = &groupRow{ID: id, rows: map[string]*toolRow{}}
-			switch {
-			case strings.HasPrefix(id, "plugin:"):
-				g.Kind, g.Name = "plugin", id[len("plugin:"):]
-			case strings.HasPrefix(id, "mcp:"):
-				g.Kind, g.Name = "mcp", id[len("mcp:"):]
-			case id == groupCommands:
-				g.Kind, g.Name = "commands", "Slash commands"
-			default:
-				g.Kind, g.Name = "builtin", "Built-in tools"
-			}
-			groups[id] = g
-		}
-		return g
-	}
-	toolRowOf := func(r row) (*groupRow, *toolRow) {
-		g := group(r.Group)
-		t := g.rows[r.Key]
-		if t == nil {
-			t = &toolRow{Key: r.Key, Name: r.Name, Kind: r.Kind}
-			g.rows[r.Key] = t
-		}
-		return g, t
-	}
-	tables := map[string]map[string]*detailRow{"shell": {}, "skills": {}, "agents": {}, "commands": {}}
-	detailOf := func(tool, detail string) *detailRow {
-		table, name := detailKey(tool, detail)
-		if table == "" {
-			return nil
-		}
-		r := tables[table][name]
-		if r == nil {
-			r = &detailRow{Name: name}
-			tables[table][name] = r
-		}
-		return r
 	}
 	people := map[string]*personRow{}
 	personOf := func(id string) *personRow {
 		p := people[id]
 		if p == nil {
 			p = &personRow{ID: id}
-			if n, ok := names[id]; ok {
+			if n, ok := a.names[id]; ok {
 				p.Name, p.Known = n, true
 			} else if id == "" {
 				p.Name = "No key"
@@ -309,9 +340,10 @@ func buildReport(q url.Values, now time.Time) report {
 		return p
 	}
 
+	rows := newSheet()
 	perHour, sentPerHour, sent := map[int64]map[string]int64{}, map[int64]map[string]int64{}, map[string]int64{}
 	for k, a := range d.hours {
-		if k.Hour < fromHour {
+		if !w.has(k.Hour) {
 			continue
 		}
 		personOf(k.Person).Calls += a.Calls
@@ -323,20 +355,7 @@ func buildReport(q url.Values, now time.Time) report {
 		out.Totals.Denied += a.Denied
 		out.Totals.Bytes += a.Bytes
 		r := place(k.Tool, k.Detail)
-		g, t := toolRowOf(r)
-		g.Calls += a.Calls
-		g.Errors += a.Errors
-		g.Denied += a.Denied
-		g.Bytes += a.Bytes
-		t.Calls += a.Calls
-		t.Errors += a.Errors
-		t.Denied += a.Denied
-		t.Bytes += a.Bytes
-		if dr := detailOf(k.Tool, k.Detail); dr != nil {
-			dr.Calls += a.Calls
-			dr.Errors += a.Errors
-			dr.Bytes += a.Bytes
-		}
+		rows.addCalls(k, r, a)
 		h := perHour[k.Hour]
 		if h == nil {
 			h = map[string]int64{}
@@ -351,77 +370,18 @@ func buildReport(q url.Values, now time.Time) report {
 		sent[id] += a.Bytes
 	}
 
-	// A chat counts toward a row if it called the row's tool inside the range.
-	clients := map[string]int64{}
-	offeredBy := map[string]int64{} // chats in the range per tool set
-	fromUnix := from.Unix()
-	for _, c := range d.chats {
-		if c.Last < fromUnix {
-			continue
-		}
-		personOf(c.Person).Chats++
-		if person != "" && c.Person != person {
-			continue
-		}
-		out.Totals.Chats++
-		clients[c.Client]++
-		if c.Toolset != "" {
-			offeredBy[c.Toolset]++
-		}
-		usedGroups, usedRows, usedDetails := map[string]bool{}, map[string]bool{}, map[*detailRow]bool{}
-		for k, u := range c.Used {
-			if u[1] < fromUnix {
-				continue
-			}
-			tool, detail, _ := strings.Cut(k, "\x00")
-			r := place(tool, detail)
-			if g := groups[r.Group]; g != nil {
-				if !usedGroups[r.Group] {
-					usedGroups[r.Group] = true
-					g.Chats++
-				}
-				if t := g.rows[r.Key]; t != nil && !usedRows[r.Group+"\x00"+r.Key] {
-					usedRows[r.Group+"\x00"+r.Key] = true
-					t.Chats++
-				}
-			}
-			if table, name := detailKey(tool, detail); table != "" {
-				if dr := tables[table][name]; dr != nil && !usedDetails[dr] {
-					usedDetails[dr] = true
-					dr.Chats++
-				}
-			}
-		}
-		if len(usedGroups) > 0 {
-			out.Totals.ToolChats++
-		}
-	}
-	// Many chats share a tool set, so each set is placed once.
-	for h, chats := range offeredBy {
-		offeredGroups, offeredRows := map[string]bool{}, map[string]bool{}
-		for _, t := range d.toolsets[h] {
-			r := place(t.Name, "")
-			g, tr := toolRowOf(r)
-			if !offeredRows[r.Group+"\x00"+r.Key] {
-				offeredRows[r.Group+"\x00"+r.Key] = true
-				tr.Offered += chats
-			}
-			tr.Defs = max(tr.Defs, int64(t.Bytes))
-			if !offeredGroups[r.Group] {
-				offeredGroups[r.Group] = true
-				g.Offered += chats
-			}
-		}
-	}
-
-	for _, g := range groups {
+	clients := map[string]*countRow{}
+	d.countChats(a, &out, rows, personOf, clients)
+	for _, g := range rows.groups {
 		for _, t := range g.rows {
 			g.Defs += t.Defs
 		}
 	}
-	// The 30 days are the ones the 30d range shows.
-	out.DeadWeight = fillRecent(d, groups, toolRowOf, rangeStart("30d", now, q.Get("tz")).Unix(), person)
-	for _, g := range groups {
+	if w.live {
+		dead := fillRecent(d, rows, a.recent, person)
+		out.DeadWeight = &dead
+	}
+	for _, g := range rows.groups {
 		for _, t := range g.rows {
 			g.Rows = append(g.Rows, t)
 		}
@@ -434,10 +394,10 @@ func buildReport(q url.Values, now time.Time) report {
 		a, b := out.Groups[i], out.Groups[j]
 		return lessRow(a.Calls, b.Calls, a.Defs, b.Defs, a.Name, b.Name)
 	})
-	out.Shell = sortedDetails(tables["shell"])
-	out.Skills = sortedDetails(tables["skills"])
-	out.Agents = sortedDetails(tables["agents"])
-	out.Commands = sortedDetails(tables["commands"])
+	out.Shell = sortedDetails(rows.details["shell"])
+	out.Skills = sortedDetails(rows.details["skills"])
+	out.Agents = sortedDetails(rows.details["agents"])
+	out.Commands = sortedDetails(rows.details["commands"])
 	for _, p := range people {
 		out.People = append(out.People, *p)
 	}
@@ -448,8 +408,8 @@ func buildReport(q url.Values, now time.Time) report {
 		}
 		return a.Name < b.Name
 	})
-	for n, c := range clients {
-		out.Clients = append(out.Clients, countRow{Name: n, Chats: c})
+	for _, c := range clients {
+		out.Clients = append(out.Clients, *c)
 	}
 	sort.Slice(out.Clients, func(i, j int) bool {
 		if out.Clients[i].Chats != out.Clients[j].Chats {
@@ -466,10 +426,10 @@ func buildReport(q url.Values, now time.Time) report {
 	}
 	out.Series = buildSeries(perHour, called)
 	out.SentSeries = buildSeries(sentPerHour, largest(sent))
-	out.Denied = deniedRows(d, fromHour, person)
-	shares := fillRTK(d, &out.RTK, fromHour, fromUnix, person)
-	fillCtx(d, &out.Ctx, fromHour, person)
-	saved := fillSaved(d, &out.Saved, fromHour, person)
+	out.Denied = deniedRows(d, w, person)
+	shares := fillRTK(d, &out.RTK, w, person)
+	fillCtx(d, &out.Ctx, w, person)
+	saved := fillSaved(d, &out.Saved, w, person)
 	for i := range out.People {
 		p := &out.People[i]
 		if t, ok := d.reported[p.ID]; ok {
@@ -482,13 +442,112 @@ func buildReport(q url.Values, now time.Time) report {
 	return out
 }
 
+// countChats fills in every count of chats but rtk's and context-mode's.
+func (d *db) countChats(a *asked, out *report, rows *sheet, personOf func(string) *personRow, clients map[string]*countRow) {
+	chats, spare := d.visits(a.w)
+	var counts chatCounts
+	if spare != nil {
+		counts.rows = map[chatCount]*rowChats{}
+	}
+	picked := func(person string) bool { return a.person == "" || person == a.person }
+	all, tools := chatCount{&out.Totals.Chats, &out.Totals.ChatsMax}, chatCount{&out.Totals.ToolChats, &out.Totals.ToolChatsMax}
+
+	hits, buf := map[chatCount]bool{}, []chatCount{} // the rows one chat counts toward, and whether that is sure
+	offeredBy := map[string]*[2]int64{}              // sure and unsure chats per tool set
+	for _, v := range chats {
+		p := personOf(v.Person)
+		counts.add(chatCount{&p.Chats, &p.ChatsMax}, v.Person, v.sure)
+		if !picked(v.Person) {
+			continue
+		}
+		counts.add(all, v.Person, v.sure)
+		c := clients[v.Client]
+		if c == nil {
+			c = &countRow{Name: v.Client}
+			clients[v.Client] = c
+		}
+		counts.add(chatCount{&c.Chats, &c.ChatsMax}, v.Person, v.sure)
+		if v.set != "" {
+			n := offeredBy[v.set]
+			if n == nil {
+				n = &[2]int64{}
+				offeredBy[v.set] = n
+			}
+			if v.sure && v.setSure {
+				n[0]++
+			} else {
+				n[1]++
+			}
+		}
+		clear(hits)
+		for key, sure := range v.each {
+			buf = rows.chatsOf(key, buf[:0])
+			if len(buf) > 0 {
+				buf = append(buf, tools)
+			}
+			for _, x := range buf {
+				hits[x] = hits[x] || sure
+			}
+		}
+		for x, sure := range hits {
+			counts.add(x, v.Person, sure)
+		}
+	}
+	for q, left := range spare {
+		p := personOf(q.person)
+		counts.prove(chatCount{&p.Chats, &p.ChatsMax}, q.person)
+		if !picked(q.person) {
+			continue
+		}
+		counts.prove(all, q.person)
+		for _, x := range append(rows.chatsOf(q.key, buf[:0]), tools) {
+			counts.prove(x, q.person)
+			counts.limit(x, q.person, left)
+		}
+	}
+	counts.settle()
+
+	// Many chats share a tool set, so each set is placed once.
+	for h, n := range offeredBy {
+		offeredGroups, offeredRows := map[string]bool{}, map[string]bool{}
+		for _, t := range d.toolsets[h] {
+			r := place(t.Name, "")
+			g, tr := rows.tool(r)
+			if !offeredRows[r.Group+"\x00"+r.Key] {
+				offeredRows[r.Group+"\x00"+r.Key] = true
+				tr.Offered += n[0]
+				tr.OfferedMax += n[0] + n[1]
+			}
+			tr.Defs = max(tr.Defs, int64(t.Bytes))
+			if !offeredGroups[r.Group] {
+				offeredGroups[r.Group] = true
+				g.Offered += n[0]
+				g.OfferedMax += n[0] + n[1]
+			}
+		}
+	}
+	for _, g := range rows.groups {
+		dropSame(&g.OfferedMax, g.Offered)
+		for _, t := range g.rows {
+			dropSame(&t.OfferedMax, t.Offered)
+		}
+	}
+}
+
+// dropSame clears the most a count can be if that is what it is.
+func dropSame(most *int64, n int64) {
+	if *most == n {
+		*most = 0
+	}
+}
+
 // deniedRows lists the calls agents didn't run, by tool, agent and reason.
 // The caller holds st.
-func deniedRows(d *db, fromHour int64, person string) []deniedRow {
+func deniedRows(d *db, w window, person string) []deniedRow {
 	type key struct{ group, tool, detail, agent string }
 	rows := map[key]*deniedRow{}
 	for k, n := range d.denials {
-		if k.Hour < fromHour || (person != "" && k.Person != person) {
+		if !w.has(k.Hour) || (person != "" && k.Person != person) {
 			continue
 		}
 		r := place(k.Tool, k.Detail)
@@ -529,11 +588,11 @@ func deniedRows(d *db, fromHour int64, person string) []deniedRow {
 
 // fillCtx adds up what context-mode kept out of context in the range. The
 // caller holds st.
-func fillCtx(d *db, v *ctxView, fromHour int64, person string) {
+func fillCtx(d *db, v *ctxView, w window, person string) {
 	kinds := map[string]*ctxKind{}
 	chats := map[string]bool{}
 	for k, n := range d.ctx {
-		if k.Hour < fromHour || (person != "" && k.Person != person) {
+		if !w.has(k.Hour) || (person != "" && k.Person != person) {
 			continue
 		}
 		x := kinds[k.Kind]
@@ -568,11 +627,11 @@ func fillCtx(d *db, v *ctxView, fromHour int64, person string) {
 
 // fillRTK fills in what rtk reporters sent for the range and returns each
 // person's share of shell commands rtk rewrote. The caller holds st.
-func fillRTK(d *db, v *rtkView, fromHour, fromUnix int64, person string) map[string]float64 {
+func fillRTK(d *db, v *rtkView, w window, person string) map[string]float64 {
 	progs := map[string]*rtkProgram{}
 	per := map[string]*rtkCount{}
 	for k, n := range d.rtk {
-		if k.Hour < fromHour {
+		if !w.has(k.Hour) {
 			continue
 		}
 		pc := per[k.Person]
@@ -596,15 +655,11 @@ func fillRTK(d *db, v *rtkView, fromHour, fromUnix int64, person string) map[str
 		p.Passed += n[1]
 	}
 	for k, n := range d.saved {
-		if k.Hour >= fromHour && (person == "" || k.Person == person) {
+		if w.has(k.Hour) && (person == "" || k.Person == person) {
 			v.Saved += n[0]
 		}
 	}
-	for _, c := range d.chats {
-		if c.RTK[0] > 0 && c.RTK[1] >= fromUnix && (person == "" || c.Person == person) {
-			v.Chats++
-		}
-	}
+	rtkChats(d, v, w, person, per)
 	for _, p := range progs {
 		v.Programs = append(v.Programs, *p)
 	}
@@ -627,60 +682,109 @@ func fillRTK(d *db, v *rtkView, fromHour, fromUnix int64, person string) map[str
 	return shares
 }
 
+// rtkChats counts the chats where rtk rewrote a command. per has each person's
+// commands in the window. Some may be from chats the proxy never saw, so they
+// only limit the number.
+func rtkChats(d *db, v *rtkView, w window, person string, per map[string]*rtkCount) {
+	from, to := w.firstSecond(), int64(math.MaxInt64)
+	var counts chatCounts
+	if !w.live {
+		to = w.end * 3600
+		counts.rows = map[chatCount]*rowChats{}
+	}
+	row := chatCount{&v.Chats, &v.ChatsMax}
+	for _, c := range d.chats {
+		possible, sure := c.RTK.between(from, to)
+		if !possible || c.First >= to || (person != "" && c.Person != person) {
+			continue
+		}
+		counts.add(row, c.Person, sure)
+		if sure && !w.live {
+			counts.limit(row, c.Person, -1)
+		}
+	}
+	if !w.live {
+		for id, n := range per {
+			counts.limit(row, id, n[0])
+		}
+	}
+	counts.settle()
+}
+
 // savedBars are the bars of a range, still empty: 24 hours, or 7 or 30 of the
-// viewer's days. from is the range's start.
-func savedBars(rng string, from time.Time) []savedBar {
+// viewer's days.
+func savedBars(w window) []savedBar {
 	n, step := 24, int64(3600)
-	if rng != "24h" {
-		n, step = int(ranges[rng]/(24*time.Hour)), 86400
+	if w.rng != "24h" {
+		n, step = int(ranges[w.rng]/(24*time.Hour)), 86400
 	}
 	out := make([]savedBar, n)
 	for i := range out {
-		out[i].Start = from.Unix() + int64(i)*step
+		out[i].Start = w.from + int64(i)*step
 	}
 	return out
 }
 
-// fillSaved adds up the tokens rtk and context-mode saved in the range and
-// returns each person's. The caller holds st.
-func fillSaved(d *db, v *savedView, fromHour int64, person string) map[string]int64 {
-	// An hour counts in the bar it starts in. A teammate's clock can run
-	// ahead, and the last bar takes those hours, so the bars add up.
-	bar := func(hour int64) *savedBar {
-		i := sort.Search(len(v.Bars), func(i int) bool { return v.Bars[i].Start > hour*3600 })
-		return &v.Bars[max(i-1, 0)]
+// fillSaved adds up the tokens rtk and context-mode saved in the window and
+// returns each person's. The caller holds st if d is the plugin's own.
+func fillSaved(d *db, v *savedView, w window, person string) map[string]int64 {
+	hours := map[int64]*[3]int64{} // as savedView.Hours, but with context-mode's bytes
+	at := func(hour int64) *[3]int64 {
+		h := hours[hour]
+		if h == nil {
+			h = &[3]int64{hour * 3600}
+			hours[hour] = h
+		}
+		return h
 	}
 	per, kept := map[string]int64{}, map[string]int64{}
 	for k, n := range d.saved {
-		if k.Hour < fromHour {
+		if !w.has(k.Hour) {
 			continue
 		}
 		per[k.Person] += n[0]
 		if person == "" || k.Person == person {
 			v.RTK += n[0]
-			bar(k.Hour).RTK += n[0]
+			at(k.Hour)[1] += n[0]
 		}
 	}
 	for k, n := range d.ctx {
-		if k.Hour < fromHour {
+		if !w.has(k.Hour) {
 			continue
 		}
 		kept[k.Person] += n[1]
 		if person == "" || k.Person == person {
-			bar(k.Hour).Ctx += n[1]
+			at(k.Hour)[2] += n[1]
 		}
 	}
 	for p, n := range kept {
 		per[p] += n / 4
 	}
-	// The bars hold context-mode's bytes until here. Dividing the running
-	// total, not each bar, makes them add up to the whole.
+	rows := make([][3]int64, 0, len(hours))
+	for _, h := range hours {
+		rows = append(rows, *h)
+	}
+	sort.Slice(rows, func(i, j int) bool { return rows[i][0] < rows[j][0] })
+	// Dividing the running total of bytes, not each hour's, makes the hours add
+	// up to the whole.
 	bytes := int64(0)
-	for i := range v.Bars {
-		b := &v.Bars[i]
-		bytes += b.Ctx
-		b.Ctx = bytes/4 - v.Ctx
+	for i := range rows {
+		bytes += rows[i][2]
+		rows[i][2] = bytes/4 - v.Ctx
 		v.Ctx = bytes / 4
+	}
+	if w.rng == "" {
+		v.Hours = rows
+		return per
+	}
+	// An hour counts in the bar it starts in. A teammate's clock can run
+	// ahead, and the last bar takes those hours, so the bars add up.
+	v.Bars = savedBars(w)
+	for _, h := range rows {
+		i := sort.Search(len(v.Bars), func(i int) bool { return v.Bars[i].Start > h[0] })
+		b := &v.Bars[max(i-1, 0)]
+		b.RTK += h[1]
+		b.Ctx += h[2]
 	}
 	return per
 }
@@ -689,7 +793,7 @@ func fillSaved(d *db, v *savedView, fromHour int64, person string) map[string]in
 // from, the start of the last 30 days, and what the idle ones cost. An idle
 // tool gets a row even when nobody was offered it in the page's range. The
 // caller holds st.
-func fillRecent(d *db, groups map[string]*groupRow, toolRowOf func(row) (*groupRow, *toolRow), from int64, person string) deadWeight {
+func fillRecent(d *db, rows *sheet, from int64, person string) deadWeight {
 	// Codex writes the - in an MCP name as _ in its code snippets.
 	plain := func(name string) string { return strings.ReplaceAll(name, "-", "_") }
 	type sender struct {
@@ -758,8 +862,8 @@ func fillRecent(d *db, groups map[string]*groupRow, toolRowOf func(row) (*groupR
 			dead.Request += x.bytes
 			dead.First += x.first
 			dead.Resent += x.resent
-			isNew := groups[r.Group] == nil
-			g, t := toolRowOf(r)
+			isNew := rows.groups[r.Group] == nil
+			g, t := rows.tool(r)
 			if isNew {
 				added[g] = true
 			}
@@ -767,12 +871,12 @@ func fillRecent(d *db, groups map[string]*groupRow, toolRowOf func(row) (*groupR
 				t.Defs = x.bytes
 			}
 			t.Recent = &Recent{Idle: true, First: &x.first, Resent: &x.resent}
-		} else if g := groups[r.Group]; g != nil && g.rows[r.Key] != nil {
+		} else if g := rows.groups[r.Group]; g != nil && g.rows[r.Key] != nil {
 			g.rows[r.Key].Recent = &Recent{LastUsed: last}
 		}
 	}
 	for name, x := range defs {
-		g := groups[place(name, "").Group]
+		g := rows.groups[place(name, "").Group]
 		if g == nil {
 			continue
 		}
@@ -806,23 +910,6 @@ func requestsSince(c *chat, from int64) int64 {
 		return c.Requests
 	}
 	return max(1, c.Requests*(c.Last-from)/(c.Last-c.First))
-}
-
-// rangeStart is where a range begins. 24h starts on the hour 23 hours before
-// the current one. 7d and 30d start at the viewer's local midnight 6 or 29 days
-// ago; tz is the viewer's offset east of UTC in minutes.
-func rangeStart(rng string, now time.Time, tz string) time.Time {
-	if rng == "24h" {
-		return time.Unix((now.Unix()/3600-23)*3600, 0)
-	}
-	off, err := strconv.Atoi(tz)
-	if err != nil || off < -14*60 || off > 14*60 {
-		off = 0
-	}
-	days := int64(ranges[rng] / (24 * time.Hour))
-	local := now.Unix() + int64(off)*60
-	midnight := local - local%86400
-	return time.Unix(midnight-(days-1)*86400-int64(off)*60, 0)
 }
 
 // detailKey names the detail table and row that count a call: the program

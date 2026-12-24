@@ -1,0 +1,587 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"math/rand"
+	"net/url"
+	"path/filepath"
+	"slices"
+	"sort"
+	"strings"
+	"testing"
+	"time"
+)
+
+// event is one request of a story: who sent it, in which chat, with which tool
+// definitions, and the finished tool calls it carried.
+type event struct {
+	at                      int64
+	person, client, session string
+	tools                   []string
+	calls                   []call
+}
+
+// story is everything a made-up team did. The plugin only keeps sums of it, so
+// a test can check them against the truth.
+type story struct {
+	events []event
+	rtk    []rtkEvent
+	saved  map[savedKey]rtkCount
+	ctx    map[ctxKey]ctxCount
+}
+
+// rtkEvent is a shell command that rtk's hook saw on someone's computer.
+type rtkEvent struct {
+	at               int64
+	person, session  string
+	program          string
+	rewritten, known bool // known: the proxy had seen the chat when the report came
+}
+
+var storyStart = time.Date(2026, 10, 20, 0, 0, 0, 0, time.UTC)
+
+// tell makes up a team's days. Many chats go on for days, some people come back
+// to an old one, and one agent sends no session ID, so all of a person's
+// requests from it are one chat.
+func tell(seed int64, days int) *story {
+	r := rand.New(rand.NewSource(seed))
+	s := &story{saved: map[savedKey]rtkCount{}, ctx: map[ctxKey]ctxCount{}}
+	names := []string{"Bash", "Read", "Skill", "Agent", "mcp__github__get_issue", "mcp__plugin_docs_docs__find", "/review", "/docs:write"}
+	details := map[string][]string{"Bash": {"git", "go", "ls"}, "Skill": {"pdf", "docs:write"}, "Agent": {"Explore", "docs:checker"}}
+	id := 0
+	for _, person := range []string{"p1", "p2", "p3"} {
+		for c := range 3 + r.Intn(3*days) {
+			client, session := "Claude Code", fmt.Sprint(person, "-", c)
+			switch r.Intn(6) {
+			case 0:
+				client, names[0] = "OpenCode", "bash"
+				details["bash"] = details["Bash"]
+			case 1:
+				client, session = "my-agent", ""
+			default:
+				names[0] = "Bash"
+			}
+			at := storyStart.Unix() + r.Int63n(int64(days)*86400)
+			for range 1 + r.Intn(12) {
+				e := event{at: at, person: person, client: client, session: session}
+				for range r.Intn(3) {
+					id++
+					x := call{ID: fmt.Sprint("t", id), Name: names[r.Intn(len(names))], Bytes: r.Intn(5000)}
+					if ds := details[x.Name]; ds != nil {
+						x.Detail = ds[r.Intn(len(ds))]
+					}
+					switch r.Intn(12) {
+					case 0:
+						x.Error = true
+					case 1:
+						x.Denied = []string{"prompt", "auto", "rule", "hook"}[r.Intn(4)]
+					}
+					e.calls = append(e.calls, x)
+				}
+				s.events = append(s.events, e)
+				if person != "p3" && session != "" && r.Intn(2) == 0 {
+					s.rtk = append(s.rtk, rtkEvent{at: at + r.Int63n(60), person: person, session: session, program: "git", rewritten: r.Intn(3) > 0})
+				}
+				// Usually the next minute, often hours later, sometimes days.
+				at += []int64{40, 40, 3000, 3000, 20000, 200000}[r.Intn(6)] + r.Int63n(400)
+			}
+		}
+	}
+	sort.SliceStable(s.events, func(i, j int) bool { return s.events[i].at < s.events[j].at })
+	sort.SliceStable(s.rtk, func(i, j int) bool { return s.rtk[i].at < s.rtk[j].at })
+	// A chat gets more tools as people add servers, and its subagents get fewer.
+	sets := map[string][]string{}
+	for i := range s.events {
+		e := &s.events[i]
+		id := e.person + e.client + e.session
+		if sets[id] == nil {
+			sets[id] = slices.Clone(names[1 : 3+r.Intn(4)])
+		}
+		if r.Intn(5) == 0 {
+			sets[id] = append(slices.Clip(sets[id]), []string{"NotebookEdit", "mcp__notion__search", "mcp__figma__get", "mcp__linear__find"}[r.Intn(4)])
+			slices.Sort(sets[id])
+			sets[id] = slices.Compact(sets[id])
+		}
+		if e.tools = sets[id]; r.Intn(6) == 0 {
+			e.tools = e.tools[:1]
+		}
+	}
+	for range 40 * days {
+		hour, person := storyStart.Unix()/3600+r.Int63n(int64(days)*24), []string{"p1", "p2"}[r.Intn(2)]
+		s.saved[savedKey{hour, person}] = rtkCount{r.Int63n(9000), 3}
+		s.ctx[ctxKey{hour, person, fmt.Sprint("s", r.Intn(4)), "Bash"}] = ctxCount{1, r.Int63n(3) * 4001, 50}
+	}
+	return s
+}
+
+// definitions gives every tool a definition of its own size.
+func definitions(names []string) []offered {
+	var out []offered
+	for _, n := range names {
+		out = append(out, offered{Name: n, Bytes: 100 + 10*len(n)})
+	}
+	return out
+}
+
+// play records the part of the story between two moments, as the worker does.
+// It saves now and then, and the reporter sends its rows some minutes late.
+func (s *story) play(t *testing.T, d *db, from, to int64) {
+	t.Helper()
+	n, seen := 0, map[string]bool{}
+	for _, e := range s.events {
+		seen[e.person+e.session] = seen[e.person+e.session] || e.at < to
+		if e.at < from || e.at >= to {
+			continue
+		}
+		d.record(time.Unix(e.at, 0), e.person, e.client, scanned{Session: e.session, Tools: definitions(e.tools), Calls: e.calls})
+		if n++; n%25 == 0 {
+			persist(t, d, time.Unix(e.at, 0))
+		}
+	}
+	for i := range s.rtk {
+		x := &s.rtk[i]
+		if x.at < from || x.at >= to {
+			continue
+		}
+		x.known = seen[x.person+x.session]
+		row := []any{x.at, x.session, 0, x.program + " status", fmt.Sprint("rtk", i)}
+		if x.rewritten {
+			row[2] = 1
+		}
+		if err := d.recordReport(time.Unix(to, 0), x.person, localReport{V: 1, D: []json.RawMessage{mustJSON(t, row)}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for k, n := range s.saved {
+		if k.Hour*3600 >= from && k.Hour*3600 < to {
+			_ = d.recordReport(time.Unix(to, 0), k.Person, localReport{V: 1, S: []json.RawMessage{mustJSON(t, []any{k.Hour * 3600, n[0], n[1]})}})
+		}
+	}
+	for k, n := range s.ctx {
+		if k.Hour*3600 >= from && k.Hour*3600 < to {
+			_ = d.recordReport(time.Unix(to, 0), k.Person, localReport{V: 1, C: []json.RawMessage{mustJSON(t, []any{k.Hour * 3600, k.Session, k.Kind, n[0], n[1], n[2]})}})
+		}
+	}
+}
+
+// truth has every number of a report, by name. Counts of chats are apart,
+// because a report may answer them with a range.
+type truth struct{ exact, chats, offered, defs map[string]int64 }
+
+// truthOf works the numbers out from the story itself.
+func (s *story) truthOf(from, to int64, person string) truth {
+	for from%3600 != 0 { // an hour counts if it starts inside
+		from++
+	}
+	for to%3600 != 0 {
+		to++
+	}
+	out := truth{map[string]int64{}, map[string]int64{}, map[string]int64{}, map[string]int64{}}
+	counted := map[string]bool{}
+	chat := func(what, id string) {
+		if !counted[what+"\x00"+id] {
+			counted[what+"\x00"+id] = true
+			out.chats[what]++
+		}
+	}
+	clients, sets, present := map[string]string{}, map[string][]string{}, map[string]string{}
+	for _, e := range s.events {
+		session := e.session
+		if session == "" {
+			session = "none:" + e.client
+		}
+		id := e.person + "\x00" + session
+		if clients[id] == "" {
+			clients[id] = e.client
+		}
+		if e.at < to && len(e.tools) >= len(sets[id]) {
+			sets[id] = e.tools
+		}
+		if e.at < from || e.at >= to {
+			continue
+		}
+		chat("person "+e.person, id)
+		out.exact["calls of "+e.person] += int64(len(e.calls))
+		if person != "" && e.person != person {
+			continue
+		}
+		present[id] = e.person
+		chat("all", id)
+		chat("agent "+clients[id], id)
+		for _, x := range e.calls {
+			r := place(x.Name, x.Detail)
+			rows := []string{"total", "group " + r.Group, "tool " + r.Group + " " + r.Key}
+			if table, name := detailKey(x.Name, x.Detail); table != "" {
+				rows = append(rows, table+" "+name)
+			}
+			chat("called a tool", id)
+			for _, row := range rows {
+				out.exact[row+" calls"]++
+				out.exact[row+" bytes"] += int64(x.Bytes)
+				if x.Error {
+					out.exact[row+" errors"]++
+				}
+				if row != "total" {
+					chat(row, id)
+				}
+			}
+			if x.Denied != "" {
+				out.exact["total denied"]++
+				out.exact["denied "+e.client+" "+r.Group+" "+r.Name+" "+x.Detail+" "+x.Denied]++
+			}
+			out.exact[fmt.Sprint("hour ", e.at/3600*3600)]++
+		}
+	}
+	for id := range present {
+		groups := map[string]bool{}
+		for _, x := range definitions(sets[id]) {
+			r := place(x.Name, "")
+			out.offered["tool "+r.Group+" "+r.Key]++
+			out.defs["tool "+r.Group+" "+r.Key] = int64(x.Bytes)
+			if !groups[r.Group] {
+				groups[r.Group] = true
+				out.offered["group "+r.Group]++
+			}
+		}
+	}
+	for _, x := range s.rtk {
+		if x.at < from || x.at >= to || (person != "" && x.person != person) {
+			continue
+		}
+		if x.rewritten {
+			out.exact["rtk rewritten"]++
+			if x.known {
+				chat("rtk", x.person+"\x00"+x.session)
+			}
+		} else {
+			out.exact["rtk passed"]++
+		}
+	}
+	for k, n := range s.saved {
+		if k.Hour*3600 >= from && k.Hour*3600 < to && (person == "" || person == k.Person) {
+			out.exact["rtk saved"] += n[0]
+			out.exact[fmt.Sprint("saved at ", k.Hour*3600)] += n[0]
+		}
+	}
+	for k, n := range s.ctx {
+		if k.Hour*3600 >= from && k.Hour*3600 < to && (person == "" || person == k.Person) {
+			out.exact["ctx kept"] += n[1]
+			if n[1] > 0 {
+				chat("ctx", k.Person+"\x00"+k.Session)
+			}
+		}
+	}
+	return out
+}
+
+// numbers takes a report apart the same way. Each chat count is its two ends.
+func numbers(r report) (exact map[string]int64, chats, offered map[string][2]int64, defs map[string]int64) {
+	exact, chats, offered, defs = map[string]int64{}, map[string][2]int64{}, map[string][2]int64{}, map[string]int64{}
+	ends := func(n, most int64) [2]int64 { return [2]int64{n, max(n, most)} }
+	put := func(row string, calls, errors, bytes int64) {
+		exact[row+" calls"], exact[row+" errors"], exact[row+" bytes"] = calls, errors, bytes
+	}
+	put("total", r.Totals.Calls, r.Totals.Errors, r.Totals.Bytes)
+	exact["total denied"] = r.Totals.Denied
+	chats["all"], chats["called a tool"] = ends(r.Totals.Chats, r.Totals.ChatsMax), ends(r.Totals.ToolChats, r.Totals.ToolChatsMax)
+	for _, g := range r.Groups {
+		put("group "+g.ID, g.Calls, g.Errors, g.Bytes)
+		chats["group "+g.ID], offered["group "+g.ID] = ends(g.Chats, g.ChatsMax), ends(g.Offered, g.OfferedMax)
+		for _, x := range g.Rows {
+			row := "tool " + g.ID + " " + x.Key
+			put(row, x.Calls, x.Errors, x.Bytes)
+			chats[row], offered[row], defs[row] = ends(x.Chats, x.ChatsMax), ends(x.Offered, x.OfferedMax), x.Defs
+		}
+	}
+	for table, rows := range map[string][]detailRow{"shell": r.Shell, "skills": r.Skills, "agents": r.Agents, "commands": r.Commands} {
+		for _, x := range rows {
+			put(table+" "+x.Name, x.Calls, x.Errors, x.Bytes)
+			chats[table+" "+x.Name] = ends(x.Chats, x.ChatsMax)
+		}
+	}
+	for _, p := range r.People {
+		exact["calls of "+p.ID] = p.Calls
+		chats["person "+p.ID] = ends(p.Chats, p.ChatsMax)
+	}
+	for _, c := range r.Clients {
+		chats["agent "+c.Name] = ends(c.Chats, c.ChatsMax)
+	}
+	for _, x := range r.Denied {
+		name := x.Tool[strings.LastIndex(x.Tool, " ")+1:] // a server's tool shows as "github get_issue"
+		for reason, n := range map[string]int64{"prompt": x.Prompt, "auto": x.Auto, "rule": x.Rule, "hook": x.Hook} {
+			exact["denied "+x.Agent+" "+x.Group+" "+name+" "+x.Detail+" "+reason] = n
+		}
+	}
+	for _, h := range r.Series.Hours {
+		for _, n := range h[1:] {
+			exact[fmt.Sprint("hour ", h[0])] += n
+		}
+	}
+	exact["rtk rewritten"], exact["rtk passed"], exact["rtk saved"] = r.RTK.Rewritten, r.RTK.Passed, r.RTK.Saved
+	exact["ctx kept"] = r.Ctx.Kept
+	chats["rtk"], chats["ctx"] = ends(r.RTK.Chats, r.RTK.ChatsMax), ends(r.Ctx.Chats, 0)
+	for _, h := range r.Saved.Hours {
+		exact[fmt.Sprint("saved at ", h[0])] = h[1]
+	}
+	return
+}
+
+// check compares a report with the truth. It returns how many chat counts are
+// a range, and fails if one that has to be exact is.
+func (w truth) check(t *testing.T, what string, r report, exactly bool) (open int) {
+	t.Helper()
+	exact, chats, offered, defs := numbers(r)
+	for k := range w.exact {
+		exact[k] += 0
+	}
+	for k, n := range exact {
+		if n != w.exact[k] {
+			t.Errorf("%s: %s is %d, and the truth is %d", what, k, n, w.exact[k])
+		}
+	}
+	inside := func(kind string, got map[string][2]int64, want map[string]int64, exactly bool) {
+		t.Helper()
+		for k := range want {
+			got[k] = [2]int64{got[k][0], got[k][1]}
+		}
+		for k, n := range got {
+			if want[k] < n[0] || want[k] > n[1] || (exactly && n[0] != n[1]) {
+				t.Errorf("%s: %s %s is %d to %d, and the truth is %d", what, kind, k, n[0], n[1], want[k])
+			}
+			if n[0] != n[1] {
+				open++
+			}
+		}
+	}
+	inside("chats", chats, w.chats, exactly)
+	inside("offered", offered, w.offered, exactly)
+	for k, n := range w.defs {
+		if defs[k] != n {
+			t.Errorf("%s: the definition of %s has %d bytes, and the truth is %d", what, k, defs[k], n)
+		}
+	}
+	var saved, kept int64
+	for _, h := range r.Saved.Hours {
+		saved += h[1]
+		kept += h[2]
+	}
+	if saved != r.Saved.RTK || kept != r.Saved.Ctx || r.Saved.Ctx != r.Ctx.Kept/4 {
+		t.Errorf("%s: the hours add up to %d and %d tokens, the totals are %d and %d", what, saved, kept, r.Saved.RTK, r.Saved.Ctx)
+	}
+	return open
+}
+
+// use makes d the plugin's database for one test.
+func (d *db) use(t *testing.T) *db {
+	t.Helper()
+	st.Lock()
+	st.db = d
+	st.Unlock()
+	t.Cleanup(func() {
+		st.Lock()
+		st.db = nil
+		st.Unlock()
+	})
+	return d
+}
+
+// between is the query for an exact time.
+func between(from, to int64, more ...string) url.Values {
+	q := url.Values{"from": {fmt.Sprint(from)}, "to": {fmt.Sprint(to)}}
+	for i := 0; i+1 < len(more); i += 2 {
+		q.Add(more[i], more[i+1])
+	}
+	return q
+}
+
+// somewhere picks a window: a day, a week or a few hours, in a time zone where
+// midnight can be at half past. It also returns what to call it in a failure.
+func somewhere(r *rand.Rand, start, end int64) (from, to int64, person, name string) {
+	const hour, day = 3600, 86400
+	length := []int64{day, day, 7 * day, hour, 3 * hour, day / 2}[r.Intn(6)]
+	from = start - day + r.Int63n(end-start+day)
+	if r.Intn(2) == 0 {
+		from -= from%day - 30*60*r.Int63n(3)
+	}
+	to = min(from+length, end)
+	person = []string{"", "", "p1", "p2", "p3"}[r.Intn(5)]
+	at := func(t int64) string { return time.Unix(t, 0).UTC().Format("Jan 2 15:04") }
+	return from, to, person, fmt.Sprintf("%s to %s, person %q", at(from), at(to), person)
+}
+
+// Every number of a past window is right, or it is a range and the truth is in
+// it. That goes for each moment of a save too, and without a database.
+func TestPastAgainstTheTruth(t *testing.T) {
+	start := storyStart.Unix()
+	end := start + 12*86400
+	now := time.Unix(end+1800, 0)
+	for seed := range int64(6) {
+		s := tell(seed, 12)
+		d := reopen(t, filepath.Join(t.TempDir(), "usage.db"), now).use(t)
+		s.play(t, d, start, end)
+		r := rand.New(rand.NewSource(seed))
+		read := func(moment string) {
+			t.Helper()
+			for range 15 {
+				from, to, person, name := somewhere(r, start, end)
+				got := buildReport(between(from, to, "person", person), now)
+				s.truthOf(from, to, person).check(t, fmt.Sprintf("story %d, %s, %s", seed, moment, name), got, false)
+				if got.DeadWeight != nil || got.Window.From != from || got.Window.To != to {
+					t.Errorf("window %+v, dead weight %+v", got.Window, got.DeadWeight)
+				}
+				if t.Failed() {
+					t.FailNow()
+				}
+			}
+		}
+		read("before the last save")
+		b := d.takeBatch(now)
+		read("when a save has begun")
+		if err := writeBatch(d.store, b); err != nil {
+			t.Fatal(err)
+		}
+		read("when the rows are written")
+		d.finish(b, nil, now)
+		read("after the save")
+		store := d.store
+		d.store = nil
+		read("in memory only")
+		d.store = store
+	}
+}
+
+// How narrow the ranges are. Ann has a chat for each case, and the window is
+// the day of the 10th.
+func TestPastChatRanges(t *testing.T) {
+	day := time.Date(2026, 11, 10, 0, 0, 0, 0, time.UTC).Unix()
+	now := time.Unix(day+5*86400, 0)
+	type at struct {
+		hour float64
+		chat string
+		tool string // the call it carried, if any, with the program for Bash
+	}
+	for _, c := range []struct {
+		name                           string
+		events                         []at
+		chats, chatsMax, bash, bashMax int64
+	}{
+		{"inside", []at{{2, "a", ""}, {3, "a", "Bash"}, {5, "a", ""}}, 1, 0, 1, 0},
+		{"began before, ended inside", []at{{-5, "a", ""}, {-4, "a", "Read"}, {2, "a", "Bash"}, {3, "a", ""}}, 1, 0, 1, 0},
+		{"went on and called Bash both days", []at{{20, "a", ""}, {21, "a", "Bash"}, {29, "a", "Bash"}}, 1, 0, 1, 0},
+		{"called Bash only after the day", []at{{22, "a", ""}, {39, "a", "Bash"}}, 1, 0, 0, 0},
+		{"called Bash twice, both after the day", []at{{22, "a", ""}, {38, "a", "Bash"}, {39, "a", "Bash"}}, 1, 0, 0, 0},
+		// Someone called Bash that day, and only this chat can have.
+		{"spans the day, busy in it", []at{{-10, "a", ""}, {12, "a", "Bash"}, {49, "a", "Bash"}}, 1, 0, 1, 0},
+		{"spans the day, silent in it", []at{{-10, "a", "Bash"}, {49, "a", "Bash"}}, 0, 1, 0, 0},
+		{"ended before, and began after", []at{{-10, "a", "Bash"}, {30, "b", "Bash"}}, 0, 0, 0, 0},
+		// One call, and either chat can have made it.
+		{"two span the day, one call", []at{{-10, "a", "Bash"}, {-10, "b", "Bash"}, {12, "a", "Bash"}, {49, "a", "Bash"}, {49, "b", "Bash"}}, 1, 2, 1, 0},
+		{"two span the day, two calls", []at{{-10, "a", "Bash"}, {-10, "b", "Bash"}, {12, "a", "Bash"}, {13, "a", "Bash"}, {49, "a", "Bash"}, {49, "b", "Bash"}}, 1, 2, 1, 2},
+		// Chat c made the only call, so a and b made none.
+		// All three calls that day were go, which chat a never ran.
+		{"another program was called", []at{{-10, "a", "Bash git"}, {-10, "b", "Bash go"}, {-10, "c", "Bash go"}, {12, "b", "Bash go"}, {13, "b", "Bash go"}, {14, "b", "Bash go"},
+			{49, "a", "Bash git"}, {49, "b", "Bash go"}, {49, "c", "Bash go"}}, 1, 3, 1, 2},
+		{"a sure caller leaves nothing for the others", []at{{-10, "a", "Bash"}, {-10, "b", "Bash"}, {12, "c", "Bash"}, {49, "a", "Bash"}, {49, "b", "Bash"}}, 1, 3, 1, 0},
+	} {
+		d := reopen(t, filepath.Join(t.TempDir(), "usage.db"), now).use(t)
+		for i, e := range c.events {
+			tool, program, _ := strings.Cut(e.tool, " ")
+			recordAt(t, time.Unix(day+int64(e.hour*3600), 0), "ann", "Claude Code", e.chat, claudeTurn(fmt.Sprint("t", i), tool, `{"command": "`+program+`"}`, 10, "Bash", "Read"))
+		}
+		persist(t, d, now)
+		r := buildReport(between(day, day+86400), now)
+		_, bash := findRow(r, "builtin", "Bash")
+		if bash == nil {
+			bash = &toolRow{}
+		}
+		if got, want := []int64{r.Totals.Chats, r.Totals.ChatsMax, bash.Chats, bash.ChatsMax}, []int64{c.chats, c.chatsMax, c.bash, c.bashMax}; !slices.Equal(got, want) {
+			t.Errorf("%s: chats and chats that called Bash are %v, want %v", c.name, got, want)
+		}
+	}
+}
+
+// ask sends a report request the way the core does.
+func ask(t *testing.T, q url.Values) (code int, body string) {
+	t.Helper()
+	var resp struct {
+		StatusCode int
+		Body       []byte
+	}
+	e := invoke(t, "management.handle", map[string]any{"Method": "GET", "Path": "/v0/management/pullsweight/report", "Query": q})
+	if err := json.Unmarshal(e.Result, &resp); err != nil {
+		t.Fatal(err)
+	}
+	return resp.StatusCode, string(resp.Body)
+}
+
+func TestReportErrors(t *testing.T) {
+	path := register(t, "")
+	now := time.Now().Unix()
+	for _, x := range []struct {
+		from, to string
+		code     int
+		says     string
+	}{
+		{"", "", 400, "Unix seconds"},
+		{"abc", fmt.Sprint(now), 400, "Unix seconds"},
+		{fmt.Sprint(now - 3600), "1.5e9", 400, "Unix seconds"},
+		{"-5", "3600", 400, "Unix seconds"},
+		{"99999999999999999999", fmt.Sprint(now), 400, "Unix seconds"},
+		{fmt.Sprint(now), fmt.Sprint(now), 400, "later than from"},
+		{fmt.Sprint(now - 60), fmt.Sprint(now - 120), 400, "later than from"},
+		{fmt.Sprint(now + 60), fmt.Sprint(now + 7200), 400, "in the future"},
+		{fmt.Sprint(now - 32*86400), fmt.Sprint(now + 1), 400, "32 days"},
+		{"0", "9223372036854775807", 400, "32 days"},
+		{fmt.Sprint(now - 32*86400), fmt.Sprint(now), 200, `"window":`},
+		{"0", "3600", 200, `"window":{"from":0,"to":3600}`},
+	} {
+		code, body := ask(t, url.Values{"from": {x.from}, "to": {x.to}})
+		if code != x.code || !strings.Contains(body, x.says) || (code != 200 && !strings.HasPrefix(body, `{"error":"`)) {
+			t.Errorf("from %q to %q: %d %.200s", x.from, x.to, code, body)
+		}
+	}
+	for _, q := range []url.Values{{"from": {fmt.Sprint(now - 3600)}}, {"to": {fmt.Sprint(now)}}} {
+		if code, body := ask(t, q); code != 400 || !strings.Contains(body, "both") {
+			t.Errorf("%v: %d %s", q, code, body)
+		}
+	}
+
+	st.Lock()
+	d := st.db
+	st.Unlock()
+	if d.store == nil {
+		return
+	}
+	// A database that can't be read is an error and never an empty report. A
+	// report about now doesn't need it.
+	d.path += ".gone"
+	past, live := between(now-3*86400, now-2*86400), between(now-86400, now+3600)
+	if code, body := ask(t, past); code != 503 || !strings.Contains(body, "couldn't read its database") {
+		t.Errorf("without the file: %d %s", code, body)
+	}
+	if code, body := ask(t, live); code != 200 {
+		t.Errorf("now, without the file: %d %.200s", code, body)
+	}
+	d.path = path
+	if code, _ := ask(t, past); code != 200 {
+		t.Errorf("with the file again: %d", code)
+	}
+	// Without SQLite there are 30 days, in memory.
+	store := d.store
+	d.store = nil
+	if code, body := ask(t, between(now-40*86400, now-39*86400)); code != 503 || !strings.Contains(body, "last 30 days") {
+		t.Errorf("without SQLite: %d %s", code, body)
+	}
+	if code, _ := ask(t, past); code != 200 {
+		t.Errorf("three days ago without SQLite: %d", code)
+	}
+	d.store = store
+
+	invoke(t, "plugin.quiesce", nil)
+	for _, q := range []url.Values{past, live, {"range": {"7d"}}} {
+		if code, body := ask(t, q); code != 503 || !strings.Contains(body, "another version") {
+			t.Errorf("while the plugin stops: %d %s", code, body)
+		}
+	}
+}

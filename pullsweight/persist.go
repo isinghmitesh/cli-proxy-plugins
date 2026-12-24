@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -188,6 +189,7 @@ func (d *db) takeBatch(now time.Time) *batch {
 		d.prune(now)
 		return nil
 	}
+	d.writing = b.keys
 	add := func(stmt string, row ...any) { b.rows[stmt] = append(b.rows[stmt], row) }
 	for k := range b.keys.hours {
 		if a := d.hours[k]; a != nil {
@@ -221,9 +223,7 @@ func (d *db) takeBatch(now time.Time) *batch {
 	}
 	for id := range b.keys.chats {
 		if c := d.chats[id]; c != nil {
-			cp := *c
-			cp.Used = maps.Clone(c.Used)
-			b.chats[id] = &cp
+			b.chats[id] = c.clone()
 		}
 	}
 	for h := range b.keys.toolsets {
@@ -253,6 +253,7 @@ func (d *db) takeBatch(now time.Time) *batch {
 // batch, and after a success memory lets go of what is old. The caller holds
 // st.
 func (d *db) finish(b *batch, err error, now time.Time) {
+	d.writing = dirtySet{}
 	if err != nil {
 		d.dirty = d.dirty.merge(b.keys)
 		d.late = append(b.late, d.late...)
@@ -388,7 +389,8 @@ func (c *chat) addTool(tool, detail string, u use) {
 	if c.Used == nil {
 		c.Used = map[string]use{}
 	}
-	c.Used[tool+"\x00"+detail] = u
+	k := tool + "\x00" + detail
+	c.Used[k] = c.Used[k].plus(u)
 }
 
 // storedChat reads one chat from the database, or nil.
@@ -481,45 +483,97 @@ func load(s *sqliteDB, d *db, now time.Time) error {
 	}
 	d.from = now.Add(-memorySpan).Unix() / 3600
 	start := d.from * 3600
-	steps := []struct {
-		q   string
-		row func(r sqliteRow)
-	}{
-		{"SELECT hour, person, agent, tool, detail, calls, errors, bytes, denied FROM tool_calls WHERE hour >= ?1", func(r sqliteRow) {
-			d.hours[aggKey{r.int(0) / 3600, r.text(1), r.text(2), r.text(3), r.text(4)}] = &agg{r.int(5), r.int(6), r.int(7), r.int(8)}
-		}},
-		{"SELECT hour, person, agent, kind, name, calls, errors, bytes, denied FROM plugin_usage WHERE hour >= ?1", func(r sqliteRow) {
+	if err := readHours(s, d, start, math.MaxInt64); err != nil {
+		return err
+	}
+	if err := readChats(s, d, start, math.MaxInt64); err != nil {
+		return err
+	}
+	return readRows(s, start, math.MaxInt64, []rowStep{
+		{"SELECT hour, person, agent, kind, name, calls, errors, bytes, denied FROM plugin_usage WHERE hour >= ?1 AND hour < ?2", func(r sqliteRow) {
 			d.plugins[pluginKey{r.int(0) / 3600, r.text(1), r.text(2), r.text(3), r.text(4)}] = &agg{r.int(5), r.int(6), r.int(7), r.int(8)}
 		}},
-		{"SELECT hour, person, agent, tool, detail, reason, calls FROM denials WHERE hour >= ?1", func(r sqliteRow) {
-			d.denials[denyKey{r.int(0) / 3600, r.text(1), r.text(2), r.text(3), r.text(4), r.text(5)}] = r.int(6)
-		}},
-		{"SELECT hour, person, program, rewritten, passed FROM rtk_commands WHERE hour >= ?1", func(r sqliteRow) {
-			d.rtk[rtkKey{r.int(0) / 3600, r.text(1), r.text(2)}] = &rtkCount{r.int(3), r.int(4)}
-		}},
-		{"SELECT hour, person, tokens, commands FROM rtk_savings WHERE hour >= ?1", func(r sqliteRow) {
-			d.saved[savedKey{r.int(0) / 3600, r.text(1)}] = rtkCount{r.int(2), r.int(3)}
-		}},
-		{"SELECT hour, person, session, kind, events, bytes_kept_out, bytes_returned FROM ctx_savings WHERE hour >= ?1", func(r sqliteRow) {
-			d.ctx[ctxKey{r.int(0) / 3600, r.text(1), r.text(2), r.text(3)}] = ctxCount{r.int(4), r.int(5), r.int(6)}
-		}},
-		{"SELECT " + chatColumns + " FROM chats WHERE last >= ?1", func(r sqliteRow) { d.chats[r.text(0)] = chatOf(r) }},
-		{"SELECT chat, tool, detail, calls, last FROM chat_tools WHERE chat IN (SELECT id FROM chats WHERE last >= ?1)", func(r sqliteRow) {
-			if c := d.chats[r.text(0)]; c != nil {
-				c.addTool(r.text(1), r.text(2), use{r.int(3), r.int(4)})
-			}
-		}},
-		{"SELECT id, tool, bytes FROM toolsets WHERE id IN (SELECT toolset FROM chats WHERE last >= ?1) ORDER BY id, pos", func(r sqliteRow) {
-			d.toolsets[r.text(0)] = append(d.toolsets[r.text(0)], offered{Name: r.text(1), Bytes: int(r.int(2))})
-		}},
-		{"SELECT id, at FROM seen WHERE at >= ?1", func(r sqliteRow) { d.seen[r.text(0)] = r.int(1) }},
-		{"SELECT id, at FROM rtk_seen WHERE at >= ?1", func(r sqliteRow) { d.rtkSeen[r.text(0)] = r.int(1) }},
-		{"SELECT person, at FROM reporters WHERE at >= ?1", func(r sqliteRow) { d.reported[r.text(0)] = r.int(1) }},
-	}
+		{"SELECT id, at FROM seen WHERE at >= ?1 AND at < ?2", func(r sqliteRow) { d.seen[r.text(0)] = r.int(1) }},
+		{"SELECT id, at FROM rtk_seen WHERE at >= ?1 AND at < ?2", func(r sqliteRow) { d.rtkSeen[r.text(0)] = r.int(1) }},
+		{"SELECT person, at FROM reporters WHERE at >= ?1 AND at < ?2", func(r sqliteRow) { d.reported[r.text(0)] = r.int(1) }},
+	})
+}
+
+// rowStep reads one table's rows. ?1 is the first moment to read, in Unix
+// seconds, and ?2 the one to stop before.
+type rowStep struct {
+	q   string
+	row func(r sqliteRow)
+}
+
+func readRows(s *sqliteDB, from, to int64, steps []rowStep) error {
 	for _, x := range steps {
-		if err := s.query(x.q, x.row, start); err != nil {
+		if err := s.query(x.q, x.row, from, to); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// add puts a row in m unless m has it. A report for the past starts from the
+// rows that aren't saved yet, and those are newer.
+func add[K comparable, V any](m map[K]V, k K, v V) {
+	if _, ok := m[k]; !ok {
+		m[k] = v
+	}
+}
+
+// readHours reads the hourly counts between two moments into d.
+func readHours(s *sqliteDB, d *db, from, to int64) error {
+	return readRows(s, from, to, []rowStep{
+		{"SELECT hour, person, agent, tool, detail, calls, errors, bytes, denied FROM tool_calls WHERE hour >= ?1 AND hour < ?2", func(r sqliteRow) {
+			add(d.hours, aggKey{r.int(0) / 3600, r.text(1), r.text(2), r.text(3), r.text(4)}, &agg{r.int(5), r.int(6), r.int(7), r.int(8)})
+		}},
+		{"SELECT hour, person, agent, tool, detail, reason, calls FROM denials WHERE hour >= ?1 AND hour < ?2", func(r sqliteRow) {
+			add(d.denials, denyKey{r.int(0) / 3600, r.text(1), r.text(2), r.text(3), r.text(4), r.text(5)}, r.int(6))
+		}},
+		{"SELECT hour, person, program, rewritten, passed FROM rtk_commands WHERE hour >= ?1 AND hour < ?2", func(r sqliteRow) {
+			add(d.rtk, rtkKey{r.int(0) / 3600, r.text(1), r.text(2)}, &rtkCount{r.int(3), r.int(4)})
+		}},
+		{"SELECT hour, person, tokens, commands FROM rtk_savings WHERE hour >= ?1 AND hour < ?2", func(r sqliteRow) {
+			add(d.saved, savedKey{r.int(0) / 3600, r.text(1)}, rtkCount{r.int(2), r.int(3)})
+		}},
+		{"SELECT hour, person, session, kind, events, bytes_kept_out, bytes_returned FROM ctx_savings WHERE hour >= ?1 AND hour < ?2", func(r sqliteRow) {
+			add(d.ctx, ctxKey{r.int(0) / 3600, r.text(1), r.text(2), r.text(3)}, ctxCount{r.int(4), r.int(5), r.int(6)})
+		}},
+	})
+}
+
+// chatsBetween is every chat that can have sent a request between ?1 and ?2.
+const chatsBetween = "FROM chats WHERE last >= ?1 AND first < ?2"
+
+// readChats reads those chats into d, with their tools and tool sets.
+func readChats(s *sqliteDB, d *db, from, to int64) error {
+	unsaved := maps.Clone(d.chats)
+	return readRows(s, from, to, []rowStep{
+		{"SELECT " + chatColumns + " " + chatsBetween, func(r sqliteRow) {
+			id, o := r.text(0), chatOf(r)
+			c := unsaved[id]
+			switch {
+			case c == nil:
+				d.chats[id] = o
+			case !c.Stored && o.Last < c.Last:
+				c.absorb(o) // the part from before the chat left memory
+			case !c.Stored: // a save has added the two up by now
+				d.chats[id] = o
+				delete(unsaved, id)
+			}
+		}},
+		{"SELECT chat, tool, detail, calls, last FROM chat_tools WHERE chat IN (SELECT id " + chatsBetween + ")", func(r sqliteRow) {
+			c, u := d.chats[r.text(0)], unsaved[r.text(0)]
+			if c != nil && (u == nil || !u.Stored) {
+				c.addTool(r.text(1), r.text(2), use{r.int(3), r.int(4)})
+			}
+		}},
+		{"SELECT id, tool, bytes, pos FROM toolsets WHERE id IN (SELECT toolset " + chatsBetween + ") ORDER BY id, pos", func(r sqliteRow) {
+			if id, pos := r.text(0), int(r.int(3)); pos == len(d.toolsets[id]) {
+				d.toolsets[id] = append(d.toolsets[id], offered{Name: r.text(1), Bytes: int(r.int(2))})
+			}
+		}},
+	})
 }

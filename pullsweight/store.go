@@ -107,6 +107,12 @@ func (c *chat) absorb(o *chat) {
 	}
 }
 
+func (c *chat) clone() *chat {
+	cp := *c
+	cp.Used = maps.Clone(c.Used)
+	return &cp
+}
+
 // use is how often a chat did something, and when it last did, as
 // [count, Unix time].
 type use [2]int64
@@ -144,6 +150,7 @@ type db struct {
 	reported map[string]int64 // each person's last local report
 	late     []lateRow
 	dirty    dirtySet
+	writing  dirtySet // what the save that is running now writes
 }
 
 func newDB(path string) *db {

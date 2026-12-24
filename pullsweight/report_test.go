@@ -10,6 +10,15 @@ import (
 	"time"
 )
 
+// buildReport asks for a report, as the page does.
+func buildReport(q url.Values, now time.Time) report {
+	r, err := answerReport(q, now)
+	if err != nil {
+		panic(err)
+	}
+	return r
+}
+
 // recordAt adds one request to the plugin's database, as an agent sent it.
 func recordAt(t *testing.T, at time.Time, person, client, session, body string) {
 	t.Helper()
@@ -249,7 +258,7 @@ func TestDeadWeight(t *testing.T) {
 	type want struct{ group, key, recent string }
 	check := func(what string, r report, dead deadWeight, wants ...want) {
 		t.Helper()
-		if r.DeadWeight != dead {
+		if *r.DeadWeight != dead {
 			t.Errorf("%s: dead weight %+v, want %+v", what, r.DeadWeight, dead)
 		}
 		for _, w := range wants {
@@ -334,7 +343,7 @@ func TestDeadWeightSkipsWhatItCannotSee(t *testing.T) {
 	recordAt(t, now, "p", "Codex", "x", codex)
 	recordAt(t, now, "p", "some-app", "y", codex) // Codex inside another app
 	r := buildReport(nil, now)
-	if r.DeadWeight != (deadWeight{}) {
+	if *r.DeadWeight != (deadWeight{}) {
 		t.Errorf("nothing here is known to be unused: %+v", r.DeadWeight)
 	}
 	want := map[string]string{"exec": "unsure", "web_search": "unsure", "collaboration": "unsure", "mcp__t3_code": "unsure", "wait": fmt.Sprint("used ", now.Unix())}
@@ -357,7 +366,7 @@ func TestDeadWeightSkipsWhatItCannotSee(t *testing.T) {
 	// it writes the name with _, and may have used t3-code.
 	recordAt(t, now, "p", "Claude Code", "z", claudeTurn("", "", "", 0, "mcp__my-docs__search", "mcp__t3-code__delegate_task", "mcp__github__get_issue"))
 	r = buildReport(nil, now)
-	if n := defSize("mcp__github__get_issue"); r.DeadWeight != (deadWeight{1, n, n, 0}) {
+	if n := defSize("mcp__github__get_issue"); *r.DeadWeight != (deadWeight{1, n, n, 0}) {
 		t.Errorf("only github is unused: %+v", r.DeadWeight)
 	}
 	if g, x := findRow(r, "mcp:my-docs", "mcp__my-docs__search"); recent(g.Recent) != fmt.Sprint("used ", now.Unix()) || recent(x.Recent) != recent(g.Recent) {

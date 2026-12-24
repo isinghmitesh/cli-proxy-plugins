@@ -109,6 +109,29 @@ grep -aqF smoke-imported "$W"/usage.db* || fail "the usage database lacks the ol
 echo "ok: the plugin copied the old usage file into its database"
 grep -qi '^X-Fairshare-Usage: 1' "$W/headers" || fail "the usage answer lacks its X-Fairshare-Usage header"
 
+# The hour before and after the imported request, for the key's owner and for
+# an admin.
+NOW=$(date +%s)
+WINDOW="from=$((NOW - 3600))&to=$((NOW + 3600))"
+REQ_HEADER="X-Fairshare-Usage: $WINDOW&person=smoke-off" req GET /v1/models "$ON"
+expect 200 '"people":[{"name":"smoke-on","listed":true,' "a team key reads its own history"
+case "$BODY" in *'"cost":1.25,"requests":1,'*) ;; *) fail "the history lacks the imported request: ${BODY:0:600}" ;; esac
+case "$BODY" in *smoke-off* | *complete_since*) fail "a teammate's history tells about the team: ${BODY:0:600}" ;; esac
+grep -qi '^X-Fairshare-Usage: 1' "$W/headers" || fail "the history answer lacks its X-Fairshare-Usage header"
+REQ_HEADER="X-Fairshare-Usage: from=$NOW&to=1" req GET /v1/models "$ON"
+expect 200 '{"error":"to must be after from."}' "a window that ends before it starts is an error"
+
+req GET "/v0/management/fairshare/history?$WINDOW" "$MGMT"
+expect 200 '"cost":1.25,"requests":1,' "an admin reads the team's history"
+case "$BODY" in *'"complete_since":'*) ;; *) fail "the admin's history lacks complete_since: ${BODY:0:600}" ;; esac
+req GET "/v0/management/fairshare/history?from=$NOW" "$MGMT"
+expect 400 'whole unix seconds' "a window without an end is refused"
+req GET "/v0/management/fairshare/history?$WINDOW" "$ON"
+[ "$CODE" = 401 ] || fail "a team key got the team's history: HTTP $CODE: ${BODY:0:300}"
+echo "ok: the team's history needs the management key"
+req GET /v0/management/fairshare/usage "$MGMT"
+expect 200 '"former":[]' "an admin reads everyone's usage"
+
 REQ_HEADER="X-Fairshare-Usage: 1" req GET /v1/models sk-team-notarealkeynotarealkey
 [ "$CODE" = 401 ] || fail "an unknown key got its model list: HTTP $CODE"
 echo "ok: the core refuses an unknown key before the plugin answers"

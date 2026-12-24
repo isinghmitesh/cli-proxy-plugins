@@ -51,7 +51,8 @@ jobs:
           unformatted=$(gofmt -l .)
           [ -z "$unformatted" ] || { echo "not gofmt-formatted: $unformatted"; exit 1; }
       - run: go vet ./...
-      - run: go test ./...
+      # History is read while requests are recorded, so look for data races too.
+      - run: go test -race ./...
       - name: Usage page tests
         run: node pagetest.mjs page.go
 

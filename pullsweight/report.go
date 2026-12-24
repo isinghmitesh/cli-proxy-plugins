@@ -22,6 +22,7 @@ type report struct {
 	Window     *timeSpan   `json:"window,omitempty"` // from and to, as the page asked
 	From       time.Time   `json:"from"`
 	DataSince  time.Time   `json:"data_since,omitzero"`
+	ExactSince int64       `json:"chats_exact_since,omitempty"` // Unix seconds. Chats are exact in a window that starts later
 	Person     string      `json:"person,omitempty"`
 	Totals     totals      `json:"totals"`
 	Series     series      `json:"series"`
@@ -318,7 +319,7 @@ func (d *db) report(a *asked) report {
 		Shell: []detailRow{}, Skills: []detailRow{}, Agents: []detailRow{}, Commands: []detailRow{}, Denied: []deniedRow{}, Groups: []*groupRow{},
 		RTK: rtkView{Programs: []rtkProgram{}}, Ctx: ctxView{Kinds: []ctxKind{}}, People: []personRow{}, Clients: []countRow{}}
 	if w.rng == "" {
-		out.Window = &timeSpan{w.from, w.to}
+		out.Window, out.ExactSince = &timeSpan{w.from, w.to}, d.exact
 	}
 	if d.since != 0 {
 		out.DataSince = time.Unix(d.since, 0)
@@ -659,7 +660,7 @@ func fillRTK(d *db, v *rtkView, w window, person string) map[string]float64 {
 			v.Saved += n[0]
 		}
 	}
-	rtkChats(d, v, w, person, per)
+	rtkChats(d, v, w, person)
 	for _, p := range progs {
 		v.Programs = append(v.Programs, *p)
 	}
@@ -682,30 +683,42 @@ func fillRTK(d *db, v *rtkView, w window, person string) map[string]float64 {
 	return shares
 }
 
-// rtkChats counts the chats where rtk rewrote a command. per has each person's
-// commands in the window. Some may be from chats the proxy never saw, so they
-// only limit the number.
-func rtkChats(d *db, v *rtkView, w window, person string, per map[string]*rtkCount) {
-	from, to := w.firstSecond(), int64(math.MaxInt64)
+// rtkChats counts the chats where rtk rewrote a command. Some commands may be
+// from chats the proxy never saw, so they don't prove one. They only limit the
+// number.
+func rtkChats(d *db, v *rtkView, w window, person string) {
+	from, open := w.firstSecond(), int64(math.MaxInt64)
 	var counts chatCounts
 	if !w.live {
-		to = w.end * 3600
+		open = d.openUntil(w)
 		counts.rows = map[chatCount]*rowChats{}
 	}
 	row := chatCount{&v.Chats, &v.ChatsMax}
-	for _, c := range d.chats {
-		possible, sure := c.RTK.between(from, to)
-		if !possible || c.First >= to || (person != "" && c.Person != person) {
+	early := map[string]bool{} // the chats that chat_hours has, and whether before it has every chat
+	for k := range d.chatHours {
+		if k.Detail == rtkRewrote && k.Tool == "" && w.has(k.Hour) {
+			early[k.Chat] = early[k.Chat] || k.Hour*3600 < open
+		}
+	}
+	for id, c := range d.chats {
+		if person != "" && c.Person != person {
 			continue
 		}
-		counts.add(row, c.Person, sure)
-		if sure && !w.live {
+		before, listed := early[id]
+		possible, sure := c.RTK.between(from, open)
+		possible = possible && c.First < open
+		if possible || listed {
+			counts.add(row, c.Person, sure || listed)
+		}
+		if !w.live && (before || possible && sure) {
 			counts.limit(row, c.Person, -1)
 		}
 	}
 	if !w.live {
-		for id, n := range per {
-			counts.limit(row, id, n[0])
+		for k, n := range d.rtk {
+			if w.has(k.Hour) && k.Hour*3600 < open {
+				counts.limit(row, k.Person, n[0])
+			}
 		}
 	}
 	counts.settle()

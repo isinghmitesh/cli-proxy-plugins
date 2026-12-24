@@ -99,7 +99,7 @@ func (a *asked) fromDatabase() (report, error) {
 // worth, so the copy takes microseconds. The caller holds st.
 func (d *db) unsaved() *db {
 	o := newDB(d.path)
-	o.since, o.from, o.reported = d.since, d.from, maps.Clone(d.reported)
+	o.since, o.exact, o.from, o.reported, o.chatHours = d.since, d.exact, d.from, maps.Clone(d.reported), map[chatHour]string{}
 	for _, keys := range []dirtySet{d.writing, d.dirty} {
 		copyRows(o.hours, d.hours, keys.hours, func(a *agg) *agg { c := *a; return &c })
 		copyRows(o.denials, d.denials, keys.denials, func(n int64) int64 { return n })
@@ -107,11 +107,15 @@ func (d *db) unsaved() *db {
 		copyRows(o.saved, d.saved, keys.saved, func(n rtkCount) rtkCount { return n })
 		copyRows(o.ctx, d.ctx, keys.ctx, func(n ctxCount) ctxCount { return n })
 		copyRows(o.chats, d.chats, keys.chats, func(c *chat) *chat { return c.clone() })
+		maps.Copy(o.chatHours, keys.chatHours)
 	}
+	// Their tool sets too, which can be older. A set never changes, so sharing
+	// it is safe.
 	for _, c := range o.chats {
-		if tools, ok := d.toolsets[c.Toolset]; ok {
-			o.toolsets[c.Toolset] = tools // never changes once it is there
-		}
+		o.toolsets[c.Toolset] = d.toolsets[c.Toolset]
+	}
+	for _, set := range o.chatHours {
+		o.toolsets[set] = d.toolsets[set]
 	}
 	return o
 }
@@ -136,10 +140,16 @@ var readPast = func(d *db, w window) error {
 	if err := s.exec("BEGIN"); err != nil {
 		return err
 	}
-	if err := readHours(s, d, w.start*3600, w.end*3600); err != nil {
+	from, to := w.start*3600, w.end*3600
+	if err := readHours(s, d, from, to); err != nil {
 		return err
 	}
-	// rtk can rewrite a command after the last request of its chat, when the
-	// agent never sent the result. A day more covers that.
-	return readChats(s, d, w.start*3600-86400, w.end*3600)
+	if d.exact > from {
+		// rtk can rewrite a command after the last request of its chat, when
+		// the agent never sent the result. A day more covers that.
+		if err := readChats(s, d, from-86400, min(d.exact, to)); err != nil {
+			return err
+		}
+	}
+	return readChatHours(s, d, from, to)
 }

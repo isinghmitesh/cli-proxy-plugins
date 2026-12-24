@@ -73,6 +73,16 @@ type ctxKey struct {
 // bytes its tools returned].
 type ctxCount [3]int64
 
+// chatHour is one hour of one chat: a tool it called, or with an empty Tool that
+// it sent a request, or with rtkRewrote as the Detail that rtk rewrote a command
+// of its.
+type chatHour struct {
+	Hour               int64
+	Chat, Tool, Detail string
+}
+
+const rtkRewrote = "rtk"
+
 // chat is one client session: a Claude Code or Codex conversation with its
 // subagents.
 type chat struct {
@@ -151,6 +161,13 @@ type db struct {
 	late     []lateRow
 	dirty    dirtySet
 	writing  dirtySet // what the save that is running now writes
+
+	// exact is the first hour, in Unix time, from which chat_hours has every
+	// chat. 0 without a database.
+	exact int64
+	// chatHours are the rows of chat_hours for one report, each with the chat's
+	// tool set at the time. nil in the plugin's own db.
+	chatHours map[chatHour]string
 }
 
 func newDB(path string) *db {
@@ -190,6 +207,7 @@ func (d *db) record(now time.Time, person, client string, s scanned) {
 		}
 		c.Toolset, c.Tools = h, len(s.Tools)
 	}
+	d.dirty.chatHours[chatHour{Hour: t / 3600, Chat: key}] = c.Toolset
 	add := func(id, tool, detail string, bytes int, failed bool, denied string) {
 		id = shortHash([]byte(key + "\x00" + id))
 		if _, dup := d.seen[id]; dup {
@@ -223,6 +241,7 @@ func (d *db) record(now time.Time, person, client string, s scanned) {
 		}
 		u := c.Used[tool+"\x00"+detail]
 		c.Used[tool+"\x00"+detail] = use{u[0] + 1, t}
+		d.dirty.chatHours[chatHour{k.Hour, key, tool, detail}] = ""
 	}
 	for _, x := range s.Calls {
 		if x.ID == "" || x.Name == "" {
@@ -341,6 +360,7 @@ func (d *db) recordReport(now time.Time, person string, r localReport) error {
 			if c := d.chats[key]; c != nil {
 				c.RTK = c.RTK.plus(use{1, at})
 				d.dirty.chats[key] = true
+				d.dirty.chatHours[chatHour{k.Hour, key, "", rtkRewrote}] = ""
 			}
 		} else {
 			n[1]++

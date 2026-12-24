@@ -410,44 +410,110 @@ func somewhere(r *rand.Rand, start, end int64) (from, to int64, person, name str
 	return from, to, person, fmt.Sprintf("%s to %s, person %q", at(from), at(to), person)
 }
 
+// olderVersion does what the plugin before 0.5.0 left in the database while
+// play runs: every table but chat_hours. A database it made has no such table.
+func olderVersion(t *testing.T, d *db, made bool, play func()) {
+	t.Helper()
+	run := func(q string) {
+		t.Helper()
+		if err := d.store.exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run("CREATE TABLE before AS SELECT * FROM chat_hours")
+	play()
+	run("DELETE FROM chat_hours; INSERT INTO chat_hours SELECT * FROM before; DROP TABLE before")
+	run(fmt.Sprintf("INSERT OR REPLACE INTO meta VALUES ('since', '%d')", d.since)) // as every save does
+	if made {
+		run("DROP TABLE chat_hours; DROP TRIGGER chat_hours_gap; DELETE FROM meta WHERE key = 'chat_hours_since'")
+	}
+	d.store.close()
+}
+
 // Every number of a past window is right, or it is a range and the truth is in
-// it. That goes for each moment of a save too, and without a database.
+// it. Chats are exact from the hour in which this version began to count them.
+// All of it holds at each moment of a save too, and without a database.
 func TestPastAgainstTheTruth(t *testing.T) {
 	start := storyStart.Unix()
 	end := start + 12*86400
 	now := time.Unix(end+1800, 0)
-	for seed := range int64(6) {
+	for seed := range int64(9) {
 		s := tell(seed, 12)
-		d := reopen(t, filepath.Join(t.TempDir(), "usage.db"), now).use(t)
-		s.play(t, d, start, end)
+		path := filepath.Join(t.TempDir(), "usage.db")
+		d := reopen(t, path, time.Unix(start, 0))
+		var exactFrom int64
+		from := start
+		hand := func(to int64) { // the next part, by this version
+			d = reopen(t, path, time.Unix(from, 0))
+			s.play(t, d, from, to)
+			from = to
+		}
+		handOld := func(to int64, made bool) {
+			olderVersion(t, d, made, func() {
+				s.play(t, d, from, to)
+				persist(t, d, time.Unix(to, 0))
+			})
+			from = to
+			exactFrom = to/3600*3600 + 3600
+		}
+		switch seed % 3 {
+		case 0: // this version from the start
+			exactFrom = start
+		case 1: // an update after six days and a bit
+			handOld(start+6*86400+5000, true)
+		case 2: // back to the old version for a day and a half
+			s.play(t, d, start, start+4*86400)
+			persist(t, d, time.Unix(start+4*86400, 0))
+			from = start + 4*86400
+			d = reopen(t, path, time.Unix(from, 0))
+			handOld(start+5*86400+40000, false)
+		}
+		hand(end)
+		d.use(t)
+		if d.exact != exactFrom {
+			t.Fatalf("story %d: chats are exact since %d, want %d", seed, d.exact, exactFrom)
+		}
+
 		r := rand.New(rand.NewSource(seed))
-		read := func(moment string) {
+		open, all, exact := 0, 0, 0
+		read := func(moment string, database bool) {
 			t.Helper()
 			for range 15 {
 				from, to, person, name := somewhere(r, start, end)
 				got := buildReport(between(from, to, "person", person), now)
-				s.truthOf(from, to, person).check(t, fmt.Sprintf("story %d, %s, %s", seed, moment, name), got, false)
+				exactly := database && from >= exactFrom
+				want := s.truthOf(from, to, person)
+				n := want.check(t, fmt.Sprintf("story %d, %s, %s", seed, moment, name), got, exactly)
 				if got.DeadWeight != nil || got.Window.From != from || got.Window.To != to {
 					t.Errorf("window %+v, dead weight %+v", got.Window, got.DeadWeight)
+				}
+				if exactly {
+					exact++
+				} else {
+					open += n
+					all += len(want.chats) + len(want.offered)
 				}
 				if t.Failed() {
 					t.FailNow()
 				}
 			}
 		}
-		read("before the last save")
+		read("before the last save", true)
 		b := d.takeBatch(now)
-		read("when a save has begun")
+		read("when a save has begun", true)
 		if err := writeBatch(d.store, b); err != nil {
 			t.Fatal(err)
 		}
-		read("when the rows are written")
+		read("when the rows are written", true)
 		d.finish(b, nil, now)
-		read("after the save")
+		read("after the save", true)
+		d = reopen(t, path, now).use(t)
+		read("after a restart", true)
 		store := d.store
 		d.store = nil
-		read("in memory only")
+		read("in memory only", false)
 		d.store = store
+		t.Logf("story %d: %d windows are exact, and in the others %d of %d chat counts are ranges", seed, exact, open, all)
 	}
 }
 
@@ -498,6 +564,51 @@ func TestPastChatRanges(t *testing.T) {
 		if got, want := []int64{r.Totals.Chats, r.Totals.ChatsMax, bash.Chats, bash.ChatsMax}, []int64{c.chats, c.chatsMax, c.bash, c.bashMax}; !slices.Equal(got, want) {
 			t.Errorf("%s: chats and chats that called Bash are %v, want %v", c.name, got, want)
 		}
+	}
+}
+
+// Old chats that changed since the last save. An older version recorded their
+// first day.
+func TestPastChatsThatCameBack(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "usage.db")
+	day := time.Date(2026, 10, 5, 0, 0, 0, 0, time.UTC)
+	now := day.Add(60*24*time.Hour + 30*time.Minute)
+	d := reopen(t, path, day)
+	turn := func(at time.Time, chat, name string, tools ...string) {
+		t.Helper()
+		d.record(at, "ann", "Claude Code", scanned{Session: chat, Tools: definitions(tools), Calls: []call{{ID: at.String(), Name: name, Bytes: 5}}})
+	}
+	olderVersion(t, d, true, func() {
+		turn(day.Add(10*time.Hour), "back", "Bash", "Bash")
+		turn(day.Add(11*time.Hour-time.Minute), "gone", "Bash", "Bash")
+		// rtk rewrote a last command, and the agent never sent its result.
+		row := json.RawMessage(fmt.Sprintf(`[%d, "gone", 1, "git status", "r1"]`, day.Add(11*time.Hour+time.Minute).Unix()))
+		if err := d.recordReport(day, "ann", localReport{V: 1, D: []json.RawMessage{row}}); err != nil {
+			t.Fatal(err)
+		}
+		persist(t, d, day.Add(12*time.Hour))
+	})
+	d = reopen(t, path, now).use(t)
+	d.exact = now.Unix() - 30*60 - 2*3600
+	turn(now.Add(-2*time.Hour), "back", "Read", "Bash", "Read")
+	turn(now.Add(-time.Hour), "back", "Read", "Bash", "Read", "Grep")
+
+	// Both were there that day. One came back after 60 days, and its parts from
+	// then and now add up.
+	r := buildReport(between(day.Unix(), day.Unix()+86400), now)
+	if _, bash := findRow(r, "builtin", "Bash"); r.Totals.Chats != 2 || r.Totals.ChatsMax != 0 || bash.Chats != 2 || bash.ChatsMax != 0 {
+		t.Errorf("the first day: %+v, %+v", r.Totals, bash)
+	}
+	r = buildReport(between(day.Unix()+11*3600, day.Unix()+12*3600), now)
+	if r.RTK.Rewritten != 1 || r.RTK.Chats != 1 || r.Totals.Chats != 0 {
+		t.Errorf("the hour of the last command: %+v, %+v", r.RTK, r.Totals)
+	}
+	// In its hour the chat had the tools of then.
+	r = buildReport(between(now.Unix()-2*3600-1800, now.Unix()-3600-1800), now)
+	_, read := findRow(r, "builtin", "Read")
+	_, grep := findRow(r, "builtin", "Grep")
+	if r.Totals.Chats != 1 || read == nil || read.Offered != 1 || read.Defs != 140 || grep != nil {
+		t.Errorf("two hours ago: %+v, Read %+v, Grep %+v", r.Totals, read, grep)
 	}
 }
 

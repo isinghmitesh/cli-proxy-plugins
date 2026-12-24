@@ -74,6 +74,20 @@ CREATE TABLE IF NOT EXISTS toolsets (
   id TEXT NOT NULL, pos INTEGER NOT NULL, tool TEXT NOT NULL, bytes INTEGER NOT NULL,
   PRIMARY KEY (id, pos)) WITHOUT ROWID;
 
+-- Since version 0.5.0: which chats were active in which hour, so that the chats
+-- of any time can be counted. A row with a tool says that the chat called it. A
+-- row with neither tool nor detail says that it sent a request, and toolset is
+-- the set it had by then. A row with the detail rtk and no tool says that rtk
+-- rewrote a command of the chat.
+CREATE TABLE IF NOT EXISTS chat_hours (
+  hour INTEGER NOT NULL, chat TEXT NOT NULL, tool TEXT NOT NULL, detail TEXT NOT NULL, toolset TEXT NOT NULL,
+  PRIMARY KEY (hour, chat, tool, detail)) WITHOUT ROWID;
+-- chat_hours_since in meta says from when chat_hours has every chat. An older
+-- version of the plugin saves without filling it. Every version writes since
+-- when it saves, so this makes the next one that fills chat_hours start over.
+CREATE TRIGGER IF NOT EXISTS chat_hours_gap AFTER INSERT ON meta WHEN NEW.key = 'since'
+BEGIN DELETE FROM meta WHERE key = 'chat_hours_since'; END;
+
 -- Hashes of call IDs already counted, and when. seen is the one table whose
 -- rows go, after a day: it only keeps a resent request from counting twice.
 CREATE TABLE IF NOT EXISTS seen (id TEXT PRIMARY KEY, at INTEGER NOT NULL) WITHOUT ROWID;
@@ -95,17 +109,20 @@ type dirtySet struct {
 	rtkSeen  map[string]bool
 	reported map[string]bool
 	meta     bool
+	// Rows of chat_hours. Memory has them only until they are saved, so they
+	// are here with their tool sets.
+	chatHours map[chatHour]string
 }
 
 func newDirtySet() dirtySet {
 	return dirtySet{hours: map[aggKey]bool{}, plugins: map[pluginKey]bool{}, denials: map[denyKey]bool{}, chats: map[string]bool{},
 		toolsets: map[string]bool{}, seen: map[string]bool{}, rtk: map[rtkKey]bool{}, saved: map[savedKey]bool{}, ctx: map[ctxKey]bool{},
-		rtkSeen: map[string]bool{}, reported: map[string]bool{}}
+		rtkSeen: map[string]bool{}, reported: map[string]bool{}, chatHours: map[chatHour]string{}}
 }
 
 func (s dirtySet) empty() bool {
 	return !s.meta && len(s.hours)+len(s.plugins)+len(s.denials)+len(s.chats)+len(s.toolsets)+len(s.seen)+
-		len(s.rtk)+len(s.saved)+len(s.ctx)+len(s.rtkSeen)+len(s.reported) == 0
+		len(s.rtk)+len(s.saved)+len(s.ctx)+len(s.rtkSeen)+len(s.reported)+len(s.chatHours) == 0
 }
 
 // merge adds o's keys to s, for a batch that failed to write.
@@ -143,6 +160,11 @@ func (s dirtySet) merge(o dirtySet) dirtySet {
 	for k := range o.reported {
 		s.reported[k] = true
 	}
+	for k, set := range o.chatHours {
+		if _, ok := s.chatHours[k]; !ok { // s has the newer ones
+			s.chatHours[k] = set
+		}
+	}
 	s.meta = s.meta || o.meta
 	return s
 }
@@ -153,6 +175,7 @@ type batch struct {
 	keys    dirtySet
 	seenCut int64
 	since   int64
+	exact   int64
 	rows    map[string][][]any // by insert statement
 	chats   map[string]*chat
 	late    []lateRow
@@ -176,13 +199,14 @@ const (
 	insSeen      = "INSERT OR REPLACE INTO seen VALUES (?,?)"
 	insRTKSeen   = "INSERT OR REPLACE INTO rtk_seen VALUES (?,?)"
 	insReporters = "INSERT OR REPLACE INTO reporters VALUES (?,?)"
+	insChatHours = "INSERT OR REPLACE INTO chat_hours VALUES (?,?,?,?,?)"
 )
 
 // takeBatch copies out what changed, for writeBatch. Pass the outcome to
 // finish. The caller holds st. Without a database it only prunes, and returns
 // nil.
 func (d *db) takeBatch(now time.Time) *batch {
-	b := &batch{keys: d.dirty, seenCut: now.Add(-seenTTL).Unix(), since: d.since, rows: map[string][][]any{}, chats: map[string]*chat{},
+	b := &batch{keys: d.dirty, seenCut: now.Add(-seenTTL).Unix(), since: d.since, exact: d.exact, rows: map[string][][]any{}, chats: map[string]*chat{},
 		late: d.late, earlier: map[string]*chat{}, toolsets: map[string][]offered{}, lateRTK: map[string]use{}}
 	d.dirty, d.late = newDirtySet(), nil
 	if d.store == nil {
@@ -246,6 +270,9 @@ func (d *db) takeBatch(now time.Time) *batch {
 			add(insReporters, p, t)
 		}
 	}
+	for k, set := range b.keys.chatHours {
+		add(insChatHours, k.Hour*3600, k.Chat, k.Tool, k.Detail, set)
+	}
 	return b
 }
 
@@ -292,7 +319,8 @@ func writeBatch(s *sqliteDB, b *batch) (err error) {
 			_ = s.exec("ROLLBACK")
 		}
 	}()
-	if err := s.exec(fmt.Sprintf("INSERT OR REPLACE INTO meta VALUES ('since', '%d')", b.since)); err != nil {
+	// In this order, because writing since deletes the other one.
+	if err := s.exec(fmt.Sprintf("INSERT OR REPLACE INTO meta VALUES ('since', '%d'); INSERT OR REPLACE INTO meta VALUES ('chat_hours_since', '%d')", b.since, b.exact)); err != nil {
 		return err
 	}
 	add := func(stmt string, row ...any) { b.rows[stmt] = append(b.rows[stmt], row) }
@@ -363,6 +391,7 @@ func writeLate(s *sqliteDB, b *batch) error {
 			{"UPDATE rtk_commands SET rewritten = rewritten + ?, passed = passed + ? WHERE hour = ? AND person = ? AND program = ?",
 				[]any{rewritten, passed, r.key.Hour * 3600, r.key.Person, r.key.Program}},
 			{"UPDATE chats SET rtk_rewritten = rtk_rewritten + ?, rtk_last = max(rtk_last, ?) WHERE id = ? AND ? = 1", []any{rewritten, r.at, r.chat, rewritten}},
+			{"INSERT OR REPLACE INTO chat_hours SELECT ?, id, '', ?, '' FROM chats WHERE id = ? AND ? = 1", []any{r.key.Hour * 3600, rtkRewrote, r.chat, rewritten}},
 		} {
 			st, err := s.prepare(x.q)
 			if err != nil {
@@ -481,6 +510,16 @@ func load(s *sqliteDB, d *db, now time.Time) error {
 	if err := s.query("SELECT value FROM meta WHERE key = 'since'", func(r sqliteRow) { fmt.Sscan(r.text(0), &d.since) }); err != nil {
 		return err
 	}
+	if err := s.query("SELECT value FROM meta WHERE key = 'chat_hours_since'", func(r sqliteRow) { fmt.Sscan(r.text(0), &d.exact) }); err != nil {
+		return err
+	}
+	if d.exact == 0 {
+		// An older version may have counted chats in the current hour.
+		d.exact = now.Unix() / 3600 * 3600
+		if err := s.query("SELECT 1 FROM chats LIMIT 1", func(sqliteRow) { d.exact += 3600 }); err != nil {
+			return err
+		}
+	}
 	d.from = now.Add(-memorySpan).Unix() / 3600
 	start := d.from * 3600
 	if err := readHours(s, d, start, math.MaxInt64); err != nil {
@@ -544,12 +583,17 @@ func readHours(s *sqliteDB, d *db, from, to int64) error {
 	})
 }
 
-// chatsBetween is every chat that can have sent a request between ?1 and ?2.
-const chatsBetween = "FROM chats WHERE last >= ?1 AND first < ?2"
+const (
+	// chatsBetween are the chats that can have sent a request between ?1 and ?2.
+	chatsBetween = "FROM chats WHERE last >= ?1 AND first < ?2"
+	// chatsSeen are the chats that chat_hours has between ?1 and ?2.
+	chatsSeen = "FROM chats WHERE id IN (SELECT chat FROM chat_hours WHERE hour >= ?1 AND hour < ?2)"
+)
 
-// readChats reads those chats into d, with their tools and tool sets.
+// readChats reads the chats that can have sent a request between two moments
+// into d, with their tools and tool sets.
 func readChats(s *sqliteDB, d *db, from, to int64) error {
-	unsaved := maps.Clone(d.chats)
+	unsaved, parts := maps.Clone(d.chats), map[string]bool{}
 	return readRows(s, from, to, []rowStep{
 		{"SELECT " + chatColumns + " " + chatsBetween, func(r sqliteRow) {
 			id, o := r.text(0), chatOf(r)
@@ -557,23 +601,41 @@ func readChats(s *sqliteDB, d *db, from, to int64) error {
 			switch {
 			case c == nil:
 				d.chats[id] = o
-			case !c.Stored && o.Last < c.Last:
-				c.absorb(o) // the part from before the chat left memory
+			case !c.Stored && o.Last < c.Last: // the part from before the chat left memory
+				c.absorb(o)
+				c.Stored, parts[id] = true, true
 			case !c.Stored: // a save has added the two up by now
 				d.chats[id] = o
 				delete(unsaved, id)
 			}
 		}},
 		{"SELECT chat, tool, detail, calls, last FROM chat_tools WHERE chat IN (SELECT id " + chatsBetween + ")", func(r sqliteRow) {
-			c, u := d.chats[r.text(0)], unsaved[r.text(0)]
-			if c != nil && (u == nil || !u.Stored) {
+			id := r.text(0)
+			if c := d.chats[id]; c != nil && (unsaved[id] == nil || parts[id]) {
 				c.addTool(r.text(1), r.text(2), use{r.int(3), r.int(4)})
 			}
 		}},
-		{"SELECT id, tool, bytes, pos FROM toolsets WHERE id IN (SELECT toolset " + chatsBetween + ") ORDER BY id, pos", func(r sqliteRow) {
-			if id, pos := r.text(0), int(r.int(3)); pos == len(d.toolsets[id]) {
-				d.toolsets[id] = append(d.toolsets[id], offered{Name: r.text(1), Bytes: int(r.int(2))})
-			}
-		}},
+		readToolsets(d, "SELECT toolset "+chatsBetween),
 	})
+}
+
+// readChatHours reads the rows of chat_hours between two moments into d, with
+// their chats and tool sets. These chats come without their tools, which the
+// rows have.
+func readChatHours(s *sqliteDB, d *db, from, to int64) error {
+	return readRows(s, from, to, []rowStep{
+		{"SELECT hour, chat, tool, detail, toolset FROM chat_hours WHERE hour >= ?1 AND hour < ?2", func(r sqliteRow) {
+			add(d.chatHours, chatHour{r.int(0) / 3600, r.text(1), r.text(2), r.text(3)}, r.text(4))
+		}},
+		{"SELECT " + chatColumns + " " + chatsSeen, func(r sqliteRow) { add(d.chats, r.text(0), chatOf(r)) }},
+		readToolsets(d, "SELECT toolset FROM chat_hours WHERE hour >= ?1 AND hour < ?2"),
+	})
+}
+
+func readToolsets(d *db, ids string) rowStep {
+	return rowStep{"SELECT id, tool, bytes, pos FROM toolsets WHERE id IN (" + ids + ") ORDER BY id, pos", func(r sqliteRow) {
+		if id, pos := r.text(0), int(r.int(3)); pos == len(d.toolsets[id]) { // not there yet
+			d.toolsets[id] = append(d.toolsets[id], offered{Name: r.text(1), Bytes: int(r.int(2))})
+		}
+	}}
 }

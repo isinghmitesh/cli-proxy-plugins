@@ -404,7 +404,7 @@ const usagePage = `<!doctype html>
 </header>
 <form id="signin" class="card signin">
   <h1>View usage</h1>
-  <input id="key" type="password" aria-label="API or management key" placeholder="Your API key" autocomplete="off" required>
+  <input id="key" type="password" aria-label="API or management key" placeholder="Your API key" autocomplete="current-password" required>
   <label class="check"><input id="admin" type="checkbox"> Admin (management key)</label>
   <button class="primary">Sign in</button>
 </form>
@@ -428,6 +428,10 @@ let readAt = 0, nextAt = 0, refreshing = false;
 // minutes reads nothing. The config never goes there, because it holds keys.
 const LAST = "fairshare-last", VERSION = "{{version}}";
 let fromApp = "";
+// A typed key stays in this tab's sessionStorage once it has worked, so a reload doesn't ask
+// for it again. known says that the key has worked, here or in the Management Center.
+const TYPED = "fairshare-key";
+let known = false, refusals = 0;
 // The last answer for the whole team. It stays empty for a teammate, and an
 // older plugin leaves some of its fields out.
 let team = {};
@@ -624,13 +628,15 @@ $("#signin").addEventListener("submit", e => {
   e.preventDefault();
   if (busy) return;
   key = $("#key").value.trim(); admin = $("#admin").checked; $("#key").value = "";
+  known = false; refusals = 0;
   load();
 });
 $("#refresh").addEventListener("click", () => { if (!busy) return load(); });
 function signOut() {
   opener = "";
   if (editor.open) editor.close();
-  key = fromApp = ""; admin = lost = false; cfg = null; team = {}; readAt = 0;
+  key = fromApp = ""; admin = known = lost = false; cfg = null; team = {}; readAt = 0;
+  try { sessionStorage.removeItem(TYPED); } catch (e) {}
   ui = { ...freshUi(), limit: ui.limit, unit: ui.unit };
   remember();
   forget();
@@ -680,6 +686,7 @@ const inUse = () => editor.open || Date.now() - usedAt < RETRY;
 
 // Runs every second, and when the tab is shown again.
 function tick() {
+  if (!document.hidden) tickTimes($("#msg"));
   if (!key) return;
   if (nextAt - Date.now() > AUTO) nextAt = usedAt = 0; // the computer's clock was set back
   const left = nextAt - Date.now();
@@ -744,21 +751,38 @@ function showLast() {
   } catch (e) { readAt = 0; return false; }
 }
 
+// While the plugin is being replaced, the core knows no Fair Share key for a moment. So a
+// teammate whose key has worked is signed out by the second refusal, a minute later.
+const secondChance = () => known && !refusals++;
+// "29m58s", as Go writes it, in ms.
+const goDuration = s => [...s.matchAll(/([\d.]+)([hms])/g)].reduce((a, [, n, u]) => a + n * { h: HOUR, m: MIN, s: 1000 }[u], 0);
+// The proxy's own words as a sentence, without the plugin's name in front.
+const sentence = s => { const t = s.replace(/^fairshare: /, ""); return t[0].toUpperCase() + t.slice(1).replace(/\.?$/, "."); };
+
 // Reads usage and then, for an admin, the config. With a copy from the last 10
 // minutes on screen, only the config is missing.
 async function load(usage = true) {
   const requestKey = key;
   let what = "load usage";
-  const failed = why => {
-    if (readAt || fromApp) { nextAt = Date.now() + RETRY; $("#bar").hidden = false; } else signOut();
+  const failed = (...why) => {
+    if (known) { nextAt = Date.now() + RETRY; $("#bar").hidden = false; }
+    else { signOut(); $("#key").value = requestKey; } // the key may be right, so it stays in the box
     if (readAt && refreshing) loseTouch();
-    msg(["Could not " + what + ". " + why, ...(readAt && refreshing ? [" These numbers are from ", whenRead(), "."] : [])], "err");
+    msg(["Could not " + what + ". ", ...why, ...(readAt && refreshing ? [" These numbers are from ", whenRead(), "."] : [])], "err");
   };
-  const refused = r => {
+  const refused = async r => {
     if (r.status !== 401 && r.status !== 403) return false;
-    const manager = admin;
-    signOut();
-    msg(manager ? "That management key was not accepted. After 5 wrong tries the management API locks for 30 minutes." : "That key was not accepted.", "err");
+    let why = "";
+    try { why = String((await r.json()).error || ""); } catch (e) {}
+    if (requestKey !== key) return true;
+    const manager = admin, wait = /try again in ([\dhms.]+)/i.exec(why);
+    if (manager && wait) failed(until(serverNow() + goDuration(wait[1]), "The management API is locked", "The management API was locked", "The management API takes keys again"), ", after 5 wrong keys.");
+    else if (!manager && r.status === 401 && secondChance()) failed("The proxy did not accept your key.");
+    else {
+      signOut();
+      msg(r.status === 403 && why ? sentence(why) : manager ? "That management key was not accepted. After 5 wrong tries the management API locks for 30 minutes."
+        : "That key was not accepted. For the management key, tick Admin.", "err");
+    }
     return true;
   };
   busy = true; refreshing = usage;
@@ -769,15 +793,18 @@ async function load(usage = true) {
       // The plugin answers a teammate's model-list request with their own
       // usage. The core checks the key first, as for any API request.
       const r = await (admin ? api("/v0/management/fairshare/usage") : api("/v1/models", { headers: { "X-Fairshare-Usage": "1" } }));
-      if (requestKey !== key || refused(r)) return;
+      if (requestKey !== key || await refused(r)) return;
       if (!r.ok) return failed("The proxy answered HTTP " + r.status + ".");
       if (!admin && r.headers.get("X-Fairshare-Usage") !== "1") {
+        if (secondChance()) return failed("Fair Share did not answer.");
         signOut();
         return msg("The proxy accepts that key, but it is not a Fair Share key. Use the key an admin gave you.", "err");
       }
       const data = await r.json(), at = Date.now();
       if (requestKey !== key) return;
       refreshing = lost = false;
+      known = true; refusals = 0;
+      if (!fromApp) try { sessionStorage.setItem(TYPED, JSON.stringify({ key, admin })); } catch (e) {}
       show(data, at);
       tick();
       if (fromApp) try { localStorage.setItem(LAST, JSON.stringify({ version: VERSION, at, data })); } catch (e) { forget(); }
@@ -785,7 +812,7 @@ async function load(usage = true) {
     if (admin) {
       what = "read the plugin config";
       const c = await api(CFG);
-      if (requestKey !== key || refused(c)) return;
+      if (requestKey !== key || await refused(c)) return;
       if (!c.ok) return failed("The proxy answered HTTP " + c.status + ".");
       const config = await c.json();
       if (requestKey !== key) return;
@@ -2239,9 +2266,17 @@ document.addEventListener("keydown", e => {
 
 // The page starts here, when everything above is ready to draw a copy. An old
 // copy is due, so tick reads.
+let typed = null;
+try { typed = JSON.parse(sessionStorage.getItem(TYPED)); } catch (e) {}
 fromApp = appKey();
-if (fromApp) {
-  key = fromApp; admin = true;
+if (typed && typed.key) {
+  if (!fromApp) forget();
+  fromApp = "";
+  key = typed.key; admin = !!typed.admin; known = true;
+  $("#signin").hidden = true;
+  load();
+} else if (fromApp) {
+  key = fromApp; admin = known = true;
   $("#signin").hidden = true;
   if (!showLast()) load(); else if (nextAt > Date.now()) load(false); else tick();
 } else {

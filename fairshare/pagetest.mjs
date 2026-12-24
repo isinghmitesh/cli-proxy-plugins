@@ -239,7 +239,7 @@ await run("an unknown key is refused", {}, async ({ ids }) => {
   ids.key.value = "sk-team-nope"; ids.admin.checked = false;
   ids.signin.listeners.submit({ preventDefault() {} });
   await new Promise(r => setImmediate(r)); await new Promise(r => setImmediate(r));
-  assert(ids.signin.hidden === false && ids.msg.textContent === "That key was not accepted.", "msg: " + ids.msg.textContent);
+  assert(ids.signin.hidden === false && ids.msg.textContent === "That key was not accepted. For the management key, tick Admin.", "msg: " + ids.msg.textContent);
 });
 
 // Same scheme as the Management Center's storage obfuscation (kl/Tl in management.html).
@@ -292,6 +292,59 @@ await run("name with a space gets a message", { stored: MK }, async ({ ids, call
 });
 
 const signIn = async (ids, key, admin = false) => { ids.key.value = key; ids.admin.checked = admin; ids.signin.listeners.submit({ preventDefault() {} }); await flush(); await flush(); };
+await run("a refused key says why", {}, async ({ ids, faults }) => {
+  faults["/v1/models"] = { status: 403, error: "fairshare: the key for zoe is disabled" };
+  await signIn(ids, "sk-team-abc");
+  assert(!ids.signin.hidden && ids.msg.className === "err" && ids.msg.text === "The key for zoe is disabled.", "disabled: " + ids.msg.text);
+  faults["/v0/management/fairshare/usage"] = { status: 403, error: "IP banned due to too many failed attempts. Try again in 29m30s" };
+  const at = Date.now() + 29.5 * MINUTE;
+  await signIn(ids, "mgmt", true);
+  const time = ids.msg.find(n => n.tagName === "time");
+  assert(/^Could not load usage\. The management API is locked until .+, after 5 wrong keys\.$/.test(ids.msg.text) && Math.abs(Date.parse(time.datetime) - at) < 5000, "locked: " + ids.msg.text);
+  assert(ids.key.value === "mgmt" && !ids.signin.hidden, "the key may be right, so it should stay in the box");
+});
+await run("a key that met an error on the way stays in the box", {}, async ({ ids, faults, session }) => {
+  faults["/v1/models"] = 502;
+  await signIn(ids, "sk-team-abc");
+  assert(!ids.signin.hidden && ids.key.value === "sk-team-abc" && ids.msg.text === "Could not load usage. The proxy answered HTTP 502.", "after a 502: " + ids.key.value + ", " + ids.msg.text);
+  assert(!session["fairshare-key"], "a key that hasn't worked is kept");
+  delete faults["/v1/models"];
+  ids.signin.listeners.submit({ preventDefault() {} }); await flush(); await flush();
+  assert(ids.signin.hidden && ids.key.value === "" && session["fairshare-key"] === '{"key":"sk-team-abc","admin":false}', "the second try: " + JSON.stringify(session));
+  ids.signout.listeners.click();
+  assert(!session["fairshare-key"], "signing out keeps the key");
+});
+await run("a typed key lasts as long as the tab", { session: { "fairshare-key": '{"key":"sk-team-abc","admin":false}' } }, async ({ ids, calls, session }) => {
+  assert(calls.length === 1 && calls[0].auth === "Bearer sk-team-abc" && ids.signin.hidden && ids.who.text === "zoe", "a teammate: " + ids.who.text);
+  assert(session["fairshare-key"], "it was dropped");
+});
+await run("a typed management key lasts as long as the tab, before the app's", { stored: MK, session: { "fairshare-key": '{"key":"typed","admin":true}' } }, async ({ ids, calls, store }) => {
+  assert(calls[0].auth === "Bearer typed" && ids.who.text === "Admin", "used " + calls[0].auth);
+  assert(!store["fairshare-last"], "only the app's key leaves a copy of the numbers");
+});
+await run("one refusal doesn't sign a teammate out, and a second one does", { now: new Date(2026, 11, 23, 14, 32).getTime() }, async ({ ids, calls, pass, faults, session }) => {
+  await signIn(ids, "sk-team-abc");
+  // While the plugin is being replaced, the core refuses its keys, or answers without it.
+  for (const answer of [401, { status: 200 }]) {
+    faults["/v1/models"] = answer;
+    await pass(10 * MINUTE);
+    assert(ids.signin.hidden && ids.out.text.includes("Last 7 days") && ids.msg.className === "err" && ids.msg.text.startsWith("Could not load usage. ") && ids.msg.text.includes("These numbers are from"), "signed out by one answer: " + ids.msg.text);
+    delete faults["/v1/models"];
+    await pass(MINUTE);
+    assert(ids.msg.text === "" && ids.signin.hidden, "the next read: " + ids.msg.text);
+  }
+  faults["/v1/models"] = 401;
+  await pass(10 * MINUTE);
+  const n = calls.length;
+  await pass(MINUTE);
+  assert(calls.length === n + 1 && !ids.signin.hidden && ids.msg.text.startsWith("That key was not accepted.") && !session["fairshare-key"], "still signed in after two refusals: " + ids.msg.text);
+});
+await run("a key that was turned off signs a teammate out at once", { now: new Date(2026, 11, 23, 14, 32).getTime() }, async ({ ids, pass, faults }) => {
+  await signIn(ids, "sk-team-abc");
+  faults["/v1/models"] = { status: 403, error: "fairshare: the key for zoe is disabled" };
+  await pass(10 * MINUTE);
+  assert(!ids.signin.hidden && ids.msg.text === "The key for zoe is disabled.", "msg: " + ids.msg.text);
+});
 
 const byTag = (ids, tag) => ids.out.find(n => n.tagName === tag);
 const seriesUser = (name, multiplier) => ({
@@ -1456,7 +1509,7 @@ await run("signing out removes the copy", { stored: MK, now: NOON }, async ({ id
 });
 for (const status of [401, 403]) for (const path of [USAGE, CONFIG]) {
   await run("a key refused with " + status + " by " + (path === USAGE ? "the usage route" : "the config route") + " removes the copy", { stored: MK, now: NOON, last: copy(path === USAGE ? 11 * MINUTE : MINUTE), faults: { [path]: status } }, async ({ ids, calls, store, pass }) => {
-    assert(!("fairshare-last" in store) && !ids.signin.hidden && ids.bar.hidden && !ids.out.text && ids.msg.textContent.startsWith("That management key was not accepted."), ids.msg.textContent);
+    assert(!("fairshare-last" in store) && !ids.signin.hidden && ids.bar.hidden && !ids.out.text && ids.msg.textContent.startsWith(status === 401 ? "That management key was not accepted." : "Bad."), ids.msg.textContent);
     await pass(20 * MINUTE);
     assert(calls.length === 1, "tried a refused key again");
   });

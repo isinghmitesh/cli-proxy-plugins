@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
@@ -51,6 +52,13 @@ type ledger struct {
 	events map[string][]event // by user name, oldest first
 	since  int64              // unix milliseconds, when it started to get every key's requests
 	month  monthCost
+
+	// added is when each name on the people list was last added to it, in unix
+	// milliseconds. It is 0 for those who were on it when 0.20.0 first ran, and
+	// nil before that.
+	added    map[string]int64
+	unsaved  bool // whether saving added failed
+	badMarks bool // whether the database can't keep times
 }
 
 const ledgerSchema = `
@@ -105,7 +113,7 @@ func loadLedger(path string, now time.Time) (*ledger, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, fmt.Errorf("fairshare: create data folder: %w", err)
 	}
-	old, err := readLines(lines)
+	old, people, err := readLines(lines)
 	if err != nil {
 		return nil, fmt.Errorf("fairshare: read usage file: %w", err)
 	}
@@ -137,6 +145,7 @@ func loadLedger(path string, now time.Time) (*ledger, error) {
 		for _, evs := range l.events {
 			sort.SliceStable(evs, func(i, j int) bool { return evs[i].T < evs[j].T })
 		}
+		l.added = people
 		return l, nil
 	}
 	if err != nil {
@@ -149,8 +158,16 @@ func loadLedger(path string, now time.Time) (*ledger, error) {
 		}
 	}
 	// The limits work without this, so a full disk must not stop the plugin.
-	if err := l.keepSince(); err != nil {
-		fmt.Fprintf(os.Stderr, "fairshare: save when recording every key started: %v. The next start tries again\n", err)
+	err = l.keepSince()
+	if err == nil {
+		err = l.loadPeople()
+	}
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "fairshare: keep times in the usage database: %v. The next start tries again\n", err)
+		l.badMarks = true
+	}
+	if l.added == nil {
+		l.added = people
 	}
 	return l, nil
 }
@@ -178,6 +195,95 @@ func (l *ledger) keepSince() error {
 	return err
 }
 
+// peopleLine keeps ledger.added in the lines file. It has no time, so older
+// versions skip it.
+type peopleLine struct {
+	People map[string]int64 `json:"people,omitempty"`
+}
+
+// loadPeople reads the times savePeople saved. Without any, added stays nil.
+func (l *ledger) loadPeople() error {
+	return l.db.query("SELECT name, at FROM marks WHERE name = 'people' OR name LIKE 'person:%'", func(r sqliteRow) {
+		if l.added == nil {
+			l.added = map[string]int64{}
+		}
+		if name, ok := strings.CutPrefix(r.text(0), "person:"); ok {
+			l.added[name] = r.int(1)
+		}
+	})
+}
+
+// savePeople saves added in the marks table, or in the lines file without a
+// SQLite library. The people mark says that the list was saved, even an empty
+// one.
+func (l *ledger) savePeople(now time.Time) error {
+	if l.db == nil {
+		return l.appendLine(peopleLine{l.added})
+	}
+	return l.db.transaction(func() error {
+		if err := l.db.exec("DELETE FROM marks WHERE name LIKE 'person:%'"); err != nil {
+			return err
+		}
+		insert, err := l.db.prepare("INSERT OR IGNORE INTO marks (name, at) VALUES (?, ?)")
+		if err != nil {
+			return err
+		}
+		defer insert.close()
+		err = insert.run("people", now.UnixMilli())
+		for name, at := range l.added {
+			if err == nil {
+				err = insert.run("person:"+name, at)
+			}
+		}
+		return err
+	})
+}
+
+// setPeople follows the people list. The database knows people by name only, so
+// a new person would get the requests of someone who had the name before.
+// Whoever was on the list when 0.20.0 first ran keeps theirs. A name added
+// later starts anew: its limits and reports begin at that moment.
+func (l *ledger) setPeople(users []*user, now time.Time) {
+	added := make(map[string]int64, len(users))
+	for _, u := range users {
+		at, ok := l.added[u.Name]
+		if !ok && l.added != nil {
+			at = now.UnixMilli()
+		}
+		added[u.Name] = at
+	}
+	save := l.added == nil || l.unsaved || !maps.Equal(l.added, added)
+	l.added = added
+	for name := range added {
+		l.part(name)
+	}
+	if !save || l.badMarks {
+		return
+	}
+	err := l.savePeople(now)
+	if l.unsaved = err != nil; l.unsaved {
+		fmt.Fprintf(os.Stderr, "fairshare: save when people were added: %v. The next change of the config tries again\n", err)
+	}
+}
+
+// earlier is the name for what someone else did under a name before it was last
+// added to the people list. Nobody on the list can have it, because names have
+// no spaces.
+func earlier(name string) string { return name + " " }
+
+// part moves the events from before a name was last added to its earlier name.
+func (l *ledger) part(name string) {
+	evs := l.events[name]
+	i := sort.Search(len(evs), func(i int) bool { return evs[i].T > l.added[name] })
+	if i == 0 {
+		return
+	}
+	l.events[earlier(name)] = append(l.events[earlier(name)], evs[:i]...)
+	if l.events[name] = evs[i:]; i == len(evs) {
+		delete(l.events, name)
+	}
+}
+
 const insertRequest = "INSERT INTO requests (" + requestColumns + ", " + hourColumn + ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
 
 func (e event) row() []any {
@@ -190,27 +296,34 @@ func eventOf(r sqliteRow) event {
 		CR: r.int(6), CW: r.int(7), Provider: r.text(8), Account: r.text(9), CW1h: r.int(10)}
 }
 
-// readLines reads a lines file, skipping lines cut short by a crash. A
-// missing file has no events.
-func readLines(path string) ([]event, error) {
+// readLines reads the events in a lines file and the last people line, if it
+// has one. It skips lines cut short by a crash. A missing file has no events.
+func readLines(path string) (evs []event, people map[string]int64, err error) {
 	f, err := os.Open(path)
 	if os.IsNotExist(err) {
-		return nil, nil
+		return nil, nil, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer f.Close()
-	var out []event
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 64*1024), 1024*1024)
 	for sc.Scan() {
-		var e event
-		if json.Unmarshal(sc.Bytes(), &e) == nil && e.T > 0 {
-			out = append(out, e)
+		var line struct {
+			event
+			peopleLine
+		}
+		if json.Unmarshal(sc.Bytes(), &line) != nil {
+			continue
+		}
+		if line.T > 0 {
+			evs = append(evs, line.event)
+		} else if line.People != nil {
+			people = line.People
 		}
 	}
-	return out, sc.Err()
+	return evs, people, sc.Err()
 }
 
 // importEvents adds the events the database doesn't have. It counts equal
@@ -277,8 +390,8 @@ func (l *ledger) add(e event, now time.Time) error {
 	return l.appendLine(e)
 }
 
-func (l *ledger) appendLine(e event) error {
-	line, err := json.Marshal(e)
+func (l *ledger) appendLine(v any) error {
+	line, err := json.Marshal(v)
 	if err != nil {
 		return err
 	}

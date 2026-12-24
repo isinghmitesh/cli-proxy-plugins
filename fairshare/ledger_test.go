@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -361,6 +362,60 @@ func TestLedgerSince(t *testing.T) {
 	if l = openLedger(t, path, later); l.since != later.UnixMilli() {
 		t.Errorf("without a place to save it: %d, want %d", l.since, later.UnixMilli())
 	}
+}
+
+// The times of the people list: 0 for those who are on it when this version
+// first runs, then the moment for each name that is added. A removed name loses
+// its time, also when it was removed while the plugin didn't run.
+func TestLedgerPeople(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "usage.db")
+	list := func(names ...string) (users []*user) {
+		for _, name := range names {
+			users = append(users, &user{Name: name})
+		}
+		return users
+	}
+	check := func(l *ledger, want map[string]int64) {
+		t.Helper()
+		if !maps.Equal(l.added, want) {
+			t.Errorf("got %v, want %v", l.added, want)
+		}
+	}
+	at := func(ms int64) time.Time { return time.UnixMilli(ms) }
+	l := openLedger(t, path, at(1))
+	stored(t, l)
+	if l.setPeople(nil, at(1)); l.added == nil {
+		t.Error("an empty list isn't remembered")
+	}
+	l.close()
+	l = openLedger(t, path, at(2))
+	l.setPeople(list("ann", "bob", "people"), at(2))
+	check(l, map[string]int64{"ann": 2, "bob": 2, "people": 2})
+	l.setPeople(list("bob", "people"), at(3))
+	l.setPeople(list("bob", "ann", "people"), at(4))
+	check(l, map[string]int64{"ann": 4, "bob": 2, "people": 2})
+	l.close()
+	l = openLedger(t, path, at(5))
+	check(l, map[string]int64{"ann": 4, "bob": 2, "people": 2})
+	l.setPeople(list("bob"), at(5))
+	l.close()
+	l = openLedger(t, path, at(6))
+	l.setPeople(list("ann", "bob"), at(6))
+	check(l, map[string]int64{"ann": 6, "bob": 2})
+
+	// Without a place to save them, everyone keeps their requests.
+	if err := l.db.exec("DROP TABLE marks; CREATE VIEW marks AS SELECT 'every_key' AS name, 1 AS at"); err != nil {
+		t.Fatal(err)
+	}
+	l.setPeople(list("ann", "bob", "cid"), at(7))
+	check(l, map[string]int64{"ann": 6, "bob": 2, "cid": 7})
+	if !l.unsaved {
+		t.Error("a failed save isn't tried again")
+	}
+	l.close()
+	l = openLedger(t, path, at(8))
+	l.setPeople(list("ann", "bob"), at(8))
+	check(l, map[string]int64{"ann": 0, "bob": 0})
 }
 
 // Requests without a person survive the lines file too.

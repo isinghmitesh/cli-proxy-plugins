@@ -162,6 +162,13 @@ func use(cfg *parsedConfig, schema uint32) error {
 		st.led.close()
 		st.led = led
 	}
+	st.led.setPeople(cfg.users, time.Now())
+	// A request still runs for the person who had the name when it started.
+	for id, a := range st.active {
+		if a.start.UnixMilli() <= st.led.added[a.user] {
+			st.active[id] = activeRequest{earlier(a.user), a.start}
+		}
+	}
 	st.cfg = cfg
 	st.byScope = map[string]*user{}
 	st.byPrincipl = map[string]*user{}
@@ -571,9 +578,10 @@ func handleUsage(body []byte) ([]byte, error) {
 		return okEnvelope(struct{}{})
 	}
 	// A key that isn't on the people list is recorded without a person. The
-	// event must never hold the key or anything made from it.
+	// event must never hold the key or anything made from it. A request that
+	// started before its name was last added isn't by the person who has it now.
 	person := ""
-	if u := st.byPrincipl[r.APIKey]; u != nil {
+	if u := st.byPrincipl[r.APIKey]; u != nil && (r.RequestedAt.IsZero() || r.RequestedAt.UnixMilli() >= st.led.added[u.Name]) {
 		person = u.Name
 	}
 	if r.RequestID != "" {

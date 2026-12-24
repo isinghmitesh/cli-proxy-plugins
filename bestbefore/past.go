@@ -82,7 +82,9 @@ type pastRead struct {
 	path string // of the database
 	pool map[string]poolEntry
 	gap  int64
-	view pastView
+	// The gates in percent, which the thinner keeps the edges of.
+	gate7d, gate5h float64
+	view           pastView
 }
 
 func handlePast(q url.Values, now time.Time) ([]byte, error) {
@@ -140,7 +142,7 @@ func newPast(from, to int64, now time.Time) (*pastRead, error) {
 		// from an older version.
 		return nil, fmt.Errorf("Could not open the history. %s", st.historyErr)
 	}
-	p := &pastRead{pool: map[string]poolEntry{}, gap: pastGap(st.cfg.refresh)}
+	p := &pastRead{pool: map[string]poolEntry{}, gap: pastGap(st.cfg.refresh), gate7d: st.cfg.rules.gate7d, gate5h: st.cfg.rules.gate5h}
 	p.path, _ = historyPaths(st.historyPath)
 	if st.snap != nil {
 		for i, id := range st.snap.order {
@@ -226,7 +228,7 @@ func firstSample(db *sqliteDB) (at int64, err error) {
 func (p *pastRead) readAccount(db *sqliteDB, id string) error {
 	v := &p.view
 	a := pastAccount{poolEntry: p.entry(id), WeekResets: []int64{}, ShortResets: []int64{}}
-	thin := thinner{step: v.Step, gap: p.gap}
+	thin := thinner{step: v.Step, gap: p.gap, gate7d: p.gate7d, gate5h: p.gate5h}
 	week, short := newRun(weekLength), newRun(shortLength)
 	shown := func(t int64) bool { return t >= v.From && t < v.To && t <= v.Now.Unix() }
 	endWeek := func(w windowRun, began int64) {
@@ -311,19 +313,22 @@ type pastSample struct {
 }
 
 // thinner keeps the samples that a chart of the window needs: the first, the
-// last of each step, and both sides of every gap and of every fall in a
-// window's use. Use only rises until a reset, so no peak gets lost, however
-// short it was. A step of 0 keeps every sample. A gap gets a row of nulls.
+// last of each step, and both sides of every gap, of every fall in a window's
+// use and of the moment it reaches a gate. Use only rises until a reset, so no
+// peak and no time at a gate gets lost, however short it was. A step of 0
+// keeps every sample. A gap gets a row of nulls.
 type thinner struct {
-	step, gap int64 // seconds
-	rows      [][]any
-	last      pastSample
-	kept      bool // last is in rows
+	step, gap      int64   // seconds
+	gate7d, gate5h float64 // percent
+	rows           [][]any
+	last           pastSample
+	kept           bool // last is in rows
 }
 
 func (t *thinner) add(s pastSample) {
 	gap := len(t.rows) > 0 && s.at-t.last.at > t.gap
-	edge := len(t.rows) == 0 || t.step == 0 || gap || fell(t.last.week, s.week) || fell(t.last.short, s.short)
+	edge := len(t.rows) == 0 || t.step == 0 || gap || fell(t.last.week, s.week) || fell(t.last.short, s.short) ||
+		reached(t.last.week, s.week, t.gate7d) || reached(t.last.short, s.short, t.gate5h)
 	if len(t.rows) > 0 && (edge || s.at/t.step != t.last.at/t.step) {
 		t.keep()
 	}
@@ -354,3 +359,6 @@ func (t *thinner) done() [][]any {
 func fell(before, after float64) bool {
 	return after < before || before < 0 && after >= 0
 }
+
+// reached reports whether use got to a gate between two samples.
+func reached(before, after, gate float64) bool { return before < gate && after >= gate }

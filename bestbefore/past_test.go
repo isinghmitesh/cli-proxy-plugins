@@ -182,7 +182,10 @@ func TestHistoryThinning(t *testing.T) {
 			samples{{5, 1, 1}, {55, 3, 3}, {110, 6, 6}, {135, 8, 8}}},
 		{"a 5-hour window that fills and resets inside one step", 60,
 			samples{{5, 10, 20}, {15, 11, 60}, {20, 12, 96}, {25, 12, 0}, {30, 12, 2}, {55, 13, 8}, {65, 13, 9}},
-			samples{{5, 10, 20}, {20, 12, 96}, {25, 12, 0}, {55, 13, 8}, {65, 13, 9}}},
+			samples{{5, 10, 20}, {15, 11, 60}, {20, 12, 96}, {25, 12, 0}, {55, 13, 8}, {65, 13, 9}}},
+		{"the moments both gates are reached", 60,
+			samples{{5, 96, 10}, {15, 97, 50}, {25, 98, 88}, {35, 98, 89}, {45, 98, 90}, {50, 99, 91}, {55, 99, 92}, {65, 99, 93}},
+			samples{{5, 96, 10}, {15, 97, 50}, {25, 98, 88}, {35, 98, 89}, {45, 98, 90}, {55, 99, 92}, {65, 99, 93}}},
 		{"two resets inside one step", 60,
 			samples{{0, 97, 1}, {10, 99, 2}, {20, 0, 3}, {30, 1, 90}, {40, 2, 0}, {50, 3, 1}},
 			samples{{0, 97, 1}, {10, 99, 2}, {20, 0, 3}, {30, 1, 90}, {40, 2, 0}, {50, 3, 1}}},
@@ -197,7 +200,7 @@ func TestHistoryThinning(t *testing.T) {
 			samples{{0, 1, 1}, {10, 2, 2}, {20, 3, -1}, {30, 4, -1}, {40, 5, 5}, {50, 6, 6}},
 			samples{{0, 1, 1}, {10, 2, 2}, {20, 3, -1}, {30, 4, -1}, {40, 5, 5}, {50, 6, 6}}},
 	} {
-		thin := thinner{step: c.step * 60, gap: pastGap(30 * time.Second)}
+		thin := thinner{step: c.step * 60, gap: pastGap(30 * time.Second), gate7d: 98, gate5h: 90}
 		for _, s := range c.read {
 			thin.add(pastSample{int64(s[0] * 60), s[1], s[2]})
 		}
@@ -220,11 +223,20 @@ func TestHistoryThinning(t *testing.T) {
 		}
 	}
 
-	// Whatever the samples, each peak is there with the start after it, and
-	// nothing is made up.
+	// How long the use in a column was at a gate, as the page counts it.
+	held := func(rows [][]any, column int, gate float64) (sum int64) {
+		for i := 1; i < len(rows); i++ {
+			if rows[i-1][column].(float64) >= gate && rows[i][column].(float64) >= gate {
+				sum += rows[i][0].(int64) - rows[i-1][0].(int64)
+			}
+		}
+		return sum
+	}
+	// Whatever the samples, each peak is there with the start after it, the
+	// time at each gate is what it was, and nothing is made up.
 	rng := rand.New(rand.NewSource(1))
 	for range 200 {
-		thin := thinner{step: 3600, gap: 45 * 60}
+		thin, every := thinner{step: 3600, gap: 45 * 60, gate7d: 98, gate5h: 90}, thinner{gap: 45 * 60}
 		read, peaks := map[string]bool{}, []pastSample{}
 		var last pastSample
 		for i, at := 0, int64(0); i < 300; i++ {
@@ -240,10 +252,15 @@ func TestHistoryThinning(t *testing.T) {
 				peaks = append(peaks, last, s)
 			}
 			thin.add(s)
+			every.add(s)
 			read[fmt.Sprint(s.at, s.week, s.short)], last = true, s
 		}
+		kept, all := thin.done(), every.done()
+		if held(kept, 1, 98) != held(all, 1, 98) || held(kept, 2, 90) != held(all, 2, 90) {
+			t.Fatalf("time at the gates: %d and %d seconds, want %d and %d", held(kept, 1, 98), held(kept, 2, 90), held(all, 1, 98), held(all, 2, 90))
+		}
 		rows := map[string]bool{}
-		for _, r := range thin.done() {
+		for _, r := range kept {
 			key := fmt.Sprint(r[0], r[1], r[2])
 			if rows[key] || !read[key] {
 				t.Fatalf("%v is there twice or was never read", r)
@@ -255,6 +272,49 @@ func TestHistoryThinning(t *testing.T) {
 				t.Fatalf("the peak or start %+v is missing", p)
 			}
 		}
+	}
+}
+
+// TestHistoryRouteEdges is about what lies outside a window and still counts,
+// or doesn't.
+func TestHistoryRouteEdges(t *testing.T) {
+	now := at("Dec 19 20:00")
+	hour := func(h float64) time.Time { return now.Add(time.Duration(h * float64(time.Hour))) }
+	// A week that ended 40 hours ago, in a window of 48 hours.
+	for _, c := range []struct {
+		name          string
+		sampled, read float64 // the week's last sample, and when the provider reported that use
+		stale         bool
+	}{
+		{"read just before the reset", -41, -41, false},
+		{"recorded until the reset, but read long before it", -41, -50, true},
+		{"last read days before the window", -200, -200, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			openTestHistory(t, filepath.Join(t.TempDir(), "history.db"), now)
+			store(t, storedSample{"a", sample{hour(c.sampled), 60, -1}, hour(-40), time.Time{}, hour(c.read)},
+				storedSample{"a", sample{hour(-30), 2, -1}, hour(128), time.Time{}, hour(-30)})
+			v := past(t, now, hour(-48).Unix(), now.Unix())
+			if len(v.Weeks) != 1 || v.Weeks[0].Stale != c.stale || !v.Weeks[0].ReadAt.Equal(hour(c.read)) {
+				t.Errorf("weeks: %+v, want one read at %s, stale %v", v.Weeks, hour(c.read), c.stale)
+			}
+		})
+	}
+
+	openTestHistory(t, filepath.Join(t.TempDir(), "history.db"), now)
+	if err := insertDecisions(st.historyDB, []storedDecision{{at: hour(-24), picked: "a", week: -1}}); err != nil {
+		t.Fatal(err)
+	}
+	// Two windows that meet share no choice, as they share no sample.
+	before, after := past(t, now, hour(-48).Unix(), hour(-24).Unix()), past(t, now, hour(-24).Unix(), now.Unix())
+	if before.Sessions.Total != 0 || after.Sessions.Total != 1 {
+		t.Errorf("a choice where two windows meet: %d in the first and %d in the second", before.Sessions.Total, after.Sessions.Total)
+	}
+	// Without the index, each start and each past page would read every choice ever made.
+	plan := ""
+	err := st.historyDB.query("EXPLAIN QUERY PLAN SELECT COALESCE(picked, ''), COUNT(*) FROM decisions WHERE at >= 1 AND at < 2 GROUP BY picked", func(r sqliteRow) { plan += r.text(3) + ". " })
+	if err != nil || !strings.Contains(plan, "USING COVERING INDEX decisions_at") {
+		t.Errorf("the choices are read by %q, %v", plan, err)
 	}
 }
 

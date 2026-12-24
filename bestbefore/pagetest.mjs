@@ -111,6 +111,7 @@ class Node_ {
     doc.listeners.focusin?.({ target: this });
   }
   scrollIntoView() { this.scrolled = true; }
+  showPicker() { this.picked = true; }
   createTHead() { const t = new Node_("thead"); this.append(t); return t; }
   createTBody() { const t = new Node_("tbody"); this.append(t); return t; }
   insertRow() { const r = new Node_("tr"); this.append(r); return r; }
@@ -122,8 +123,9 @@ class Node_ {
 // order, each a response or a promise of one. fair is what Fair Share answers: the
 // same, or a list with one for each read. Without it the route is missing, as on a
 // proxy without the plugin. past answers the history route: it gets from and to in
-// unix seconds and gives a response or a promise of one.
-function page({ session = {}, local = {}, stores = {}, responses = [], fair = { status: 404 }, past = () => ({ status: 404 }), hidden = false, version = "dev" }) {
+// unix seconds and gives a response or a promise of one. deaf makes its answers come
+// even after the page has taken the request back.
+function page({ session = {}, local = {}, stores = {}, responses = [], fair = { status: 404 }, past = () => ({ status: 404 }), deaf = false, hidden = false, version = "dev" }) {
   const els = {};
   const body = new Node_("body");
   doc = { body, activeElement: body, hidden, documentElement: new Node_("html"), listeners: {} };
@@ -145,13 +147,15 @@ function page({ session = {}, local = {}, stores = {}, responses = [], fair = { 
   const env = {
     document: doc, window: win,
     sessionStorage: stores.session || store(session), localStorage: stores.local || store(local), location: { host: "proxy.example:8317" }, navigator: { userAgent: "test-agent" },
-    setInterval: f => { timers.push(f); return 0; }, getComputedStyle: () => ({ top: "8px" }),
+    setInterval: f => { timers.push(f); return 0; },
+    // The page's own waits, ten times as fast. None of them keeps the tests from ending.
+    setTimeout: (f, ms = 0) => { const t = setTimeout(f, ms / 10); t.unref(); return t; }, getComputedStyle: () => ({ top: "8px" }),
     fetch: async (url, opts) => {
       assert(opts.signal && opts.cache === "no-store", "every request can time out, and none is answered from the cache");
       const other = url.startsWith("/v0/management/fairshare/"), q = url.match(/bestbefore\/history\?from=(\d+)&to=(\d+)$/);
       (other ? fairCalls : q ? pastCalls : calls).push({ method: opts.method, url, auth: opts.headers.Authorization, ...(q ? { signal: opts.signal } : {}) });
       // As in a browser, a request that is taken back fails at once.
-      const gone = new Promise((_, no) => opts.signal.addEventListener("abort", () => no(new Error("aborted"))));
+      const gone = new Promise((_, no) => { if (!deaf) opts.signal.addEventListener("abort", () => no(new Error("aborted"))); });
       const r = await Promise.race([q ? past(+q[1], +q[2]) : !other ? responses.shift() : Array.isArray(fair) ? fair.shift() : fair, gone]);
       if (r.throws) throw new Error(r.throws);
       return { ok: r.status === 200, status: r.status, json: async () => JSON.parse(JSON.stringify(r.body)) };
@@ -785,7 +789,7 @@ await test("tables, focus and a redraw that waits for the keyboard", async () =>
   assert.equal(out.find("sum"), before, "no redraw under the keyboard");
   doc.activeElement = doc.body;
   out.listeners.focusout();
-  await tick(100);
+  await tick(15);
   assert.notEqual(out.find("sum"), before);
   assert(!out.find("sum").find("tc").has("as-table"));
 });
@@ -1078,7 +1082,7 @@ await test("at now a week shows, and Day changes the main chart only, without a 
   const p = await loaded(stored(ranking)), { out } = p, week = under(out, "sum"), cards = drawn(out.find("accounts"));
   assert.deepEqual([shownName(p), pressed(p), p.els["#time"].hidden], ["Last 7 days, next 7", "Week", false]);
   const ends = m => new Date(at(m)).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }) + ", " + timeAt(m);
-  assert.deepEqual(hintOf(p, byFk(p.els["#time"], "name")), [ends(days(-7)) + " to " + ends(days(7)) + ", " + zoneAt(days(7))]);
+  assert.deepEqual(hintOf(p, byFk(p.els["#time"], "name")), [ends(days(-7)) + " to " + ends(days(7)) + ", " + zoneAt(days(7)), "Click to pick a date."]);
   byFk(p.els["#time"], "span:day").focus();
   setSpan(p, "day");
   assert.deepEqual([shownName(p), pressed(p)], ["Last 24 hours, next 24", "Day"]);
@@ -1095,7 +1099,7 @@ await test("a month at now: the older days from the database, joined to the live
   setSpan(p, "month");
   assert.deepEqual([shownName(p), pressed(p)], ["Last 30 days, next 7", "Month"], "the control answers at once");
   assert(out.has("waiting") && out.attrs["aria-busy"] === "true" && lines(out.find("sum"))[0].attrs.d === week, "the old chart stays, dimmed");
-  await tick(200);
+  await tick(25);
   assert.deepEqual(asks(p), [[midnightAt(-30), midnightAt(-5)]]);
   answer(history(...asks(p)[0], { m: () => [30, 5] }));
   await tick();
@@ -1112,7 +1116,7 @@ await test("a month at now: the older days from the database, joined to the live
   await again(p.els);
   setSpan(p, "week");
   setSpan(p, "month");
-  await tick(200);
+  await tick(25);
   assert.equal(p.pastCalls.length, 1);
 });
 
@@ -1132,6 +1136,235 @@ await test("a page opened on Month draws at once, and says when the older days c
   await tick(20);
   assert(q.pastCalls.length === 0 && q.out.find("sum").findAll(n => n.tagName === "text").some(n => /^No data before /.test(n.textContent)));
   assert.equal(shownName(await loaded(ranking, [], undefined, undefined, { "bestbefore-span": "year" })), "Last 7 days, next 7", "a span it doesn't know");
+});
+
+const control = (p, fk) => byFk(p.els["#time"], fk);
+const move = async (p, fk, e) => { control(p, fk).listeners.click(e); await tick(25); };
+const span = (a, b) => dateAt(days(a)) + " to " + dateAt(days(b));
+const hintAt = (p, fk) => { const says = hintOf(p, control(p, fk)); p.doc.listeners.keydown({ key: "Escape" }); return says; };
+// The live answer has an account at 50%, whose last days were at 40%. In the past it was at 33%.
+const live = stored(measuredAccount(() => 40)), was = (a, b, extra) => history(a, b, { m: () => [33, 7] }, extra);
+// What only a page about now has.
+const nowOnly = /Now\b|will expire|unused at reset|\bleft\b|Next|On track|Fast pace|Order for new|Banked|Recent choices|50%.used|40%|resets in/;
+
+await test("the arrows move by what shows, or by a day with Shift, and a past page has nothing about now", async () => {
+  const p = await loaded(live, [], undefined, was), { out } = p, page_ = () => out.children.map(drawn).join(""), before = page_();
+  assert.deepEqual([control(p, "forth").attrs["aria-disabled"], control(p, "back").attrs["aria-disabled"], control(p, "tonow").hidden], ["true", "false", true]);
+  assert.deepEqual([hintAt(p, "back"), hintAt(p, "forth")], [["Previous week", "Hold Shift for one day."], ["The time shown ends now"]]);
+  await move(p, "forth");
+  assert.equal(shownName(p), "Last 7 days, next 7");
+  await move(p, "back");
+  assert.equal(shownName(p), span(-13, -7));
+  assert.deepEqual(asks(p), [[midnightAt(-13), midnightAt(-6)]], "whole local days");
+  assert.deepEqual(p.pastCalls[0].auth, "Bearer k1");
+  assert(!nowOnly.test(seen(out).replace(/50% (?=\d)/g, "")), seen(out).slice(0, 300));
+  assert(!out.findAll(n => n.has("proj") || n.has("nowl") || n.has("pl") || n.has("pill")).length, "no projection, no Now and no status");
+  assert.deepEqual(out.findAll(n => n.tagName === "h2").map(n => n.textContent), ["Weekly use", "Expired unused", "Where new sessions went", "Accounts"]);
+  assert.match(seen(out.find("sum-item")), /^m@example\.com 33% highest no week ended$/);
+  assert.match(seen(out.find("card")), /Weekly use 33% highest .*5-hour windows 7% highest/);
+  hitOf(out, "sum").listeners.pointermove({ clientX: 300, pointerType: "mouse" });
+  assert.match(tipOf(out, "sum"), / 33% Claude m$/);
+  hitOf(out, "sum").listeners.pointerleave({ pointerType: "mouse" });
+  await move(p, "forth");
+  assert.deepEqual([shownName(p), p.pastCalls.length], ["Last 7 days, next 7", 1]);
+  assert.equal(page_(), before, "back at now, as it was");
+  await move(p, "back", { shiftKey: true });
+  assert.equal(shownName(p), span(-7, -1));
+  await move(p, "back", { shiftKey: true });
+  await move(p, "forth", { shiftKey: true });
+  assert.equal(shownName(p), span(-7, -1));
+  // Another span keeps the last day.
+  setSpan(p, "day");
+  assert.equal(shownName(p), "Yesterday");
+  setSpan(p, "month");
+  assert.equal(shownName(p), span(-30, -1));
+  await tick(25);
+  assert.match(out.textContent, /5-hour windows, highest in each 6 hours/);
+  assert.match(hintAt(p, "name")[0], /^\w+, \w+ \d+, 12:00 AM to \w+, \w+ \d+, 12:00 AM, GMT\S*$/);
+  await move(p, "tonow");
+  assert.deepEqual([shownName(p), control(p, "tonow").hidden, p.doc.activeElement], ["Last 30 days, next 7", true, control(p, "name")]);
+});
+
+await test("ten quick clicks make one request, and going back over them none", async () => {
+  const p = await loaded(live, [], undefined, was), back = control(p, "back"), names = [];
+  back.focus();
+  for (let i = 0; i < 6; i++) { back.listeners.click(); names.push(shownName(p)); }
+  assert.deepEqual([names[0], names[5], p.pastCalls.length], [span(-13, -7), span(-48, -42), 0], "the name moves with each click");
+  await tick(25);
+  assert.deepEqual(asks(p), [[midnightAt(-48), midnightAt(-41)]]);
+  assert.equal(p.doc.activeElement, back, "the focus stays on the arrow");
+  await move(p, "forth");
+  await move(p, "back");
+  assert.equal(p.pastCalls.length, 2, "an answer is kept for the visit");
+  assert(!Object.keys(p.els).includes("nothing") && !p.out.has("waiting"));
+});
+
+await test("an answer for another time never shows, whatever the order", async () => {
+  for (const deaf of [false, true]) {
+    const waiting = new Map(), body = (a, b, w) => history(a, b, { m: () => [w, 7] });
+    const session = { "bestbefore-key": "k1" }, p = page({ session, responses: [ok(live), ok(stored(measuredAccount(() => 40, () => 0, { week: win(77, 4080, 10) })))], past: (a, b) => new Promise(r => waiting.set(a, w => r(body(a, b, w)))), deaf });
+    await tick();
+    const top = () => seen(p.out.find("sum-item")), one = midnightAt(-13), two = midnightAt(-20);
+    await move(p, "back");
+    await move(p, "back");
+    assert.equal(p.pastCalls[0].signal.aborted, true, "a new request takes the old one back");
+    waiting.get(two)(22);
+    await tick();
+    assert.match(top(), /22% highest/);
+    waiting.get(one)(11);
+    await tick();
+    assert.match(top(), /22% highest/, "the late answer is dropped");
+    // Back at now before the answer comes.
+    await move(p, "back");
+    await move(p, "tonow");
+    waiting.get(midnightAt(-27))(44);
+    await tick();
+    assert.match(top(), /50% used/);
+    // A live answer while the past shows changes nothing on it, and only live ones are stored.
+    await move(p, "back");
+    await move(p, "back");
+    if (!/22%/.test(top())) { waiting.get(two)(22); await tick(); }
+    const past = drawn(p.out);
+    await again(p.els);
+    await tick();
+    assert.equal(drawn(p.out), past);
+    const copy = JSON.parse(session[COPY]);
+    assert.deepEqual([copy.data.providers[0].places[0].week.used_percent, "samples" in copy.data, /"samples"/.test(session[COPY])], [77, false, false]);
+    assert.match(updated(p), /Updated 0s ago/);
+    await move(p, "tonow");
+    assert.match(top(), /77% used/, "and now has the new numbers");
+  }
+});
+
+await test("a time that can't be loaded says so, and tries again", async () => {
+  const answers = [{ status: 503, body: { error: "The plugin is stopping." } }, { throws: "Failed to fetch" }, { status: 404, body: "x" }];
+  const p = await loaded(live, [], undefined, (a, b) => answers.shift() || was(a, b)), { out } = p, says = () => seen(out);
+  await move(p, "back");
+  assert.equal(says(), "Weekly use Couldn't load " + span(-13, -7) + ". The plugin is stopping. Try again");
+  assert(!out.has("waiting") && control(p, "back").attrs["aria-disabled"] === "false", "the control still works");
+  byFk(out, "again").listeners.click();
+  assert(out.has("waiting"));
+  await tick(20);
+  assert.match(says(), /Failed to fetch Try again$/);
+  byFk(out, "again").listeners.click();
+  await tick(20);
+  assert.match(says(), /HTTP 404\. Try again$/, "a plugin without the route");
+  byFk(out, "again").listeners.click();
+  await tick(20);
+  assert.match(says(), /33% highest/);
+  // An answer that doesn't say which time it is for, or another one, is a failure.
+  for (const change of [{ from: undefined }, { to: undefined }, { from: 1 }, { accounts: undefined }]) {
+    const q = await loaded(live, [], undefined, (a, b) => { const r = was(a, b); Object.assign(r.body, change); return r; });
+    await move(q, "back");
+    assert.match(seen(q.out), /^Weekly use Couldn't load .*\. The plugin answered for another time\. Try again$/);
+  }
+  // An older plugin ignores the question and sends its live answer.
+  const old = await loaded(live, [], undefined, () => ok(live));
+  await move(old, "back");
+  assert(!/%/.test(seen(old.out)), "live numbers never show under a past date");
+  // A refused key signs out.
+  const out401 = await loaded(live, [], undefined, () => ({ status: 401 }));
+  await move(out401, "back");
+  assert(!out401.els["#signin"].hidden && out401.els["#time"].hidden && !out401.out.children.length && said(out401) === "That management key was refused.");
+});
+
+await test("both ends: no arrow past now or before the first reading", async () => {
+  const body = { ...live, history_since: unix(days(-17)) }, p = await loaded(body, [], undefined, was), back = control(p, "back");
+  await move(p, "back");
+  assert.equal(back.attrs["aria-disabled"], "false");
+  await move(p, "back");
+  assert.deepEqual([shownName(p), back.attrs["aria-disabled"], hintAt(p, "back")], [span(-20, -14), "true", ["No data before " + dateAt(days(-17))]]);
+  await move(p, "back");
+  assert.equal(shownName(p), span(-20, -14));
+  // Without a stored reading there is nothing to go back to.
+  const none = await loaded(measuredAccount(() => 40));
+  await move(none, "back");
+  assert.deepEqual([shownName(none), control(none, "back").attrs["aria-disabled"], hintAt(none, "back")], ["Last 7 days, next 7", "true", ["Nothing is stored to go back to"]]);
+});
+
+await test("Shift with an arrow key moves the time, and the date picker goes to a day", async () => {
+  const p = await loaded(live, [], undefined, was), press = (target, extra = {}) => p.doc.listeners.keydown({ key: "ArrowLeft", shiftKey: true, target, preventDefault() {}, ...extra });
+  press(p.els["#key"]);
+  press(p.out, { shiftKey: false });
+  press(p.out, { metaKey: true });
+  assert.equal(shownName(p), "Last 7 days, next 7", "not while typing, and not without Shift");
+  press(p.out);
+  press(byFk(p.out, "chart:sum"));
+  assert.equal(shownName(p), span(-20, -14), "on a chart too");
+  press(p.out, { key: "ArrowRight" });
+  assert.equal(shownName(p), span(-13, -7));
+  const input = p.els["#time"].findAll(n => n.tagName === "input")[0], iso = n => { const d = new Date(at(days(n))), two = v => String(v).padStart(2, "0"); return d.getFullYear() + "-" + two(d.getMonth() + 1) + "-" + two(d.getDate()); };
+  control(p, "name").listeners.click();
+  assert.deepEqual([input.picked, input.min, input.max, input.value], [true, iso(-60), iso(0), iso(-7)]);
+  input.value = iso(-30);
+  input.listeners.change();
+  assert.equal(shownName(p), span(-36, -30), "the day picked is the last one shown");
+  input.value = iso(0);
+  input.listeners.change();
+  assert.equal(shownName(p), "Last 7 days, next 7");
+  input.value = "";
+  input.listeners.change();
+  assert.equal(shownName(p), "Last 7 days, next 7");
+});
+
+await test("a past page: what ended and expired, who left, gaps, one crosshair and one zoom", async () => {
+  // m reset 9 days ago at 60%. g left the pool, and came to it 10 days ago. For 14 hours nothing was read.
+  const reset = -days(9), quiet = m => m > -days(11) && m < -days(11) + 840;
+  const use = m => quiet(m) ? undefined : [m < reset ? 60 : 20, 95], gone = m => m < -days(10) ? undefined : [80, 5];
+  gone.extra = { listed: false, provider: "", label: "claude-old", since: unix(-days(10)) };
+  const p = await loaded(live, [], fairShare(-2400, [{ id: "m", provider: "claude", costs_1h: costs(() => 1) }]), (a, b) => {
+    const r = history(a, b, { m: use, g: gone }, { weeks: [{ account: "m", label: "m@example.com", provider: "claude", reset_at: at(reset), used_percent: 60, unused_percent: 40, read_at: at(reset - 5) }], sessions: { since: unix(-days(40)), total: 12, core: 2, accounts: [{ id: "m", label: "m@example.com", provider: "claude", count: 7 }, { id: "g", label: "claude-old", provider: "", count: 3 }] } });
+    r.body.accounts[0].week_resets = [unix(reset)];
+    const gap = -days(11);
+    r.body.accounts[0].samples.push([unix(gap + 400), null, null]);
+    r.body.accounts[0].samples.sort((x, y) => x[0] - y[0]);
+    return r;
+  }), { out } = p;
+  await move(p, "back");
+  const items = out.findAll(n => n.has("sum-item")).map(seen);
+  assert.match(items[0], /^m@example\.com 60% highest 40% expired, about \$\d+$/);
+  assert.match(items[1], /^claude-old 80% highest no week ended$/);
+  assert.deepEqual(out.findAll(n => n.has("sum-prov")).map(n => n.find("sub").textContent), ["Claude", "No longer in the pool"]);
+  assert.match(seen(out.find("expired")), /m@example\.com Claude · ended \w+ \d+ 40% expired, about \$\d+ 60% used$/);
+  assert.match(seen(out.find("went")), /^Where new sessions went Claude m 7 claude-old 3 Left to the core 2 Best Before picked 10, the core's tiers 2\.$/);
+  const sum = svgOf(out, "sum");
+  assert.equal(sum.findAll(n => n.has("loss")).length, 1, "what expired has its bar at the reset");
+  assert.equal(new Set(lines(out.find("sum")).map(n => n.attrs.style)).size, 2, "an account that left has a color of its own");
+  const words_ = name => svgOf(out, name).findAll(n => n.tagName === "text").map(n => n.textContent);
+  assert(words_("week:m").includes("No readings") && words_("week:g").some(t => t === "No data before " + dateAt(-days(10))) && words_("week:m").includes("60%"));
+  assert.equal(svgOf(out, "week:m").findAll(n => n.has("pace")).length, 1);
+  assert.match(seen(out.findAll(n => n.has("card"))[0]), /5-hour windows 95% highest · \d+d \d+h at the gate/);
+  // One crosshair and one zoom for the whole page.
+  hitOf(out, "week:m").listeners.pointermove({ clientX: 600, pointerType: "mouse" });
+  assert(["sum", "short:m", "week:g", "short:g"].every(n => svgOf(out, n).find("tc-hover").style.display === ""));
+  hitOf(out, "short:g").listeners.pointerdown({ clientX: 500, pointerId: 1, pointerType: "mouse" });
+  hitOf(out, "short:g").listeners.pointermove({ clientX: 560, pointerType: "mouse" });
+  hitOf(out, "short:g").listeners.pointerup({ clientX: 560, pointerType: "mouse" });
+  const all = ["sum", "week:m", "short:m", "week:g", "short:g"], zoomed = () => all.filter(n => byFk(out, "chart:" + n)?.parent.has("zoomed")).length;
+  assert.equal(zoomed(), 5);
+  await move(p, "back");
+  assert.equal(zoomed(), 0, "moving clears the zoom");
+  assert.match(seen(out.find("sum-item")), /60% highest/);
+});
+
+await test("a past time without any reading", async () => {
+  const p = await loaded(live, [], undefined, (a, b) => history(a, b, {}, { sessions: { total: 0, core: 0, accounts: [] } }));
+  await move(p, "back");
+  assert.equal(seen(p.out), "Weekly use No readings in this time. Expired unused No weekly limit reset in this time. Where new sessions went No choice was recorded yet.");
+});
+
+await test("a window with a clock change in it has whole days and right ticks", async () => {
+  // November 1, 2026, when clocks go back in the United States. Other zones have a plain week.
+  const p = await loaded(live, [], undefined, was), { out } = p, input = p.els["#time"].findAll(n => n.tagName === "input")[0], day = (m, d) => new Date(2026, m - 1, d).getTime() / 1000;
+  const pick = async v => { input.value = v; input.listeners.change(); await tick(25); };
+  await pick("2026-11-03");
+  assert.deepEqual([shownName(p), asks(p).at(-1)], ["Oct 28 to Nov 3", [day(10, 28), day(11, 4)]]);
+  assert.deepEqual(under(out, "sum"), ["Oct 28", "Thu 29", "Fri 30", "Sat 31", "Nov 1", "Mon 2", "Tue 3"]);
+  setSpan(p, "day");
+  await pick("2026-11-01");
+  assert.deepEqual([shownName(p), asks(p).at(-1)], ["Sun, Nov 1", [day(11, 1), day(11, 2)]]);
+  const hours = under(out, "sum");
+  assert(hours[0] === "Nov 1" && hours.length >= 5 && hours.slice(1).every(t => /^\d\d:00 [AP]M$/.test(t) && +t.slice(0, 2) % 3 === 0), hours.join());
 });
 
 // ---------- times ----------
@@ -1176,10 +1409,10 @@ await test("the tooltip: hover, focus and tap open it; leaving, Escape, scrollin
   // Onto the tooltip and back off it.
   over(out);
   over(box);
-  await tick(200);
+  await tick(25);
   assert(!box.hidden, "the pointer can move onto the tooltip");
   over(out);
-  await tick(200);
+  await tick(25);
   assert(box.hidden);
   over(time);
   doc.listeners.keydown(key("Escape"));
@@ -1235,7 +1468,7 @@ await test("countdowns go on between reads, by the plugin's clock", async () => 
   assert.match(seen(out.find("sum-item")), /22h 6m left/);
   // While reads fail, a moment can pass.
   await later(p, 3 * 3600);
-  await tick(100);
+  await tick(15);
   assert.match(seen(out.findAll(n => n.has("card"))[1]), /12% used · reset 52m ago Table/);
   assert.match(seen(out.find("summary")), /Due 2h 36m ago · /);
 });

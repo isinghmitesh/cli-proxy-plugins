@@ -118,7 +118,7 @@ plugins:
 | `gate_5h` | 90 | Percent of the 5-hour window at which an account takes no new sessions. |
 | `gate_7d` | 98 | The same for the weekly window. |
 | `tie_hours` | 12 | Weekly resets this close together count as a tie. 0 turns ties off. |
-| `history_file` | `~/.config/bestbefore/history.db` | The SQLite database that keeps each account's quota use and each routing decision for good. See [Quota history](#quota-history). An absolute path, or one that starts with `~/`. |
+| `history_file` | `~/.config/bestbefore/history.db` | The SQLite database that keeps each account's quota use and each routing decision for good. The status page can go back to any day in it. See [Quota history](#quota-history). An absolute path, or one that starts with `~/`. |
 
 If the plugin has no key, or the key is refused, it leaves every new session to the core and the status page shows the error.
 
@@ -212,7 +212,7 @@ You can read it while the core runs. This lists the highest use each account rea
 sqlite3 -readonly ~/.config/bestbefore/history.db "SELECT account, date(week_resets_at, 'unixepoch') AS resets, max(week) AS percent_used FROM samples WHERE week_resets_at IS NOT NULL GROUP BY account, resets ORDER BY resets, account"
 ```
 
-The `decisions` table has a row for each time the core asked which account a session should get. The status page counts them for a time in the past, and the plugin loads the newest 40 when it starts.
+The `decisions` table has a row for each time the core asked which account a session should get. The status page counts them for a time in the past, and the plugin loads the newest 40 when it starts. It has an index on `at` and `picked`.
 
 | Column | Holds |
 |---|---|

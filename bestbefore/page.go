@@ -34,7 +34,7 @@ header{border-bottom:1px solid var(--line);padding-bottom:16px;margin-bottom:24p
 .busy .turn .ic{opacity:0;transition:opacity 0s .3s}.busy .turn i{opacity:1;transition:opacity 0s .3s;animation:turn .8s linear infinite}@keyframes turn{to{transform:rotate(1turn)}}
 .shown>span{position:relative;display:inline-flex}.shown input{position:absolute;left:0;bottom:0;width:100%;height:100%;padding:0;border:0;opacity:0;pointer-events:none}
 .shown [data-fk=tonow]{padding:5px 12px;color:var(--accent)}.shown [hidden]{display:none}
-main{min-height:100vh;transition:opacity .15s}main.waiting{opacity:.4;pointer-events:none}
+main{transition:opacity .15s}main:not(:empty){min-height:100vh}main.waiting{opacity:.4;pointer-events:none}
 h1,h2,h3,p{margin:0}h2{font-size:18px;font-weight:700;letter-spacing:-.35px}h3{font-size:15px}
 h2.lead{font-size:27px;letter-spacing:-.85px}.after-top{margin-top:30px}
 button,input{font:inherit;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink);padding:7px 14px;transition:border-color .15s,background .15s,color .15s}
@@ -255,7 +255,7 @@ a{color:var(--accent);font-weight:600;text-underline-offset:2px}
 @media(max-width:800px){.wrap{padding:18px 16px 36px}.panel,.signin{padding:17px 16px}.routing{grid-template-columns:1fr}.choice{grid-template-columns:80px 1fr 2fr;gap:5px}.choice>:last-child{grid-column:2/-1}}
 @media(max-width:600px){.time{gap:2px;margin:-8px -8px 0;padding:7px}.seg{width:100%}.seg button{flex:1;height:40px;padding:0}.shown{width:100%;justify-content:space-between;min-height:34px}h2.lead{font-size:22px}.after-top{margin-top:24px}header{margin-bottom:16px;gap:8px}header,header .row{flex-wrap:nowrap}header .row{gap:6px}.version,#next:not(.work)>span,#updated:has(+#next.work){display:none}#updated,#next{font-size:12px;white-space:nowrap}#next>span{overflow:hidden;text-overflow:ellipsis}#refresh{flex:none;min-width:6em}.brand{flex:none;font-size:15px}.brand svg{flex:none;width:25px;height:25px;padding:4px}button{padding:6px 10px}.choice{grid-template-columns:1fr 1fr}.choice>:nth-child(n+3){grid-column:1/-1}.otherrow{grid-template-columns:1fr auto;gap:4px}.otherrow>:nth-child(2){grid-row:2;grid-column:1/-1}.keys{font-size:12px}.summary .event{padding:10px}.card-h .row{width:100%}}
 @media(prefers-reduced-motion:no-preference){.pulse{animation:pulse 2.4s ease-out infinite}@keyframes pulse{0%{r:4.5;opacity:.55}70%{r:11;opacity:0}100%{r:11;opacity:0}}}
-@media(prefers-reduced-motion:reduce){.card.flash{animation:none;outline:3px solid var(--accent);outline-offset:3px}}
+@media(prefers-reduced-motion:reduce){.busy .turn i{animation:none}.card.flash{animation:none;outline:3px solid var(--accent);outline-offset:3px}}
 @media(forced-colors:active){.split>i{background:Highlight!important}.tc .ln,.tc .proj{stroke:CanvasText!important}}
 </style>
 </head>
@@ -648,9 +648,19 @@ function tipFill(tip, c, t) {
   }
   for (const s of listed(c.note)) if (s) tip.append(div("tn", s));
 }
-function tipPlace(host, tip, px, py) {
+// tall is the chart's height. A narrow chart would be hidden behind its tooltip, so
+// there it goes below the chart, or above it at the bottom of the window.
+function tipPlace(host, tip, px, py, tall) {
   tip.hidden = false;
-  const hw = host.clientWidth, tw = tip.offsetWidth;
+  const hw = host.clientWidth, tw = tip.offsetWidth, th = tip.offsetHeight;
+  if (hw < 520) {
+    const { top } = host.getBoundingClientRect(), high = window.innerHeight || 0;
+    if (top + tall + th + 8 <= high || top - th - 8 < 0) py = tall + 4;
+    else py = -th - 4;
+    tip.style.left = Math.max(0, Math.min(hw - tw, px - tw / 2)) + "px";
+    tip.style.top = py + "px";
+    return;
+  }
   let left = px + 14;
   if (left + tw > hw) left = px - 14 - tw;
   tip.style.left = Math.max(0, left) + "px";
@@ -690,9 +700,10 @@ function hover(o) {
     const t = o.xInv(px(e)), near = o.events[nearest(o.events, t)];
     return nearest(o.snaps, near != null && Math.abs(o.X(near) - px(e)) <= 6 ? near : t);
   };
-  let drag = null, dragged = false, before = null;
+  let drag = null, dragged = false, before = null, finger = false;
   hit.addEventListener("pointerdown", e => {
     if (e.button) return;
+    finger = e.pointerType === "touch";
     drag = px(e);
     dragged = false;
     try { hit.setPointerCapture(e.pointerId); } catch (err) {}
@@ -718,10 +729,11 @@ function hover(o) {
   hit.addEventListener("pointercancel", e => { dragged = false; endDrag(e, false); });
   hit.addEventListener("pointerleave", e => { if (e.pointerType === "mouse" && drag == null) hide(); });
   // A drag ends in a click too; only a plain click pins. Both clicks of a
-  // double-click pin, so that puts the pin back as it was.
+  // double-click pin, so that puts the pin back as it was. A tap needs no pin,
+  // because its tooltip stays until the next tap.
   hit.addEventListener("click", e => {
     if (dragged) { dragged = false; return; }
-    if (!o.pins) return;
+    if (!o.pins || finger) return;
     if (!(e.detail > 1)) before = [grp.pin, grp.owner];
     togglePin();
   });
@@ -747,7 +759,7 @@ function hover(o) {
     g.style.display = "";
     if (ghost) { tip.hidden = true; return; }
     tipFill(tip, o.content(t), t);
-    tipPlace(o.host, tip, px, o.tipY || 0);
+    tipPlace(o.host, tip, px, o.tipY || 0, +o.svg.getAttribute("height"));
   }
   function clear() {
     g.style.display = "none";
@@ -785,7 +797,7 @@ function hover(o) {
   function go(i) {
     show(i);
     const t = o.snaps[idx], c = o.content(t);
-    $("#say").textContent = [exact(t), ...(c.rows || []).map(r => (r.l || "") + " " + r.v), ...listed(c.note)].filter(Boolean).join(". ");
+    $("#say").textContent = [exact(t), ...(c.rows || []).map(r => r.v + " " + (r.l || "")), ...listed(c.note)].filter(Boolean).join(". ");
   }
   // A zoom by keyboard keeps the crosshair on its moment.
   function zoomKey(a, b) {
@@ -1400,7 +1412,8 @@ const saysOf = (segs, shorts, until, loss) => t => {
   const sg = segs.find(sg => t >= sg.from && t < sg.to) || segs.find(sg => sg.to === t);
   if (!sg || sg.lv === "g") return "";
   if (sg.by === "loss") return ", " + lossLabel(loss);
-  const v = sg.by === "5-hour" && t <= until ? interp(shorts, t) : null, short = "5-hour window" + (v == null ? "" : ", " + fmt.pct(v));
+  // The state is the last reading's, so its number is too.
+  const read = sg.by === "5-hour" && t <= until ? shorts.findLast(q => q[0] <= t && q[1] != null) : null, v = read ? read[1] : null, short = "5-hour window" + (v == null ? "" : ", " + fmt.pct(v));
   if (sg.lv === "r") return ", held back" + (sg.by === "5-hour" ? " by its " + short : "");
   return sg.by === "5-hour" ? ", near the gate of its " + short : ", near its gate";
 };
@@ -1441,6 +1454,8 @@ function rowsOf(times, events, valuesAt, now) {
 }
 // What a week lost, in percent. A zero is left out of the JSON.
 const lostOf = w => w.unused_percent ?? 100 - (w.used_percent ?? 0);
+// Every account of the live answer by its ID.
+const poolOf = d => new Map(d.providers.flatMap(p => all(p).map(x => [x.id, { p, x }])));
 // The price of one percent of each account's week, where it's known.
 const worthOf = d => new Map(d.providers.flatMap(p => all(p).map(x => [x.id, percentWorth(x, d)])));
 // The time an account has no reading for, inside x0 to x1: before its first one, in the
@@ -1462,12 +1477,15 @@ function pastLine(ctx, a) {
   const g7 = ctx.d.rules.gate_7d, name = ctx.names.get(a.id), hist = rowsAsPoints(a.samples), pts = hist.map(q => [q.t, q.w]), shorts = hist.map(q => [q.t, q.s]), known = pts.filter(q => q[1] != null);
   if (!known.length) return null;
   const segs = pastSegs(hist, g7, ctx.d.rules.gate_5h, known[known.length - 1][0]), since = a.since * 1000;
-  const [t, v] = known[known.length - 1], weeks = ctx.h.weeks.filter(w => w.account === a.id);
+  const [t, v] = known[known.length - 1], weeks = weeksOf(ctx.h, a);
   return { id: a.id, group: groupOf(a), label: a.label, w: {}, color: ctx.ids.get(a.id) || "var(--muted)", alt: ctx.ids.alt.has(a.id), name, pts, proj: [], first: known[0][0], endV: null, segs, gems: [], weeks,
-    coming: a.week_resets.map(t => ({ t: t * 1000, text: name + " resets" })), past: peaks(pts, g7, name), used: null, tag: { t, v }, top: Math.max(...known.map(q => q[1])), quiet: silences(pts, ctx.from, ctx.to, since),
+    coming: a.week_resets.map(t => ({ t: t * 1000, text: name + (atEnd(weeks, t * 1000) ? " resets" : " starts a new week") })), past: peaks(pts, g7, name), used: null, tag: { t, v }, top: Math.max(...known.map(q => q[1])), quiet: silences(pts, ctx.from, ctx.to, since),
     ended: weeks.map(w => ({ t: ms(w.reset_at), v: w.used_percent ?? 0, lost: lostOf(w) })), valueAt: t => interp(pts, t), says: saysOf(segs, shorts, Infinity), missing: t => t < since ? "No data yet" : "No reading" };
 }
 const groupOf = a => a.listed ? brand(a.provider) : "No longer in the pool";
+const weeksOf = (h, a) => h.weeks.filter(w => w.account === a.id);
+// Whether a week ran its course until t. A banked reset can start a new one early instead.
+const atEnd = (weeks, t) => weeks.some(w => Math.abs(ms(w.reset_at) - t) < H);
 // The height of the plot itself. Each account adds a status strip under it.
 const PLOT = 250;
 // The main chart, with a card for each line under it. In a past time it has only what was
@@ -2022,9 +2040,9 @@ function pastChart(ctx, a, week) {
   if (!known.length) return { el: div("cempty", "No " + (week ? "weekly" : "5-hour") + " reading in this time."), says: "" };
   const steps = !week && x1 - x0 > 15 * D, pts = steps ? sixHours(all, x0, x1) : all, top = Math.max(...known.map(q => q[1])), held = heldFor(all, gate);
   // An even pace starts over at each reset, and is known for the weeks that ended here.
-  const resets = week ? a.week_resets.map(t => t * 1000) : [], paces = resets.map((t, i) => ({ from: Math.max(x0, t - 7 * D, resets[i - 1] || 0), to: t, at: s => 100 - (t - s) / (7 * D) * 100 }));
-  const ended = week ? ctx.h.weeks.filter(w => w.account === a.id).map(w => ({ t: ms(w.reset_at), v: w.used_percent ?? 0 })) : [];
-  const events = [...resets.map(t => ({ t, text: "the week resets" })), ...(steps ? [] : peaks(pts, gate))].filter(e => e.t >= x0 && e.t <= x1);
+  const weeks = week ? weeksOf(ctx.h, a) : [], ended = weeks.map(w => ({ t: ms(w.reset_at), v: w.used_percent ?? 0 }));
+  const resets = week ? a.week_resets.map(t => t * 1000) : [], paces = resets.map((t, i) => ({ from: Math.max(x0, t - 7 * D, resets[i - 1] || 0), to: t, at: s => 100 - (t - s) / (7 * D) * 100 })).filter(p => atEnd(weeks, p.to));
+  const events = [...resets.map(t => ({ t, text: atEnd(weeks, t) ? "the week resets" : "a new week starts" })), ...(steps ? [] : peaks(pts, gate))].filter(e => e.t >= x0 && e.t <= x1);
   const valueAt = t => interp(pts, t), missing = t => t < a.since * 1000 ? "No data yet" : "No reading";
   const cells = (t, event) => { const v = valueAt(t); return v == null && !event ? null : [v == null ? missing(t) : fmt.pct(v)]; };
   const fig = timeChart({
@@ -2087,8 +2105,8 @@ const pickedBy = (picked, core) => sub("Best Before picked " + picked + ", the c
 function pastSessions(ctx) {
   const { total, core, since, accounts } = ctx.h.sessions, sec = el("section", "panel went", el("h2", "", "Where new sessions went"));
   if (!total) return fill(sec, !since || since * 1000 >= ctx.to ? sub("No choice was recorded yet.") : sub("No new sessions in this time."));
-  const list = accounts.map(a => ({ n: a.count, color: ctx.ids.get(a.id) || "var(--muted)", name: ctx.names.get(a.id) || shortName(a, a), full: a.label }));
-  return fill(sec, ...splitBar(core ? [...list, toCore(core)] : list), pickedBy(total - core, core));
+  const list = accounts.map(a => ({ n: a.count, color: ctx.ids.get(a.id) || "var(--muted)", name: ctx.names.get(a.id) || (a.provider ? shortName(a, a) : a.label), full: a.label }));
+  return fill(sec, ...splitBar(core ? [...list, toCore(core)] : list), pickedBy(total - core, core), since * 1000 > ctx.from ? sub("Choices are recorded since " + shortDay(since * 1000) + ".") : null);
 }
 // Where the last new sessions went: one part per account in its line's color,
 // the largest first, then the ones the core placed without telling the plugin.
@@ -2098,7 +2116,7 @@ function routing(ctx) {
   const left = div("", titled("h2", "", "Routing", about("routing", "The core uses its tiers" + strategy + " if the account list is stale or none of the offered accounts has quota data. With only one account, the core skips the plugin.")));
   const right = div("");
   if (n) {
-    const known = new Map(d.providers.flatMap(p => all(p).map(x => [x.id, { p, x }]))), parts = new Map();
+    const known = poolOf(d), parts = new Map();
     for (const x of d.decisions.filter(x => x.chosen)) {
       const at = known.get(x.chosen), part = parts.get(x.chosen) || { n: 0, color: ids.get(x.chosen) || "var(--muted)", full: x.label || x.chosen,
         name: at ? ctx.names.get(x.chosen) : x.providers.split(", ").map(brand).join(", ") + " " + String(x.label || x.chosen).split("@")[0] };
@@ -2238,9 +2256,16 @@ function needs() {
   const now = serverNow(), [from, to] = win.end != null ? bounds(win, now) : [midnight(now, -30), midnight(now, -5)];
   return win.end != null || (win.span === "month" && began()) ? { from: from / 1000, to: to / 1000 } : null;
 }
-// The route's answers by their ends, for this visit.
+// The route's answers by their ends, for this visit. Just after a start the plugin
+// doesn't know the core's accounts yet and calls every one gone. Such an answer is drawn
+// with the names the page has, and asked for again.
 const KEPT = 24, answers = new Map(), keyOf = q => q.from + "-" + q.to;
-const have = q => !q || answers.has(keyOf(q));
+const unsure = h => !last.fetched_at || h.accounts.some(a => !a.listed && poolOf(last).has(a.id));
+const have = q => !q || (answers.has(keyOf(q)) && !unsure(answers.get(keyOf(q))));
+// Reads what is missing, unless that is on its way already.
+function fetchMissing() {
+  if (!asking && !turning && !have(needs())) load(needs());
+}
 function moveTo(w) {
   win = w;
   try { localStorage.setItem(SPAN, w.span); } catch (e) {}
@@ -2258,8 +2283,9 @@ function turn(wait) {
   if (asking) asking.abort();
   asking = failed = null;
   const q = needs();
+  turning = 0;
   dim(!have(q));
-  if (have(q)) draw(); else turning = setTimeout(() => load(q), wait);
+  if (have(q)) draw(); else turning = setTimeout(() => { turning = 0; load(q); }, wait);
 }
 function dim(on) {
   $("#out").classList.toggle("waiting", on);
@@ -2288,9 +2314,9 @@ async function load(q) {
 }
 // Says which days are missing, and tries again.
 function couldnt(q) {
-  const b = button("tbtn", "again", "Try again");
+  const b = button("tbtn", "again", "Try again"), first = shortDay(q.from * 1000), end = shortDay(q.to * 1000 - 1);
   b.addEventListener("click", () => { b.textContent = "Trying..."; turn(0); });
-  return div("alert missing", el("span", "", el("b", "", "Couldn't load " + shortDay(q.from * 1000) + " to " + shortDay(q.to * 1000 - 1) + "."), " " + q.why), b);
+  return div("alert missing", el("span", "", el("b", "", "Couldn't load " + (first === end ? first : first + " to " + end) + "."), " " + q.why), b);
 }
 function draw() {
   const q = needs(), got = q && answers.get(keyOf(q));
@@ -2317,8 +2343,11 @@ function replace(build) {
 // The page about a past time. Everything on it is from h, the route's answer, except the
 // accounts' colors and names and what a percent is worth. Nothing on it is about now.
 function renderPast(h) {
-  const listed = new Set(identities(last).keys());
-  for (const a of h.accounts) if (!listed.has(a.id) && !left.includes(a.id)) left.push(a.id);
+  const pool = poolOf(last), mine = id => pool.has(id) ? { listed: true, label: pool.get(id).x.label, provider: pool.get(id).p.provider } : {};
+  h = { ...h, accounts: h.accounts.map(a => ({ ...a, ...mine(a.id) })), weeks: (h.weeks || []).map(w => ({ ...w, ...mine(w.account) })) };
+  // A week or a session can be an account's that has no reading in this time.
+  const colored = identities(last);
+  for (const id of [...h.accounts.map(a => a.id), ...h.weeks.map(w => w.account), ...h.sessions.accounts.map(a => a.id)]) if (!colored.has(id) && !left.includes(id)) left.push(id);
   const d = { ...last, rules: { ...last.rules, ...h.rules } }, ids = identities(last), group = syncGroup();
   const ctx = { past: true, h, d, now: serverNow(), from: h.from * 1000, to: h.to * 1000, ids, names: namesOf(last, h.accounts), worth: worthOf(last), drawn: new Set(), group, spanText: windowName(win, serverNow()) };
   replace(out => fill(out, weekUse(ctx), expiredPanel(ctx), pastSessions(ctx), h.accounts.length ? pastCards(ctx) : null));
@@ -2384,7 +2413,7 @@ function show() {
   }
   draw();
   // A month's older days can be missing still: the page has just opened, or a day has passed.
-  if (!asking && !have(needs())) load(needs());
+  fetchMissing();
 }
 const flush = () => setTimeout(() => { if (pending && !interacting()) show(); }, 60);
 // The page reads the plugin 10 minutes after the last good read, sooner when
@@ -2457,7 +2486,7 @@ function recall() {
     render(last);
     gotAt = triedAt = c.at;
     nameTime();
-    if (!have(needs())) load(needs());
+    fetchMissing();
     // A copy from the middle of the checks is out of date already.
     dueAt = last.checking > 0 || !good(last) ? 0 : gotAt + goodFor(last);
     if (spend === undefined && dueAt > Date.now()) readSpend(); // the viewer left before Fair Share answered
@@ -2533,8 +2562,9 @@ async function refresh(check) {
     $("#signin").hidden = true;
     message("");
     nameTime();
-    // A past page stays as it is: this answer is about now.
-    if (win.end == null) show();
+    // A past page stays as it is, because this answer is about now. One that failed, or
+    // that the plugin gave before it knew its accounts, gets another try.
+    if (win.end == null) show(); else fetchMissing();
     keep();
     if (!step) readSpend(); // only once the proxy has accepted the key
   } catch (e) {

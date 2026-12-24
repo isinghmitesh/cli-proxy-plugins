@@ -1008,7 +1008,7 @@ await test("the keyboard: zoom keeps its moment, days, values read out, and name
   keyOn(out, "sum", "PageUp");
   keyOn(out, "sum", "PageUp");
   assert(title().startsWith(day(-2880)), title());
-  assert(els["#say"].textContent.startsWith(title()) && /Claude m 37%/.test(els["#say"].textContent), els["#say"].textContent);
+  assert(els["#say"].textContent.startsWith(title()) && /37% Claude m/.test(els["#say"].textContent), els["#say"].textContent);
   const was = title();
   keyOn(out, "sum", "+");
   keyOn(out, "sum", "+");
@@ -1054,6 +1054,23 @@ await test("a zoom that no longer fits is dropped, a double-click leaves no pin,
   on("pointermove", 400);
   on("pointerup", 400);
   assert(!byFk(q, "chart:sum").parent.has("zoomed"), "the right button doesn't zoom");
+});
+
+await test("a tap shows a moment without a pin, and the tooltip leaves a narrow chart in sight", async () => {
+  const p = await loaded(ranking), { out } = p, tap = type => hitOf(out, "sum").listeners[type]({ clientX: 300, pointerId: 1, pointerType: "touch" });
+  tap("pointerdown");
+  tap("pointerup");
+  tap("click");
+  tap("pointerleave");
+  const fig = byFk(out, "chart:sum").parent, tip = fig.find("tip");
+  assert(!tip.hidden && out.find("pinchip").hidden, "a chip would push the chart away under the finger");
+  p.doc.listeners.pointerdown({ target: out, pointerType: "touch" });
+  assert(tip.hidden);
+  // The fake chart is 800 px wide and 342 high, and the tooltip is 40 high.
+  assert.equal(tip.style.top, "26px");
+  Object.defineProperty(fig, "clientWidth", { get: () => 300 });
+  const at = (top, high) => { p.win.innerHeight = high; fig.getBoundingClientRect = () => ({ top, left: 0, right: 300, bottom: top + 342 }); hitOf(out, "sum").listeners.pointermove({ clientX: 120, pointerType: "mouse" }); return tip.style.top; };
+  assert.deepEqual([at(100, 900), at(400, 700), at(10, 300)], ["346px", "-44px", "346px"], "below it, above it, and below when neither fits");
 });
 
 await test("closed explanations take up no room", () => {
@@ -1262,6 +1279,11 @@ await test("a time that can't be loaded says so, and tries again", async () => {
   const old = await loaded(live, [], undefined, () => ok(live));
   await move(old, "back");
   assert(!/%/.test(seen(old.out)), "live numbers never show under a past date");
+  // One day has one name.
+  const day = await loaded(live, [], undefined, () => ({ status: 503, body: { error: "Busy." } }));
+  setSpan(day, "day");
+  await move(day, "back");
+  assert.equal(seen(day.out), "Weekly use Couldn't load " + dateAt(days(-1)) + ". Busy. Try again");
   // A refused key signs out.
   const out401 = await loaded(live, [], undefined, () => ({ status: 401 }));
   await move(out401, "back");
@@ -1345,6 +1367,43 @@ await test("a past page: what ended and expired, who left, gaps, one crosshair a
   await move(p, "back");
   assert.equal(zoomed(), 0, "moving clears the zoom");
   assert.match(seen(out.find("sum-item")), /60% highest/);
+  // Choices that were recorded for a part of the time only.
+  const late = await loaded(live, [], undefined, (a, b) => was(a, b, { sessions: { since: a + 86400, total: 1, core: 0, accounts: [{ id: "m", label: "m@example.com", provider: "claude", count: 1 }] } }));
+  await move(late, "back");
+  assert.match(seen(late.out.find("went")), new RegExp("tiers 0\\. Choices are recorded since " + dateAt(days(-12)) + "\\.$"));
+});
+
+await test("an answer from before the plugin knows its accounts isn't kept", async () => {
+  // Every account is called gone, under its ID.
+  const early = (a, b) => { const r = was(a, b, { weeks: [{ account: "m", label: "m", provider: "", reset_at: at(-days(9)), used_percent: 60, unused_percent: 40 }] }); r.body.accounts.forEach(x => Object.assign(x, { listed: false, label: x.id, provider: "" })); return r; };
+  const answers = [early, early, was], p = await loaded(live, [ok(live), ok(live)], undefined, (a, b) => answers.shift()(a, b)), { out } = p;
+  await move(p, "back");
+  assert.match(seen(out.find("sum-item")), /^m@example\.com 33% highest/, "the page knows better");
+  assert.equal(out.find("sum-prov").find("sub").textContent, "Claude");
+  assert.match(seen(out.find("expired")), /m@example\.com Claude · ended/);
+  // It asks again with the next live answer, and when someone comes back to this time.
+  await again(p.els);
+  await tick(25);
+  assert.equal(p.pastCalls.length, 2);
+  await move(p, "forth");
+  await move(p, "back");
+  assert.equal(p.pastCalls.length, 3);
+  await move(p, "forth");
+  await move(p, "back");
+  assert.equal(p.pastCalls.length, 3, "a sure answer is kept");
+});
+
+await test("a week of an account without a reading in that time, and one that a banked reset cut short", async () => {
+  const p = await loaded(live, [], undefined, (a, b) => {
+    const r = was(a, b, { weeks: [{ account: "old", label: "claude-old", provider: "", reset_at: at(-days(12)), used_percent: 50, unused_percent: 50 }] });
+    r.body.accounts[0].week_resets = [unix(-days(9))];
+    return r;
+  }), { out } = p;
+  await move(p, "back");
+  assert.match(seen(out.find("expired")), /claude-old Ended \w+ \d+ 50% expired 50% used$/);
+  assert.notEqual(out.find("expired").find("sw-line").style["--k"], "var(--muted)", "with a color of its own");
+  assert.equal(svgOf(out, "week:m").findAll(n => n.has("pace")).length, 0, "no even pace for a week that didn't run its course");
+  assert(rowsIn(out, "week:m").some(r => r[2] === "a new week starts") && rowsIn(out, "sum").some(r => r.at(-1) === "Claude m starts a new week"));
 });
 
 await test("a past time without any reading", async () => {

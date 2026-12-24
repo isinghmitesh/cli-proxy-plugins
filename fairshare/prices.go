@@ -551,13 +551,25 @@ func priceReport(now time.Time) priceStatus {
 	return out
 }
 
+// hourWrite is the price of cache writes that last an hour. Anthropic charges
+// twice the input price for them, and 1.25 times for the usual five minutes.
+// The price sources only have the latter. A price that makes cache writes free
+// covers both.
+func (p Price) hourWrite(model string) float64 {
+	if p.CacheWrite > 0 && strings.Contains(strings.ToLower(model), "claude") {
+		return 2 * p.Input
+	}
+	return p.CacheWrite
+}
+
 // cachingSaved is what prompt caching saved at today's prices, in dollars.
 // Cache reads cost less than input. Cache writes can cost more, so the result
 // can be negative.
 func cachingSaved(cfg *parsedConfig, used map[string]modelUse) (dollars float64) {
 	for m, u := range used {
 		p, _ := priceFor(cfg, m)
-		dollars += (float64(u.read)*(p.Input-p.CacheRead) - float64(u.write)*(p.CacheWrite-p.Input)) / 1e6
+		dollars += (float64(u.read)*(p.Input-p.CacheRead) - float64(u.write-u.write1h)*(p.CacheWrite-p.Input) -
+			float64(u.write1h)*(p.hourWrite(m)-p.Input)) / 1e6
 	}
 	return dollars
 }
@@ -586,7 +598,7 @@ func ratesOf(cfg *parsedConfig, used map[string]modelUse) *tokenRates {
 		}
 		r.Requests += u.requests
 		fresh += float64(u.in + u.write)
-		freshCost += float64(u.in)*p.Input + float64(u.write)*p.CacheWrite
+		freshCost += float64(u.in)*p.Input + float64(u.write-u.write1h)*p.CacheWrite + float64(u.write1h)*p.hourWrite(m)
 		reads += float64(u.read)
 		readCost += float64(u.read) * p.CacheRead
 	}

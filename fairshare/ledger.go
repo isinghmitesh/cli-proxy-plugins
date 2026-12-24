@@ -29,6 +29,7 @@ type event struct {
 	Out      int64   `json:"out,omitempty"`
 	CR       int64   `json:"cr,omitempty"`
 	CW       int64   `json:"cw,omitempty"`
+	CW1h     int64   `json:"cw1h,omitempty"` // the part of CW that lasts an hour
 	Provider string  `json:"p,omitempty"`
 	Account  string  `json:"a,omitempty"` // the core's ID for the account that answered
 }
@@ -45,6 +46,7 @@ type ledger struct {
 	lines  string
 	db     *sqliteDB // nil without a SQLite library, and once closed
 	insert *sqliteStmt
+	hour   string // SQL for the hour column, 0 if the table couldn't get it
 	closed bool
 	events map[string][]event // by user name, oldest first
 	since  int64              // unix milliseconds, when it started to get every key's requests
@@ -63,11 +65,27 @@ CREATE TABLE IF NOT EXISTS requests (
 	cache_read INTEGER NOT NULL,
 	cache_write INTEGER NOT NULL,
 	provider TEXT NOT NULL, -- empty for requests before 0.17.0
-	account TEXT NOT NULL -- the same
+	account TEXT NOT NULL, -- the same
+	cache_write_1h INTEGER -- the part of cache_write that lasts an hour; null for requests before 0.20.0
 );
 CREATE INDEX IF NOT EXISTS requests_at ON requests (at);`
 
-const requestColumns = "at, person, model, cost, input, output, cache_read, cache_write, provider, account"
+// requestColumns are in every version's table. hourColumn came with 0.20.0.
+const (
+	requestColumns = "at, person, model, cost, input, output, cache_read, cache_write, provider, account"
+	hourColumn     = "cache_write_1h"
+)
+
+// addHourColumn adds hourColumn to a table from an older version. Its rows stay
+// as they are, with a null there. The older version can still use the table.
+func addHourColumn(db *sqliteDB) error {
+	has := false
+	err := db.query("PRAGMA table_info(requests)", func(r sqliteRow) { has = has || r.text(1) == hourColumn })
+	if err != nil || has {
+		return err
+	}
+	return db.exec("ALTER TABLE requests ADD COLUMN " + hourColumn + " INTEGER")
+}
 
 // ledgerFiles are the database and the lines file for a data_file, which
 // names either one.
@@ -83,7 +101,7 @@ func ledgerFiles(dataFile string) (db, lines string) {
 
 func loadLedger(path string, now time.Time) (*ledger, error) {
 	dbPath, lines := ledgerFiles(path)
-	l := &ledger{path: path, lines: lines, since: now.UnixMilli()}
+	l := &ledger{path: path, lines: lines, hour: hourColumn, since: now.UnixMilli()}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, fmt.Errorf("fairshare: create data folder: %w", err)
 	}
@@ -93,11 +111,17 @@ func loadLedger(path string, now time.Time) (*ledger, error) {
 	}
 	cutoff := now.Add(-window7d).UnixMilli()
 	l.db, err = sqliteStore(dbPath, ledgerSchema, func(db *sqliteDB) error {
+		// The limits work without the column, so a full disk must not stop the
+		// plugin.
+		if err := addHourColumn(db); err != nil {
+			fmt.Fprintf(os.Stderr, "fairshare: add a column to the usage database: %v. Requests go to %s until the next start\n", err, lines)
+			l.hour = "0"
+		}
 		if err := importEvents(db, old); err != nil {
 			return err
 		}
 		l.events = map[string][]event{}
-		return db.query("SELECT "+requestColumns+" FROM requests WHERE at >= ? ORDER BY at, id", func(r sqliteRow) {
+		return db.query("SELECT "+requestColumns+", "+l.hour+" FROM requests WHERE at >= ? ORDER BY at, id", func(r sqliteRow) {
 			e := eventOf(r)
 			l.events[e.User] = append(l.events[e.User], e)
 		}, cutoff)
@@ -118,9 +142,11 @@ func loadLedger(path string, now time.Time) (*ledger, error) {
 	if err != nil {
 		return nil, fmt.Errorf("fairshare: open usage database: %w", err)
 	}
-	if l.insert, err = l.db.prepare(insertRequest); err != nil {
-		l.db.close()
-		return nil, fmt.Errorf("fairshare: open usage database: %w", err)
+	if l.hour == hourColumn {
+		if l.insert, err = l.db.prepare(insertRequest); err != nil {
+			l.db.close()
+			return nil, fmt.Errorf("fairshare: open usage database: %w", err)
+		}
 	}
 	// The limits work without this, so a full disk must not stop the plugin.
 	if err := l.keepSince(); err != nil {
@@ -152,15 +178,16 @@ func (l *ledger) keepSince() error {
 	return err
 }
 
-const insertRequest = "INSERT INTO requests (" + requestColumns + ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+const insertRequest = "INSERT INTO requests (" + requestColumns + ", " + hourColumn + ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
 
 func (e event) row() []any {
-	return []any{e.T, e.User, e.Model, e.Cost, e.In, e.Out, e.CR, e.CW, e.Provider, e.Account}
+	return []any{e.T, e.User, e.Model, e.Cost, e.In, e.Out, e.CR, e.CW, e.Provider, e.Account, e.CW1h}
 }
 
+// eventOf reads requestColumns and hourColumn.
 func eventOf(r sqliteRow) event {
 	return event{T: r.int(0), User: r.text(1), Model: r.text(2), Cost: r.float(3), In: r.int(4), Out: r.int(5),
-		CR: r.int(6), CW: r.int(7), Provider: r.text(8), Account: r.text(9)}
+		CR: r.int(6), CW: r.int(7), Provider: r.text(8), Account: r.text(9), CW1h: r.int(10)}
 }
 
 // readLines reads a lines file, skipping lines cut short by a crash. A
@@ -188,7 +215,8 @@ func readLines(path string) ([]event, error) {
 
 // importEvents adds the events the database doesn't have. It counts equal
 // events, so two identical requests both stay, and importing the same file on
-// every load adds nothing.
+// every load adds nothing. CW1h doesn't count, because a version before 0.20.0
+// may have imported the event without it.
 func importEvents(db *sqliteDB, evs []event) error {
 	if len(evs) == 0 {
 		return nil
@@ -199,22 +227,31 @@ func importEvents(db *sqliteDB, evs []event) error {
 	}
 	return db.transaction(func() error {
 		have := map[event]int{}
-		err := db.query("SELECT "+requestColumns+" FROM requests WHERE at BETWEEN ? AND ?", func(r sqliteRow) {
+		err := db.query("SELECT "+requestColumns+", 0 FROM requests WHERE at BETWEEN ? AND ?", func(r sqliteRow) {
 			have[eventOf(r)]++
 		}, from, to)
 		if err != nil {
 			return err
+		}
+		var missing []event
+		for _, e := range evs {
+			known := e
+			known.CW1h = 0
+			if have[known] > 0 {
+				have[known]--
+				continue
+			}
+			missing = append(missing, e)
+		}
+		if len(missing) == 0 {
+			return nil
 		}
 		insert, err := db.prepare(insertRequest)
 		if err != nil {
 			return err
 		}
 		defer insert.close()
-		for _, e := range evs {
-			if have[e] > 0 {
-				have[e]--
-				continue
-			}
+		for _, e := range missing {
 			if err := insert.run(e.row()...); err != nil {
 				return err
 			}
@@ -230,7 +267,7 @@ func (l *ledger) add(e event, now time.Time) error {
 	}
 	l.events[e.User] = evs
 	l.forget(now)
-	if l.db != nil {
+	if l.insert != nil {
 		err := l.insert.run(e.row()...)
 		if err == nil {
 			return nil
@@ -263,8 +300,11 @@ func (l *ledger) close() {
 		return
 	}
 	l.closed = true
-	if l.db != nil {
+	if l.insert != nil {
 		l.insert.close()
+		l.insert = nil
+	}
+	if l.db != nil {
 		l.db.close()
 		l.db = nil
 	}
@@ -432,6 +472,7 @@ type modelUse struct {
 	cost            float64
 	requests        int
 	in, read, write int64 // tokens: input, cache reads and cache writes
+	write1h         int64 // the cache writes that last an hour
 	first           int64 // when the oldest request finished, in unix milliseconds
 }
 
@@ -453,6 +494,7 @@ func (l *ledger) perModel(window time.Duration, now time.Time, match func(person
 			m.in += e.In
 			m.read += e.CR
 			m.write += e.CW
+			m.write1h += e.CW1h
 			out[e.Model] = m
 		}
 	}

@@ -126,7 +126,7 @@ function page({ session = {}, local = {}, stores = {}, responses = [], fair = { 
   const els = {};
   const body = new Node_("body");
   doc = { body, activeElement: body, hidden, documentElement: new Node_("html"), listeners: {} };
-  for (const [id, tag, into] of [["#signin", "form"], ["#key", "input"], ["#msg", "p"], ["#out", "main"], ["#updated", "span"], ["#next", "span"], ["#ring", "circle", "#next"], ["#words", "span", "#next"], ["#left", "span", "#next"], ["#refresh", "button"], ["#hint", "div"]]) {
+  for (const [id, tag, into] of [["#signin", "form"], ["#key", "input"], ["#msg", "p"], ["#out", "main"], ["#updated", "span"], ["#next", "span"], ["#ring", "circle", "#next"], ["#words", "span", "#next"], ["#left", "span", "#next"], ["#refresh", "button"], ["#hint", "div"], ["#say", "div"]]) {
     els[id] = new Node_(tag);
     els[id].attrs.id = id.slice(1);
     (els[into] || body).append(els[id]);
@@ -284,7 +284,8 @@ await test("pinning a moment shows every account, survives a refresh, and Escape
   const shown = () => {
     const sum = out.find("sum"), tip = sum.find("tip");
     assert(!sum.find("pinchip").hidden && /Pinned at/.test(sum.find("pinchip").textContent));
-    assert(!tip.hidden && tip.findAll(n => n.has("tr")).length === 4, "the tooltip lists every account");
+    assert(!tip.hidden && ["Claude alex", "Claude work", "Codex team", "Codex studio"].every(n => tip.textContent.includes(n)), "the tooltip lists every account");
+    assert.match(tip.textContent, /No data: Claude alex, Claude work, Codex team, Codex studio\.$/, "the ones without a number in one line");
   };
   shown();
   const pinned = out.find("pinchip").textContent;
@@ -700,9 +701,12 @@ await test("expired unused: a bar per account and ended week, with dollars when 
   const weeks = [week("m", "m@example.com", -6000, 68), week("m", "m@example.com", -16080, 90, { stale: true, read_at: at(-16080 - 540) }), week("old", "<img src=x onerror=alert(1)>", -17000, 100, { provider: "" })];
   const body = { ...money(), expired: { since: at(-30000), weeks } };
   const p = await loaded(body, [], fairShare(-2400, [{ id: "m", provider: "claude", costs_1h: costs(() => 1) }])), { out } = p;
-  const panel = out.find("expired"), rows = panel.findAll(n => n.has("rs-row"));
+  const panel = out.find("expired"), [total, ...rows] = panel.findAll(n => n.has("rs-row"));
   assert.equal(out.children.indexOf(panel), 1, "it follows the weekly use");
   assert(out.children[2].has("after-top"));
+  // All weeks together come first: 42 of 300 points, 32 at $2.01 and 10 more at most.
+  assert.equal(total.textContent, "All 3 weeks Since " + dateAt(-17000) + " 14% expired, about $85 86% used");
+  assert.deepEqual([total.find("lose").style.left, total.find("lmeter").children[1].style.width], ["86%", "86%"]);
   // $40 over 19.875 points is $2.01 for each percent.
   assert.deepEqual(rows.map(r => r.find("ex-say").textContent), ["32% expired, about $64 68% used", "At most 10% expired, up to about $20 90% used", "Nothing expired 100% used"]);
   assert.equal(rows[0].find("rs-who").textContent, "m@example.com Claude · ended " + dateAt(-6000));
@@ -720,14 +724,17 @@ await test("expired unused: a bar per account and ended week, with dollars when 
 
   // Percents alone without Fair Share, and no word about dollars or "at most" that isn't needed.
   const bare = (await loaded({ ...body, expired: { since: at(-30000), weeks: weeks.slice(0, 1) } })).out.find("expired");
-  assert.equal(bare.find("ex-say").textContent, "32% expired 68% used");
+  assert.equal(bare.find("ex-say").textContent, "32% expired 68% used", "one week needs no total");
   assert(!/API prices|At most/.test(bare.textContent));
   // A zero left out of the JSON is still a zero.
   const zeros = (await loaded({ ...body, expired: { since: at(-30000), weeks: [week("m", "m", -6000, 100, { unused_percent: undefined }), week("m", "m", -16080, 0, { used_percent: undefined })] } })).out.find("expired");
-  assert.deepEqual(zeros.findAll(n => n.has("ex-say")).map(n => n.textContent), ["Nothing expired 100% used", "100% expired 0% used"]);
+  assert.deepEqual(zeros.findAll(n => n.has("ex-say")).map(n => n.textContent), ["50% expired 50% used", "Nothing expired 100% used", "100% expired 0% used"]);
+  // Weeks of an account whose price isn't known make the sum the least it can be.
+  const part = (await loaded({ ...body, expired: { since: at(-30000), weeks: [week("m", "m", -6000, 68), week("old", "old", -7000, 40)] } }, [], fairShare(-2400, [{ id: "m", provider: "claude", costs_1h: costs(() => 1) }]))).out.find("expired");
+  assert.equal(part.find("ex-say").textContent, "46% expired, at least about $64 54% used");
   // The newest 8 show, and a button opens the rest.
   const many = (await loaded({ ...body, expired: { since: at(-90000), weeks: Array.from({ length: 11 }, (_, i) => week("m", "m@example.com", -6000 - i * 10080, 50)) } })).out.find("expired");
-  assert.equal(many.children.filter(n => n.has("rs-row")).length, 8);
+  assert.equal(many.children.filter(n => n.has("rs-row") && !n.has("total")).length, 8);
   assert.match(many.find("expired-more").textContent, /^Show 3 more/);
 });
 
@@ -819,6 +826,233 @@ const showTab = (p, on) => { p.doc.hidden = !on; p.doc.listeners.visibilitychang
 // Everything on the page, attributes and styles too. The numbers in generated
 // ids go up with each redraw, so they're left out.
 const drawn = n => n.text !== undefined ? n.text : ("<" + n.tagName + JSON.stringify([n.attrs, n.style, n.hidden]) + ">" + n.ownText + n.nodes.map(drawn).join("")).replace(/\b(tc|about)\d+/g, "$1");
+
+// ---------- the charts ----------
+const svgOf = (out, name) => byFk(out, "chart:" + name).children[0];
+const hitOf = (out, name) => svgOf(out, name).children.at(-1);
+const tipOf = (out, name) => byFk(out, "chart:" + name).parent.find("tip").textContent;
+const rowsIn = (out, name) => byFk(out, "chart:" + name).parent.find("tc-table").findAll(n => n.tagName === "tr").map(r => r.children.map(c => c.textContent));
+const under = (out, name) => svgOf(out, name).find("grid").children.filter(n => n.tagName === "text" && !/%$/.test(n.textContent)).map(n => n.textContent);
+const keyOn = (out, name, k, extra) => byFk(out, "chart:" + name).listeners.keydown(key(k, extra));
+// One Claude account with a week of half-hourly readings, w(minutes) and s(minutes) giving its use.
+const measuredAccount = (w, s = () => 0, extra = {}) => ({ ...ranking, decisions: [], providers: [{ provider: "claude", quota_supported: true, next: "m", places: [{ id: "m", label: "m@example.com", group: "ready", week: win(50, 4080, 30), five_hour: win(20, 100),
+  history: Array.from({ length: 337 }, (_, i) => -10080 + i * 30).filter(m => w(m) !== undefined).map(m => [unix(m), w(m), s(m)]), ...extra }] }] });
+
+await test("a stretch without readings is a gap in the line, the tooltip and the table", async () => {
+  const body = measuredAccount(m => m > -1500 && m < -1000 ? undefined : 40), { out } = await loaded(body);
+  const d = lines(out.find("sum"))[0].attrs.d;
+  assert.equal(d.split("M").length - 1, 2, "the line has two parts");
+  const x = +svgOf(out, "sum").findAll(n => n.has("nowl"))[0].attrs.x1 - 1250 / 20160 * (800 - 34 - 14);
+  hitOf(out, "sum").listeners.pointermove({ clientX: x, pointerType: "mouse" });
+  assert.match(tipOf(out, "sum"), /No reading: Claude m\.$/);
+  assert(!/%/.test(tipOf(out, "sum")), "no number is made up");
+  assert(rowsIn(out, "week:m").some(r => /40%/.test(r[1])) && !rowsIn(out, "week:m").some(r => /No reading/.test(r[1])));
+  const near = m => new Date(at(m)).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  assert(!rowsIn(out, "short:m").some(r => r[0].includes(near(-1250)) && r[0].endsWith(timeAt(-1250))));
+  // A null beside a reading isn't the reading.
+  const half = await loaded(measuredAccount(m => m === -1200 ? null : 40));
+  hitOf(half.out, "sum").listeners.pointermove({ clientX: x + 50 / 20160 * 752, pointerType: "mouse" });
+  assert.match(tipOf(half.out, "sum"), /No reading: Claude m\.$/);
+});
+
+await test("a week that has ended stays: its line, and the last week on its card", async () => {
+  // It rose to 84% and reset 3 hours ago. No request has come since.
+  const body = measuredAccount(m => m >= -180 ? 0 : 20 + 64 * (m + 10080) / 9900, () => 0, { week: { used_percent: 0, running: false, observed_at: at(-3), source: "provider" }, five_hour: { used_percent: 0, running: false } });
+  body.expired = { since: at(-30000), weeks: [{ account: "m", label: "m@example.com", provider: "claude", reset_at: at(-180), used_percent: 84, unused_percent: 16, read_at: at(-190) }] };
+  const p = await loaded(body), { out } = p, card = out.find("card");
+  assert.equal(lines(out.find("sum")).length, 1);
+  assert.match(seen(out.find("sum-item")), /^1 m@example\.com .*0% used no week running$/);
+  assert.match(seen(card), /Claude · no week running .*Last week 84% used · ended \w+ \d\d:\d\d \wM Table/);
+  assert.deepEqual(hintOf(p, card.find("rt").find("when")), [inFull(-180), "The week ended, 3h 0m ago"]);
+  assert(!card.findAll(n => n.has("proj")).length && !card.findAll(n => n.has("pl")).length, "nothing is projected, and there is no Now in it");
+  // Without the database, the week ended about where the use fell to nothing.
+  const { expired, ...bare } = body, q = await loaded(bare);
+  assert.deepEqual(hintOf(q, q.out.find("card").find("rt").find("when")), ["About " + inFull(-180), "The week ended, 3h 0m ago"]);
+  // An account that wasn't used all week has no line and no chart.
+  const idle = await loaded(measuredAccount(() => 0, () => 0, { week: { used_percent: 0, running: false }, five_hour: { used_percent: 0, running: false } }));
+  assert.match(idle.out.textContent, /No subscription has a weekly window running\..*No weekly window is running\. One starts on the next request\./);
+});
+
+await test("ticks have dates, tooltips and tables the whole moment", async () => {
+  const { out } = await loaded(ranking), ticks = under(out, "sum");
+  assert(ticks.length >= 5 && /^[A-Z][a-z]+ \d+$/.test(ticks[0]) && ticks[0] === new Date(at(-7 * 1440 + 1440)).toLocaleDateString(undefined, { month: "short", day: "numeric" }).replace(/\d+/, d => d), ticks.join());
+  assert.equal(new Set(ticks).size, ticks.length, "no two ticks read the same");
+  hitOf(out, "week:a").listeners.pointermove({ clientX: 300, pointerType: "mouse" });
+  assert.match(tipOf(out, "week:a"), /^\w{3}, \w{3} \d+, \d\d:\d\d \wM GMT\S* (\d+d \d+h|\d+h \d+m) ago \d/);
+  assert(rowsIn(out, "week:a").slice(1).every(r => /^\w{3}, \w{3} \d+, \d\d:\d\d \wM$/.test(r[0])));
+});
+
+await test("eight colors, a dash from the ninth account on, and full names for two that read the same", async () => {
+  const place = i => ({ id: "p" + i, label: i > 7 ? "team@" + ["north", "south"][i - 8] + ".example" : "p" + i + "@example.com", priority: 20 - i, group: "ready", week: win(30 + i, 3000 + i, 30), five_hour: win(20, 100) });
+  const body = { ...ranking, decisions: [], providers: [{ provider: "claude", quota_supported: true, next: "p0", places: Array.from({ length: 10 }, (_, i) => place(i)) }] };
+  const { out } = await loaded(body), sum = out.find("sum"), path = id => lines(sum).find(n => n.attrs["data-k"] === id);
+  assert.equal(new Set(lines(sum).slice(0, 8).map(n => n.attrs.style)).size, 8);
+  assert.deepEqual([path("p7"), path("p8"), path("p9")].map(n => [n.attrs.style, n.has("alt")]), [["stroke:var(--c8)", false], ["stroke:var(--c1)", true], ["stroke:var(--c2)", true]]);
+  assert.deepEqual(sum.findAll(n => n.has("dlab")).slice(7).map(n => n.textContent), ["Claude p7", "Claude team@north.example", "Claude team@south.example"]);
+  assert(byFk(out, "pick:p8").find("sw-line").has("alt") && !byFk(out, "pick:p7").find("sw-line").has("alt"));
+  // Every color is told from the panel and from the others, with and without color vision.
+  const css = src.slice(src.indexOf("<style>"), src.indexOf("</style>"));
+  const lin = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255).map(c => c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4);
+  const lab = ([r, g, b]) => { const [l, m, s] = [.4122214708 * r + .5363325363 * g + .0514459929 * b, .2119034982 * r + .6806995451 * g + .1073969566 * b, .0883024619 * r + .2817188376 * g + .6299787005 * b].map(Math.cbrt); return [.2104542553 * l + .793617785 * m - .0040720468 * s, 1.9779984951 * l - 2.428592205 * m + .4505937099 * s, .0259040371 * l + .7827717662 * m - .808675766 * s]; };
+  // Machado 2009: red-blind and green-blind.
+  const blind = [[[.152286, 1.052583, -.204868], [.114503, .786281, .099216], [-.003882, -.048116, 1.051998]], [[.367322, .860646, -.227968], [.280085, .672501, .047413], [-.01182, .04294, .968881]]];
+  const views = c => [lab(c), ...blind.map(m => lab(m.map(r => Math.max(0, Math.min(1, r[0] * c[0] + r[1] * c[1] + r[2] * c[2])))))];
+  const far = (a, b) => 100 * Math.hypot(...a.map((v, i) => v - b[i])), lum = c => .2126 * c[0] + .7152 * c[1] + .0722 * c[2];
+  for (const t of [css.match(/^:root\{.*$/m)[0], css.match(/^:root\[data-theme=dark\]\{.*$/m)[0]]) {
+    const v = k => { const h = t.match(new RegExp("--" + k + ":(#[0-9a-f]+)"))[1]; return lin(h.length === 4 ? "#" + [...h.slice(1)].map(c => c + c).join("") : h); };
+    const panel = lum(v("panel")), all = [1, 2, 3, 4, 5, 6, 7, 8].map(i => v("c" + i));
+    for (const [i, c] of all.entries()) {
+      const [hi, lo] = [lum(c), panel].sort((a, b) => b - a);
+      assert((hi + .05) / (lo + .05) >= 3, "c" + (i + 1) + " on the panel");
+      for (const [j, e] of all.entries()) if (j < i) { const [x, y] = [views(c), views(e)]; assert(far(x[0], y[0]) >= 13 && far(x[1], y[1]) >= 8 && far(x[2], y[2]) >= 8, "c" + (i + 1) + " and c" + (j + 1)); }
+    }
+  }
+});
+
+await test("Shift, Command or Control with a click compares accounts", async () => {
+  const { out } = await loaded(ranking), sum = out.find("sum"), on = () => lines(sum).filter(n => !n.has("off")).map(n => n.attrs["data-k"]).sort().join("");
+  const click = (id, extra = {}) => byFk(out, "pick:" + id).listeners.click(extra);
+  click("a");
+  assert.equal(on(), "a");
+  click("d", { shiftKey: true });
+  assert.equal(on(), "ad");
+  click("b", { metaKey: true });
+  assert.equal(on(), "abd");
+  click("a", { ctrlKey: true });
+  assert.equal(on(), "bd");
+  assert.deepEqual(["a", "b", "d"].map(id => byFk(out, "pick:" + id).attrs["aria-pressed"]), ["false", "true", "true"]);
+  click("e");
+  assert.equal(on(), "e", "a plain click picks one again");
+  click("e");
+  assert.equal(on(), "abde");
+});
+
+await test("the tooltip says what held an account back", async () => {
+  // The 5-hour window was at 94% three hours ago, and at 84% five hours ago.
+  const body = measuredAccount(() => 41, m => m >= -200 && m <= -150 ? 94 : m >= -320 && m <= -270 ? 84 : 10), { out } = await loaded(body);
+  const now_ = +svgOf(out, "sum").findAll(n => n.has("nowl"))[0].attrs.x1, say = m => { hitOf(out, "sum").listeners.pointermove({ clientX: now_ + m / 20160 * 752, pointerType: "mouse" }); return tipOf(out, "sum"); };
+  assert.match(say(-165), /41% Claude m, held back by its 5-hour window, 94%/);
+  assert.match(say(-285), /41% Claude m, near the gate of its 5-hour window, 84%/);
+  assert.match(say(-900), /41% Claude m$/);
+});
+
+await test("5-hour charts share one axis, crosshair and zoom", async () => {
+  const { out } = await loaded(ranking), names = ["short:a", "short:b", "short:d"], x = n => +svgOf(out, n).findAll(e => e.has("nowl"))[0].attrs.x1;
+  assert.equal(new Set(names.map(x)).size, 1, "now is at the same place on each");
+  hitOf(out, "short:a").listeners.pointermove({ clientX: 500, pointerType: "mouse" });
+  const other = svgOf(out, "short:d");
+  assert(other.find("tc-hover").style.display === "" && /%/.test(other.find("tc-vlab").textContent), "the same moment, with its value");
+  assert(byFk(out, "chart:short:d").parent.find("tip").hidden, "and one tooltip");
+  hitOf(out, "short:a").listeners.pointerdown({ clientX: 300, pointerId: 1, pointerType: "mouse" });
+  hitOf(out, "short:a").listeners.pointermove({ clientX: 400, pointerType: "mouse" });
+  hitOf(out, "short:a").listeners.pointerup({ clientX: 400, pointerType: "mouse" });
+  assert(names.every(n => byFk(out, "chart:" + n).parent.has("zoomed")) && !byFk(out, "chart:week:a").parent.has("zoomed"));
+  byFk(out, "zoom:short:d").listeners.click();
+  assert(!names.some(n => byFk(out, "chart:" + n).parent.has("zoomed")));
+});
+
+await test("status strips differ by height too", async () => {
+  const { out } = await loaded(measuredAccount(m => m < -5000 ? 99 : m < -3000 ? 90 : 20));
+  const rects = out.find("sum").find("strip").findAll(n => n.tagName === "rect" && /--[gar]\)/.test(n.attrs.style || "")), high = Object.fromEntries(rects.map(n => [n.attrs.style.match(/--(\w)/)[1], +n.attrs.height]));
+  assert(high.g < high.a && high.a < high.r, JSON.stringify(high));
+});
+
+await test("an old reading says its age, and its line is dotted since", async () => {
+  const old = (m, extra = {}) => measuredAccount(() => 50, () => 20, { week: { ...win(50, 4080, 30), observed_at: at(-m) }, five_hour: { ...win(20, 100), observed_at: at(-m) }, ...extra });
+  const { out } = await loaded(old(1200));
+  assert.match(seen(out.find("sum-item")), /50% used, read 20h 0m ago 2d 20h left/);
+  assert.match(seen(out.find("card")), /This week 50% used, read 20h 0m ago · 30% unused at reset Table .* 5-hour windows, last 24 hours 20% used, read 20h 0m ago · resets in 1h 40m/);
+  assert(["sum", "week:m", "short:m"].every(n => svgOf(out, n).findAll(e => e.has("old")).length === 1));
+  hitOf(out, "week:m").listeners.pointermove({ clientX: +svgOf(out, "week:m").findAll(n => n.has("nowl"))[0].attrs.x1 - 20, pointerType: "mouse" });
+  assert.match(tipOf(out, "week:m"), /No newer reading since /);
+  // Two checks are 20 minutes here.
+  for (const [m, says] of [[20, false], [21, true]]) assert.equal(/read \d+m ago/.test(seen((await loaded(old(m))).out.find("card"))), says);
+});
+
+await test("a banked reset's end draws the pointer and says what it is", async () => {
+  const { out } = await loaded(withResets), gem = out.find("sum").findAll(n => n.has("gem"))[1], x = +gem.attrs.d.match(/^M([\d.]+)/)[1];
+  hitOf(out, "sum").listeners.pointermove({ clientX: x + 5, pointerType: "mouse" });
+  assert(tipOf(out, "sum").startsWith(inFull(2 * 1440)), "the expiry itself, not the nearest half hour");
+  assert.match(tipOf(out, "sum"), /Codex studio's banked reset expires\./);
+  // A reset of the week and a gate have words too.
+  hitOf(out, "sum").listeners.pointermove({ clientX: +svgOf(out, "sum").findAll(n => n.has("nowl"))[0].attrs.x1 + 1335 / 20160 * 752 + 3, pointerType: "mouse" });
+  assert.match(tipOf(out, "sum"), /Claude alex resets\./);
+});
+
+await test("tables have round hours, and a row for each peak, gate, reset and now", async () => {
+  // 94% of the 5-hour window for 30 minutes between two rows.
+  const body = measuredAccount(() => 41, m => m === -180 ? 94 : m < -180 && m > -400 ? 60 : 3);
+  body.providers[0].places[0].history.push(...[-185, -175].map(m => [unix(m), 41, m === -185 ? 93 : 94]));
+  body.providers[0].places[0].history.sort((a, b) => a[0] - b[0]);
+  const { out } = await loaded(body), rows = rowsIn(out, "short:m").slice(1);
+  const plain = rows.filter(r => !r[2] || r[2] === "projected"), marked = rows.filter(r => r[2] && r[2] !== "projected");
+  assert(plain.every(r => /:00 \wM$/.test(r[0])), "round local hours");
+  assert.deepEqual(marked.map(r => r.slice(1)), [["93%", "reaches 90%"], ["94%", "highest before the reset"], ["3%", "now"], ["30%", "projected, the window resets"]]);
+  assert.equal(marked[2][0], new Date(now).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }) + ", " + timeAt(0));
+  const week = rowsIn((await loaded(ranking)).out, "sum").slice(1);
+  assert(week.some(r => /^projected, Claude alex resets$/.test(r.at(-1))) && week.some(r => r.at(-1) === "now"));
+});
+
+await test("the keyboard: zoom keeps its moment, days, values read out, and named table buttons", async () => {
+  const p = await loaded(measuredAccount(m => 40 + m / 1000)), { out, els } = p, title = () => tipOf(out, "sum").match(/^.*?GMT\S*/)[0];
+  // The crosshair moves on a grid of 10 minutes, so it's a day back to within 5.
+  const day = m => inFull(m).split(", ").slice(0, 2).join(", ");
+  byFk(out, "chart:sum").focus();
+  keyOn(out, "sum", "PageUp");
+  keyOn(out, "sum", "PageUp");
+  assert(title().startsWith(day(-2880)), title());
+  assert(els["#say"].textContent.startsWith(title()) && /Claude m 37%/.test(els["#say"].textContent), els["#say"].textContent);
+  const was = title();
+  keyOn(out, "sum", "+");
+  keyOn(out, "sum", "+");
+  assert(byFk(out, "chart:sum").parent.has("zoomed") && title() === was, "zoomed in on the same moment");
+  keyOn(out, "sum", "-");
+  assert.equal(title(), was);
+  keyOn(out, "sum", "0");
+  assert(!byFk(out, "chart:sum").parent.has("zoomed") && title() === was);
+  keyOn(out, "sum", "PageDown");
+  assert(title().startsWith(day(-1440)));
+  // Shift with an arrow isn't the chart's.
+  let stopped = false;
+  byFk(out, "chart:sum").listeners.keydown({ ...key("ArrowLeft"), shiftKey: true, stopPropagation() { stopped = true; }, preventDefault() { stopped = true; } });
+  assert(!stopped && title().startsWith(day(-1440)));
+  const names = out.findAll(n => /^table:/.test(n.attrs["data-fk"] || "")).map(n => n.attrs["aria-label"]);
+  assert.deepEqual(names, ["Weekly use as a table", "m@example.com, this week, as a table", "m@example.com, 5-hour windows as a table"]);
+  assert.equal(byFk(out, "chart:sum").attrs.role, "application", "a screen reader leaves it the arrow keys");
+});
+
+await test("a zoom that no longer fits is dropped, a double-click leaves no pin, and only the first button works", async () => {
+  // The week resets, and the zoom was inside the old one.
+  const old = measuredAccount(() => 41), next = measuredAccount(() => 0, () => 0, { week: win(0, 10000, 90), history: [[unix(-1), 0, 0]] });
+  const p = await loaded(old, [ok(next)]), { out } = p;
+  byFk(out, "chart:week:m").focus();
+  keyOn(out, "week:m", "Home");
+  keyOn(out, "week:m", "+");
+  keyOn(out, "week:m", "+");
+  assert(byFk(out, "chart:week:m").parent.has("zoomed"));
+  p.doc.activeElement = p.doc.body;
+  await again(p.els);
+  assert(!byFk(out, "chart:week:m").parent.has("zoomed"));
+  // The pointer moves a little between the clicks of a double-click.
+  const q = (await loaded(ranking)).out, on = (type, clientX, extra = {}) => hitOf(q, "sum").listeners[type]({ clientX, pointerId: 1, pointerType: "mouse", ...extra });
+  const pair = () => { on("pointermove", 300); on("click", 300, { detail: 1 }); on("pointermove", 306); on("click", 306, { detail: 2 }); on("dblclick", 306); };
+  pair();
+  assert(q.find("pinchip").hidden);
+  on("pointermove", 200);
+  on("click", 200, { detail: 1 });
+  const pin = q.find("pinchip").textContent;
+  pair();
+  assert.equal(q.find("pinchip").textContent, pin, "an earlier pin is still there");
+  on("pointerdown", 200, { button: 2 });
+  on("pointermove", 400);
+  on("pointerup", 400);
+  assert(!byFk(q, "chart:sum").parent.has("zoomed"), "the right button doesn't zoom");
+});
+
+await test("closed explanations take up no room", () => {
+  const rule = src.match(/^\.about \.pop\{[^}]*\}/m)[0];
+  assert(/display:none/.test(rule) && !/visibility/.test(rule), "a hidden box still widens the page");
+});
 
 // ---------- times ----------
 const everything = { ...withResets, error: "timeout", error_at: at(-12), expired: { since: at(-30000), weeks: [{ account: "a", label: "alex@example.com", provider: "claude", reset_at: at(-6000), used_percent: 68, unused_percent: 32, read_at: at(-6005) }] } };
@@ -1049,7 +1283,7 @@ await test("a failed read is tried again after a minute", async () => {
   await later(p, 600);
   assert.deepEqual([header(p), ring(p), updated(p), used(p)], ["Next refresh in 1:00 | Wait 60s, locked", "10 100", "Updated 10m ago", 40]);
   assert.equal(said(p), "Couldn't refresh the account order: HTTP 503. This is the last update.");
-  assert.deepEqual(texts(), before.map(t => t === "Now" ? "As of " + timeAt(0) : t));
+  assert.deepEqual(texts().filter(t => /^(Now|As of .*)$/.test(t)), Array(3).fill("As of " + timeAt(0)));
   await later(p, 59);
   assert.equal(p.calls.length, 4);
   await later(p, 1);

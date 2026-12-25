@@ -114,7 +114,7 @@ function makeEnv({ timers = false, follows = false, stored, usageStatus = 200, p
         const q = new URLSearchParams(asked), one = { from: q.get("from") * 1000, to: q.get("to") * 1000, own: path === "/v1/models", path, auth: opts.headers?.Authorization, signal: opts.signal };
         pasts.push(one);
         const a = await past({ ...one, now: clock.now });
-        return { ok: !a.status || a.status < 300, status: a.status || 200, json: async () => a.status ? a.body || {} : a, headers: { get: () => null } };
+        return { ok: !a.status || a.status < 300, status: a.status || 200, json: async () => a.status ? a.body || {} : a, headers: { get: h => one.own && !a.status && a.object !== "list" && h === "X-Fairshare-Usage" ? "1" : null } };
       }
       calls.push({ path, method: opts.method || "GET", ifMatch: opts.headers?.["If-Match"], auth: opts.headers?.Authorization, usage: opts.headers?.["X-Fairshare-Usage"], body: opts.body });
       const resp = (status, body, headers = {}) => ({ ok: status < 300, status, json: async () => { await faults[path]?.body; return body; }, text: async () => JSON.stringify(body), headers: { get: h => headers[h] || null } });
@@ -403,7 +403,7 @@ await run("admin shows current pace and local projection per person", { stored: 
   const [alice, bob] = people(ids);
   assert(!pace(totals(ids)) && ids.out.text.includes("Current pace"), "team heading");
   assert(shown(pace(alice)) === "$20.00/hr5h limit around " + localHit, "local hit: " + shown(pace(alice)));
-  assert(alice.find(n => n.className === "status warn").text === "5h limit at " + localHit && bob.find(n => n.className === "status warn").text === "Near limit", "status disagrees with the pace");
+  assert(alice.find(n => n.className === "status warn").text === "5h limit around " + localHit && bob.find(n => n.className === "status warn").text === "Near limit", "status disagrees with the pace");
   assert(shown(pace(bob)) === "$6.00/hrStays under 5h limit", "safe pace");
   const picker = pickerOf(ids);
   picker.value = "alice"; picker.onchange();
@@ -436,7 +436,7 @@ await run("teammate sees their own pace in every chart view", { me: fast }, asyn
 
 await run("daily totals share a dollar scale and stay visible when filtering", { stored: MK, users: team }, async ({ ids }) => {
   const [alice, bob] = people(ids), n = quarters(team[0].as_of_ms), high = node => 47 - line(node).at(-1)[1];
-  assert(inTime(ids, "span:day")["aria-pressed"] === "true" && use(ids).text.includes("Last 24 hours $" + 3 * n + ".00"), "default team total: " + use(ids).text.slice(0, 200));
+  assert(inTime(ids, "span:day")["aria-pressed"] === "true" && shown(totals(ids)).includes("Last 24 hours$" + 3 * n + ".00") && !use(ids).text.includes("Last 24 hours"), "default team total: " + shown(totals(ids)));
   assert(line(alice)[0][1] === 47 && Math.abs(high(bob) - 2 * high(alice)) < .3 && high(bob) > 22, "independent scales: " + high(alice) + " " + high(bob));
   assert(alice.text.includes("$" + n + ".00") && bob.text.includes("$" + 2 * n + ".00"), "daily totals");
   const picker = pickerOf(ids);
@@ -452,7 +452,7 @@ await run("the 24-hour chart stacks the people of each local hour, over its requ
   assert(bob.fill === "var(--c2)" && alice.fill === "var(--c1)" && near(bob.height, 160 * 8 / 15 - 1) && near(alice.height, 160 * 4 / 15 - 1) && near(alice.y + alice.height + 1, bob.y), "the stack: " + JSON.stringify([bob, alice]));
   assert(requests.fill === "var(--volume)" && near(requests.height, 48 * 120 / 150), "requests: " + JSON.stringify(requests));
   for (const t of ["$0", "$7.5", "$15", "0", "150", "Requests per hour", "Now"]) assert(texts(node).includes(t), "no " + t + ": " + texts(node));
-  assert(shown(node).startsWith("Use at API prices per hourLast 24 hours $"), "heading: " + shown(node));
+  assert(shown(node).startsWith("Use at API prices per hour") && shown(totals(ids)).includes("Last 24 hours$"), "heading: " + shown(node));
   assert(!node.find(n => n.tagName === "polyline") && people(ids).every(p => !drawing(p).find(n => n.class === "bar")), "bars and lines are mixed up");
   // The running hour is lighter and says so.
   assert(bars.every((b, i) => b.opacity === (i < 23 ? "1" : "0.5")) && says(node).includes(" to now, so far, $"), "the hour that isn't over: " + says(node));
@@ -528,13 +528,13 @@ await run("a day read on the hour has 24 intervals and no empty lead", { stored:
   press(use(ids), "Home");
   assert(says(use(ids)).endsWith("<$0.01, 40 requests, alice <$0.01"), "the first hour: " + says(use(ids)));
   // 23 whole hours of $0.004. The next one has just begun.
-  assert(use(ids).text.includes("Last 24 hours $0.09"), "lost sub-cent spend: " + use(ids).text.slice(0, 160));
+  assert(shown(totals(ids)).includes("Last 24 hours$0.09"), "lost sub-cent spend: " + use(ids).text.slice(0, 160));
 });
 
 await run("the autumn clock change keeps both hours", { stored: MK, users: [
   { ...team[0], as_of_ms: new Date(2024, 10, 3, 3).getTime(), costs_15m: [0, ...Array(96).fill(1)] }
 ] }, async ({ ids }) => {
-  assert(barsIn(use(ids)).length === 24 && use(ids).text.includes("$92.00"), "lost an elapsed hour");
+  assert(barsIn(use(ids)).length === 24 && shown(totals(ids)).includes("$92.00"), "lost an elapsed hour");
   press(use(ids), "Home");
   const read = [says(use(ids))];
   for (let i = 0; i < 23; i++) { press(use(ids), "ArrowRight"); read.push(says(use(ids))); }
@@ -554,7 +554,7 @@ await run("empty day draws a flat line", { stored: MK, users: [seriesUser("idle"
 await run("admin chart sums the last four hours and inspects aligned intervals", { stored: MK, users: team }, async ({ ids }) => {
   clickOn(inTime(ids, "span:4h")); await flush();
   const node = use(ids);
-  assert(barsIn(node).length === 24 && shown(node).startsWith("Use at API prices per 10 minutes") && shown(node).includes("Last 4 hours"), "24 intervals, the newest still filling: " + shown(node).slice(0, 90));
+  assert(barsIn(node).length === 24 && shown(node).startsWith("Use at API prices per 10 minutes") && shown(totals(ids)).includes("Last 4 hours$"), "24 intervals, the newest still filling: " + shown(node).slice(0, 90));
   assert(says(node).includes(" to now, so far, $9.00, 90 requests"), "latest team sum: " + says(node));
   // Round local times, also where the time zone is half an hour off.
   const hours = texts(node).filter(t => /\d:\d\d/.test(t));
@@ -1096,7 +1096,7 @@ await run("older plugin responses without prices still render", { stored: MK }, 
 const eyes = node => all(node, n => n.className === "eye");
 const popOf = eye => eye.parent.find(n => n.className === "pop");
 await run("the dollars read as use at API prices, not as money spent", { stored: MK, users: [burner("alice"), burner("bob")], sized: Sized }, async ({ ids }) => {
-  assert(shown(totals(ids)).startsWith("Use at API pricesToward the 5-hour limit$10.00"), "totals: " + shown(totals(ids)));
+  assert(shown(totals(ids)).startsWith("Use at API pricesLast 24 hours$") && shown(totals(ids)).includes("Toward the 5-hour limit$10.00"), "totals: " + shown(totals(ids)));
   for (const view of ["day", "4h", "5h"]) {
     clickOn(inTime(ids, "span:" + view));
     assert(!/spen[dt]/i.test(shown(ids.out)) && shown(ids.out).includes("Use at API prices"), view + " still says spend");
@@ -1187,10 +1187,10 @@ const savedBox = node => node.find(n => n.className === "saved");
 const parts = bar => bar.find(n => n.className === "split").children;
 const grow = i => Math.round(i.style.flexGrow * 1e6) / 1e6;
 await run("caching savings show for the team and for one person", { stored: MK, users: [{ ...team[0], caching_saved_7d: 150 }, team[1]],
-  top: { caching_saved_7d: 600, unlisted: { cost_5h: 0, cost_7d: 50, requests_7d: 4, caching_saved_7d: 10 } } }, async ({ ids }) => {
+  past: q => windowOf(q, [{ name: "alice", cost: 200, caching_saved: 600 }]) }, async ({ ids }) => {
   const box = savedBox(totals(ids));
   assert(shown(box) === "Caching saved $600.00UsedSaved", shown(box));
-  // The team used $150, and other keys $50, which the savings count too.
+  // For the team it is about the time shown, as the sum above it.
   assert(parts(box).length === 2 && grow(parts(box)[0]) === 25 && grow(parts(box)[1]) === 75, "split: " + parts(box).map(i => i.style));
   const picker = pickerOf(ids);
   picker.value = "alice"; picker.onchange();
@@ -1220,8 +1220,8 @@ await run("the status names the first limit a person reaches, everywhere", { sto
   burner("stuck", { blocked_until: new Date(T0 + HR).toISOString(), projected_5h_ms: T0 + HR }), burner("off", { disabled: true, projected_5h_ms: T0 + HR }),
   burner("close", { limit_5h: 6 }),
 ] }, async ({ ids }) => {
-  const five = h => "5h limit " + (new Date(T0 + h * HR).toDateString() === new Date(T0).toDateString() ? "at " + hm(T0 + h * HR) : weekdayTime(T0 + h * HR));
-  const want = { calm: ["ok", "OK"], weekly: ["warn", "7d limit " + weekHit], fast: ["warn", five(2)], both: ["warn", five(3)], close: ["warn", "Near limit"] };
+  const five = h => "5h limit around " + (new Date(T0 + h * HR).toDateString() === new Date(T0).toDateString() ? hm(T0 + h * HR) : weekdayTime(T0 + h * HR));
+  const want = { calm: ["ok", "OK"], weekly: ["warn", "7d limit around " + weekHit], fast: ["warn", five(2)], both: ["warn", five(3)], close: ["warn", "Near limit"] };
   for (const [name, [cls, text]] of Object.entries(want)) {
     for (const [where, node] of [["row", rowOf(ids, name)], ["card", pickOf(ids, name)]]) {
       const s = statusIn(node);
@@ -1234,7 +1234,7 @@ await run("the status names the first limit a person reaches, everywhere", { sto
   assert(flags === "1 at limit3 will reach a limit1 near limit", "flags: " + flags);
   const picker = pickerOf(ids);
   picker.value = "weekly"; picker.onchange();
-  assert(statusIn(totals(ids)).text === "7d limit " + weekHit, "person view: " + statusIn(totals(ids)).text);
+  assert(statusIn(totals(ids)).text === "7d limit around " + weekHit, "person view: " + statusIn(totals(ids)).text);
   pickOf(ids, "both").onclick();
   assert(pickOf(ids, "both")["aria-pressed"] === "true" && all(burnOf(ids), n => n["aria-pressed"] === "true" && n.className === "pick").length === 1, "a sorted card picks someone else");
 });
@@ -1260,7 +1260,7 @@ await run("the team view splits the time shown by person and by model", { stored
   assert(parts(people_).map(grow).join() === "60,30,10", "widths: " + parts(people_).map(grow));
   // Everyone has the color they have in the burn-up, by their place in the config.
   for (const [name, i, color] of [["alice", 1, "--k:var(--c1)"], ["bob", 0, "--k:var(--c2)"]]) assert(parts(people_)[i].style.startsWith(color + ";") && String(pickOf(ids, name).style) === color, "colors differ from the burn-up: " + name);
-  assert(shown(totals(ids)).includes("Plus $5.00 by keys not on the list") && shown(totals(ids)).includes("Plus $20.00 by keys not on the list"), "the total and the bar disagree: " + shown(totals(ids)));
+  assert(shown(totals(ids)).includes("Plus $4.00 by removed people and $1.00 by keys not on the list") && shown(totals(ids)).includes("Plus $15.00 by removed people and $5.00 by keys not on the list"), "the total and the bar disagree: " + shown(totals(ids)));
   const picker = pickerOf(ids);
   picker.value = "alice"; picker.onchange();
   assert(!shareOf(ids, "Last 24 hours by person") && labels(shareOf(ids, "Last 24 hours by model")).join() === "<img src=x onerror=alert(1)> $60.00 100%" && !shown(totals(ids)).includes("not on the list"), "team bars in one person's view");
@@ -1460,7 +1460,7 @@ await run("times go on between reads, by the plugin's clock", { stored: MK, now:
   burner("soon", { projected_5h_ms: NOON + 5 * MINUTE }), burner("stuck", { blocked_until: new Date(NOON + 6 * MINUTE).toISOString() }),
 ] }, async ({ ids, calls, pass, faults }) => {
   const pill = name => statusIn(rowOf(ids, name)).text;
-  assert(pill("soon") === "5h limit at " + hm(NOON + 5 * MINUTE) && pill("stuck") === "At limit until " + hm(NOON + 6 * MINUTE), pill("soon") + ", " + pill("stuck"));
+  assert(pill("soon") === "5h limit around " + hm(NOON + 5 * MINUTE) && pill("stuck") === "At limit until " + hm(NOON + 6 * MINUTE), pill("soon") + ", " + pill("stuck"));
   const line = rowOf(ids, "soon");
   await pass(7 * MINUTE);
   assert(reads(calls) === 1 && rowOf(ids, "soon") === line, "the page read or redrew");
@@ -1674,7 +1674,7 @@ await run("the time control asks for whole local days, and for the clock's ten m
     await arrowTo(ids, "span:" + span);
     const q = pasts.at(-1);
     assert(q.from === from && q.to === to && nameOf(ids).text === name, span + ": " + new Date(q.from) + " to " + new Date(q.to) + ", " + nameOf(ids).text);
-    assert(shown(use(ids)).includes(name + " $100.00") && shareOf(ids, name + " by model"), span + " isn't what the overview shows: " + shown(use(ids)).slice(0, 120));
+    assert(shown(totals(ids)).includes(name + "$100.00") && !shown(use(ids)).includes(name) && shareOf(ids, name + " by model"), span + " isn't what the overview shows: " + shown(use(ids)).slice(0, 120));
   }
 });
 await run("the arrows go by what shows, and a past page has nothing about now", crewOpts, async ({ ids, pasts, store }) => {
@@ -1792,22 +1792,22 @@ await run("Shift with an arrow key moves the time, and the calendar goes to a da
   date.value = day(NOON); date.listeners.change({}); await flush(); await flush();
   assert(nameOf(ids).text === "Last 7 days", "today is now");
 });
-await run("the burn-up of a past time: the highest use and when, and who is left out", { ...crewOpts, past: q => {
+await run("the burn-up of a past time: the highest use and when, and who is left out", { ...crewOpts, users: [crew[0], { ...crew[1], limit_7d: 100 }], past: q => {
   const h = crewPast(q), n = h.people[0].used_7d.length;
   h.people[0].used_7d = Array.from({ length: n }, (_, i) => i === 40 ? 120 : 20); h.people.push({ ...h.people[3], name: "dan", used_7d: Array(n).fill(0), used_5h: Array(n).fill(0) });
   return h;
 } }, async ({ ids }) => {
   await arrowTo(ids, "back");
   const at = midnightOf(NOON, -1) + 41 * 15 * MINUTE, bob = () => pickOf(ids, "bob");
-  assert(shown(bob()).includes("Reached the limit") && shown(bob()).includes("Highest $120.00 of $100" + brief(at)), "bob: " + shown(bob()));
+  assert(shown(bob()).includes("Reached the 7d limit") && shown(bob()).includes("Highest about $120.00 of $100" + brief(at)), "bob: " + shown(bob()));
   assert(!pickOf(ids, "hugo") && !pickOf(ids, "dan") && /Not shown: (hugo \(removed\), dan \(no use\)|dan \(no use\), hugo \(removed\))\./.test(shown(burnOf(ids))), "left out: " + shown(burnOf(ids)));
   assert(says(burnOf(ids)) && shown(burnOf(ids)).includes("Limit of today") && !shown(burnOf(ids)).includes("Even pace"), "keys: " + shown(burnOf(ids)));
   burnButton(ids, "Dollars").onclick();
   // Nobody knows the use at the very start, so the time of a peak is never that.
-  assert(shown(pickOf(ids, "hugo")).includes("Highest $5.00" + brief(midnightOf(NOON, -1) + 15 * MINUTE)), "hugo in dollars: " + shown(pickOf(ids, "hugo")));
-  assert(boxIn(burnOf(ids))["aria-label"].includes("bob: highest $120.00, " + brief(at)), boxIn(burnOf(ids))["aria-label"]);
+  assert(shown(pickOf(ids, "hugo")).includes("Highest about $5.00" + brief(midnightOf(NOON, -1) + 15 * MINUTE)), "hugo in dollars: " + shown(pickOf(ids, "hugo")));
+  assert(boxIn(burnOf(ids))["aria-label"].includes("bob: highest about $120.00, " + brief(at)), boxIn(burnOf(ids))["aria-label"]);
   button(ids, "Table").onclick();
-  assert(all(burnOf(ids), n => n.tagName === "tr").length === 26 && !shown(burnOf(ids)).includes("NaN"), "rows: " + all(burnOf(ids), n => n.tagName === "tr").length);
+  assert(all(burnOf(ids), n => n.tagName === "tr").length === 25 && !shown(burnOf(ids)).includes("NaN"), "rows: " + all(burnOf(ids), n => n.tagName === "tr").length);
 });
 await run("the picker and the past: one person, and one without a request there", crewOpts, async ({ ids }) => {
   await arrowTo(ids, "back");
@@ -1818,7 +1818,7 @@ await run("the picker and the past: one person, and one without a request there"
   assert(alice.includes("$0.000 requests") && alice.includes("No requests in this time") && !/NaN|undefined/.test(alice), alice.slice(0, 300));
 });
 await run("the subscriptions show for a month that is recorded in full", { ...crewOpts, prefs: { "fairshare-view": JSON.stringify({ span: "month" }) } }, async ({ ids }) => {
-  assert(shown(paidBox(ids)).includes("Used in the last 30 days, $100.00 at API prices") && shown(use(ids)).includes("Last 30 days $100.00"), "two sums for the last 30 days: " + shown(paidBox(ids)));
+  assert(shown(paidBox(ids)).includes("Used in the last 30 days, $100.00 at API prices") && shown(totals(ids)).includes("Last 30 days$100.00"), "two sums for the last 30 days: " + shown(paidBox(ids)));
   await arrowTo(ids, "back");
   assert(paidBox(ids) && shown(paidBox(ids)).startsWith("1xwhat the subscriptions cost"), "a full month: " + (paidBox(ids) && shown(paidBox(ids))));
   await arrowTo(ids, "span:week");
@@ -1826,7 +1826,7 @@ await run("the subscriptions show for a month that is recorded in full", { ...cr
   await arrowTo(ids, "span:month"); await arrowTo(ids, "back");
   assert(!paidBox(ids), "a month with days before the first record");
 });
-await run("a teammate has the same control over their own history", { now: NOON, sized: Sized, me: { ...burner("zoe"), since_ms: SINCE }, past: q => answersNow(q) }, async ({ ids, pasts, calls, session }) => {
+await run("a teammate has the same control over their own history", { now: NOON, sized: Sized, me: { ...burner("zoe"), since_ms: SINCE }, past: q => answersNow(q) }, async ({ ids, pasts, calls, session, clock }) => {
   answersNow = q => windowOf(q, [{ name: "zoe", cost: 12, requests: 40, by_model: [{ model: "opus", cost: 12, requests: 40 }] }], { since: SINCE / 1000 });
   await signIn(ids, "sk-team-abc"); await flush();
   assert(!pickerOf(ids) && !ids.time.hidden, "the control");
@@ -1838,7 +1838,9 @@ await run("a teammate has the same control over their own history", { now: NOON,
   assert(shown(ids.out).includes("That window is longer than 32 days."), "an error with HTTP 200: " + shown(ids.out));
   answersNow = () => ({ status: 401 });
   button(ids, "Try again").onclick(); await flush(); await flush();
-  assert(ids.signin.hidden && shown(ids.out).includes("The proxy did not accept your key."), "one refusal signs out");
+  button(ids, "Try again").onclick(); await flush(); await flush();
+  assert(ids.signin.hidden && shown(ids.out).includes("The proxy did not accept your key."), "refusals in the same moment sign out");
+  clock.now += MINUTE;
   button(ids, "Try again").onclick(); await flush(); await flush();
   assert(!ids.signin.hidden && ids.time.hidden && !ids.out.children.length && !session["fairshare-key"], "a second one doesn't");
   answersNow = crewPast;
@@ -1882,5 +1884,298 @@ await run("a press never lands on the crosshair, which the press replaces", crew
     press(chart, "ArrowLeft");
     const mark = boxIn(chart).find(n => ["over", "cross"].includes(n.class));
     assert(mark && mark.parent["pointer-events"] === "none", "the pointer can hit " + (mark && mark.class));
+  }
+});
+
+// ---------- what the reviews of 0.20.0 found ----------
+const mineNow = { now: NOON, sized: Sized, me: { ...burner("zoe"), since_ms: SINCE }, past: q => answersNow(q) };
+const zoePast = q => windowOf(q, [{ name: "zoe", cost: 12, requests: 40, by_model: [{ model: "opus", cost: 12, requests: 40 }] }], { since: SINCE / 1000 });
+const pickPerson = (ids, name) => { const p = pickerOf(ids); p.value = name; p.onchange(); };
+// An answer that waits until the test lets it go, or until the page gives up on it.
+const held = (q, list) => new Promise((go, stop) => { list.push({ q, go: () => go(crewPast(q)) }); q.signal.addEventListener("abort", () => stop(new Error("aborted"))); });
+const span = name => ({ "fairshare-view": JSON.stringify({ span: name }) });
+
+await run("the time control's tooltip never covers the arrows, and a tap or a picked date closes it", crewOpts, async ({ ids, env, handlers }) => {
+  const at = (top, bottom) => () => ({ left: 8, right: 380, top, bottom, width: 372 });
+  ids.time.getBoundingClientRect = at(200, 290); nameOf(ids).getBoundingClientRect = at(250, 286); ids.hint.offsetHeight = 50;
+  const tap = target => { handlers.pointerdown({ target, pointerType: "touch" }); handlers.pointerup({ target, pointerType: "touch" }); };
+  for (const [width, top] of [[390, "297px"], [1280, "143px"]]) {
+    env.window.innerWidth = width;
+    tap(nameOf(ids));
+    assert(!ids.hint.hidden && ids.hint.style.top === top, width + " px wide: " + ids.hint.style.top);
+    handlers.pointerdown({ target: ids.hint, pointerType: "touch" }); ids.hint.listeners.click({ target: ids.hint });
+    assert(ids.hint.hidden, "a tap on it leaves it open");
+  }
+  ids.time.getBoundingClientRect = at(22, 60);
+  tap(nameOf(ids));
+  assert(ids.hint.style.top === "67px", "under a bar at the top: " + ids.hint.style.top);
+  const date = ids.time.find(n => n.tagName === "input");
+  date.value = "2026-01-01"; date.listeners.change({});
+  assert(ids.hint.hidden, "a picked date leaves it open");
+});
+await run("a refresh waits for a drag across a chart", { ...crewOpts, timers: true }, async ({ ids, handlers, faults, clock }) => {
+  for (const [chart, name] of [[use, "use"], [burnOf, "burn"]]) for (const fault of [undefined, "down"]) {
+    let go; faults[USAGE] = new Promise(r => { go = r; }); clock.now += 1000;
+    ids.refresh.listeners.click(); await flush();
+    const box = boxIn(chart(ids)), root = box.children[0], drag = x => ({ button: 0, pointerId: 1, pointerType: "mouse", clientX: x, clientY: 40 });
+    handlers.pointerdown({ target: root, pointerType: "mouse" });
+    root.onpointerdown(drag(300)); root.onpointermove(drag(400));
+    faults[USAGE] = fault; go(); for (let i = 0; i < 20; i++) await flush();
+    assert(boxIn(chart(ids)) === box && box.children[0] === root, name + ": redrawn while someone drags");
+    root.onpointermove(drag(500)); root.onpointerup(drag(500)); handlers.pointerup({ target: root, pointerType: "mouse" });
+    assert(!all(chart(ids), n => n.fk === "unzoom:" + name)[0].hidden, name + ": the drag didn't zoom");
+    if (!fault) assert(boxIn(chart(ids)) !== box, name + ": the new numbers never came");
+    all(chart(ids), n => n.fk === "unzoom:" + name)[0].onclick();
+  }
+});
+await run("keyboard focus on a card shows each time in it", { ...crewOpts, users: [burner("alice", { order: 0, since_ms: SINCE }), burner("bob", { order: 1, since_ms: SINCE, blocked_until: new Date(NOON + HR).toISOString(), spend_5h: 99, limit_5h: 12 })] }, async ({ ids, env }) => {
+  env.document.listeners.keydown({ key: "Tab", target: ids.out });
+  const times = pickOf(ids, "bob").querySelectorAll("time"), lines = hintText(ids, pickOf(ids, "bob"));
+  assert(times.length === 2 && lines.length === 4 && times.every(t => lines.includes(t._hint(NOON)[1])), times.length + " times, " + lines.join("|"));
+});
+await run("signing out closes the tooltip and ends the read under way", { now: NOON }, async ({ ids, calls, handlers, faults }) => {
+  await signIn(ids, "mgmt", true);
+  handlers.pointerover({ target: ids.out.find(n => n._hint), pointerType: "mouse" });
+  assert(!ids.hint.hidden, "no tooltip to begin with");
+  let go; faults[USAGE] = new Promise(r => { go = r; });
+  ids.refresh.listeners.click({}); await flush();
+  ids.signout.listeners.click({});
+  assert(ids.hint.hidden, "the tooltip outlives the sign-out");
+  const n = calls.length;
+  await signIn(ids, "sk-team-abc");
+  assert(calls.length > n && ids.who.textContent === "zoe", "the sign-in did nothing");
+  go(); await flush(); await flush();
+  assert(ids.who.textContent === "zoe" && !ids.msg.textContent && timer(ids).startsWith("Next refresh"), "the old read came back: " + ids.who.textContent + ids.msg.textContent);
+});
+await run("a refused read of a key that signed out doesn't sign out the next one", { now: NOON }, async ({ ids, faults }) => {
+  await signIn(ids, "mgmt", true);
+  let go; faults[USAGE] = { status: 401, error: "bad", body: new Promise(r => { go = r; }) };
+  ids.refresh.listeners.click({}); await flush();
+  ids.signout.listeners.click({});
+  await signIn(ids, "sk-team-abc");
+  go(); await flush(); await flush();
+  assert(ids.signin.hidden && ids.who.textContent === "zoe", "signed out: " + ids.msg.textContent);
+});
+{
+  let broken = false, cost = 60;
+  const flaky = q => broken ? { status: 503, body: { error: "the usage database can't be read" } }
+    : windowOf(q, [{ name: "bob", cost, requests: 6, by_model: [{ model: "opus", cost, requests: 6 }] }], { since: SINCE / 1000, complete_since: SINCE / 1000 });
+  await run("at now, each refresh brings new history, and a failed read says so", { ...crewOpts, past: flaky }, async ({ ids, pass }) => {
+    assert(shown(ids.out).includes("$60.00"), "at first");
+    cost = 70; await pass(10 * MINUTE);
+    assert(shown(ids.out).includes("$70.00") && !shown(ids.out).includes("$60.00"), "the chart stays with the first read");
+    broken = true; await pass(10 * MINUTE);
+    let t = shown(ids.out);
+    assert(t.includes("Couldn't load the models. The usage database can't be read.") && !t.includes("$70.00"), "old numbers pass for now: " + t.slice(0, 400));
+    await arrowTo(ids, "span:week");
+    assert(shown(ids.out).includes("Couldn't load the last 7 days."), "a week: " + shown(ids.out).slice(0, 300));
+    broken = false;
+    button(ids, "Try again").onclick(); await flush(); await flush();
+    assert(!shown(ids.out).includes("Couldn't load") && shown(ids.out).includes("$70.00"), "Try again");
+    await arrowTo(ids, "back");
+    await pass(26 * 60 * MINUTE);
+    broken = true;
+    await arrowTo(ids, "tonow");
+    assert(shown(ids.out).includes("Couldn't load the last 7 days."), "the week of a day ago passes for now");
+    broken = false;
+  });
+}
+{
+  const list = [];
+  await run("a refresh asks again when the history of the one before is still on its way", { ...crewOpts, past: q => held(q, list) }, async ({ ids, pass }) => {
+    await pass(10 * MINUTE);
+    assert(list.length === 2 && list[0].q.signal.aborted && !list[1].q.signal.aborted, list.length + " reads");
+  });
+}
+{
+  const list = [];
+  await run("a history read ends after 30 seconds", { ...crewOpts, timers: true, past: q => held(q, list) }, async ({ ids, pass }) => {
+    clickOn(inTime(ids, "back")); await pass(1000);
+    assert(ids.out["aria-busy"] === "true", "not waiting");
+    await pass(31000);
+    assert(ids.out["aria-busy"] === "false" && shown(ids.out).includes("Fair Share didn't answer within 30 seconds."), shown(ids.out).slice(0, 200));
+  });
+}
+{
+  const list = [];
+  await run("the old page stays while a past time loads, also when someone picks a person", { ...crewOpts, past: q => q.to <= midnightOf(NOON) ? held(q, list) : crewPast(q) }, async ({ ids }) => {
+    clickOn(inTime(ids, "back")); await flush();
+    pickPerson(ids, "bob");
+    assert(shown(ids.out).includes("People"), "a blank page: " + shown(ids.out).slice(0, 200));
+    list.at(-1).go(); await flush(); await flush();
+    assert(shown(ids.out).startsWith("bob's usage") && !shown(ids.out).includes("People"), "the past of bob: " + shown(ids.out).slice(0, 200));
+  });
+}
+{
+  const late = async q => { for (let i = 0; i < 3; i++) await flush(); return crewPast(q); };
+  await run("a refresh draws the page once, with its history", { ...crewOpts, timers: true, past: late }, async ({ ids }) => {
+    let draws = 0;
+    const { replaceChildren } = ids.out;
+    ids.out.replaceChildren = function (...kids) { draws++; return replaceChildren.apply(this, kids); };
+    ids.refresh.listeners.click(); for (let i = 0; i < 12; i++) await flush();
+    assert(draws === 1, draws + " redraws");
+  });
+}
+await run("quick clicks with time between them make one request", { ...crewOpts, timers: true }, async ({ ids, pasts, pass }) => {
+  const n = pasts.length;
+  for (let i = 0; i < 5; i++) { clickOn(inTime(ids, "back")); await pass(100); }
+  assert(pasts.length === n, (pasts.length - n) + " requests while someone still clicks");
+  await pass(100);
+  assert(pasts.length === n + 1 && pasts.at(-1).from === midnightOf(NOON, -5), (pasts.length - n) + " requests after that");
+});
+await run("two refusals within a second don't sign a teammate out, and an answer in between starts anew", mineNow, async ({ ids, clock }) => {
+  answersNow = zoePast;
+  await signIn(ids, "sk-team-abc"); await flush();
+  answersNow = () => ({ status: 401 });
+  await arrowTo(ids, "back"); await arrowTo(ids, "back");
+  assert(ids.signin.hidden, "signed out within the same second: " + ids.msg.text);
+  answersNow = zoePast;
+  await arrowTo(ids, "back");
+  clock.now += 2 * MINUTE;
+  answersNow = () => ({ status: 401 });
+  await arrowTo(ids, "back");
+  assert(ids.signin.hidden, "the refusals of before still count");
+  answersNow = crewPast;
+});
+for (const past of [false, true]) {
+  const list = [...crew];
+  await run("someone removed elsewhere " + (past ? "while their past is on screen" : "while they are picked"), { ...crewOpts, users: list }, async ({ ids, pass }) => {
+    pickPerson(ids, "bob");
+    if (past) await arrowTo(ids, "back");
+    list.pop();
+    await pass(10 * MINUTE);
+    assert(pickerOf(ids).value === "" && shown(ids.out).startsWith("Team usage"), "the picker says " + (pickerOf(ids).value || "Whole team") + ", the page " + shown(ids.out).slice(0, 40));
+  });
+}
+{
+  const list = [burner("alice", { order: 0, since_ms: SINCE }), burner("bob", { order: 1, since_ms: SINCE, limit_7d: 10 })];
+  await run("a limit changed elsewhere shows on a past page, also on one seen before", { ...crewOpts, users: list, past: q => windowOf(q, [{ name: "bob", cost: 60, requests: 6, limit_7d: 10, used_7d: Array(96).fill(9) }], { since: SINCE / 1000 }) }, async ({ ids, pass, pasts }) => {
+    await arrowTo(ids, "back");
+    assert(shown(burnOf(ids)).includes("$9.00 of $10"), "before: " + shown(burnOf(ids)));
+    list[1] = { ...list[1], limit_7d: 500 };
+    const n = pasts.length;
+    await pass(10 * MINUTE);
+    assert(shown(burnOf(ids)).includes("$9.00 of $500") && pasts.length === n, "after: " + shown(burnOf(ids)));
+  });
+}
+const zones = process.env.TZ;
+process.env.TZ = "Asia/Kathmandu"; // 45 minutes off, so its ten minutes aren't those of UTC
+await run("in Nepal too, the bars of 4 and 5 hours are the steps of the answer", { ...crewOpts, prefs: span("5h"), past: q => {
+  const h = windowOf(q, [{ name: "bob", cost: 1, requests: 30 }]);
+  h.people[0].costs_by_step = Array.from({ length: 30 }, (_, i) => i === 29 ? 7 : 1);
+  return h;
+} }, async ({ ids, pasts }) => {
+  assert(new Date(pasts.at(-1).to).getMinutes() % 10 === 0, "ends at " + new Date(pasts.at(-1).to));
+  press(use(ids), "End");
+  assert(barsIn(use(ids)).length === 30 && says(use(ids)).includes("$7.00"), barsIn(use(ids)).length + " bars, the newest: " + says(use(ids)));
+});
+if (zones === undefined) delete process.env.TZ; else process.env.TZ = zones;
+await run("a month with days before every key was recorded isn't compared with the subscriptions", { ...crewOpts, prefs: span("month"), past: q => ({ ...crewPast(q), complete_since: q.from / 1000 + 86400 }) }, async ({ ids }) => {
+  assert(!shown(ids.out).includes("$100.00 at API prices"), "a multiple of an incomplete month: " + shown(ids.out));
+});
+await run("the app's key and a signed-out person's name stay out of storage", crewOpts, async ({ ids, session, store }) => {
+  assert(!("fairshare-key" in session), "the app's key is in sessionStorage");
+  pickPerson(ids, "bob");
+  assert(store["fairshare-view"].includes("bob"), "the picked person isn't remembered");
+  ids.signout.listeners.click({});
+  assert(!store["fairshare-view"].includes("bob"), "a name stays behind: " + store["fairshare-view"]);
+});
+await run("when the core answers in place of the plugin, a past time says so", mineNow, async ({ ids }) => {
+  answersNow = zoePast;
+  await signIn(ids, "sk-team-abc"); await flush();
+  answersNow = () => ({ object: "list", data: [] });
+  await arrowTo(ids, "back");
+  assert(shown(ids.out).includes("Fair Share did not answer."), shown(ids.out));
+  answersNow = crewPast;
+});
+await run("an older plugin's page leaves out what it doesn't have, without an error", { now: NOON, sized: Sized, me: burner("zoe"), past: q => ({ ...burner("zoe"), as_of_ms: q.now }) }, async ({ ids }) => {
+  await signIn(ids, "sk-team-abc"); await flush();
+  const t = shown(ids.out);
+  assert(!/Couldn't|by model|Try again/.test(t) && t.includes("Last 24 hours") && off(ids, "back"), "a teammate's day: " + t.slice(0, 400));
+  await arrowTo(ids, "span:week");
+  assert(shown(ids.out).includes("Couldn't load the last 7 days. This needs Fair Share 0.20.0 or newer."), "a teammate's week: " + shown(ids.out).slice(0, 400));
+});
+await run("the same for an admin", { stored: MK, now: NOON, sized: Sized, users: [burner("alice"), burner("bob")] }, async ({ ids }) => {
+  assert(!/Couldn't|Try again/.test(shown(ids.out)) && shown(ids.out).includes("Last 24 hours"), shown(ids.out).slice(0, 400));
+});
+
+const dated = t => fullDate(t) + ", " + hm(t); // how the page writes a moment six days off or more
+// What the plugin says about its peaks: bob was at his 5-hour limit at 17:20, between two full hours.
+const stoppedAt = midnightOf(NOON, -9) + 17 * HR + 20 * MINUTE;
+const peaksPast = q => {
+  const h = crewPast(q), n = h.people[0].used_5h.length, at = Math.floor((stoppedAt - q.from) / 1000 / h.step), inside = stoppedAt >= q.from && stoppedAt < q.to;
+  Object.assign(h.people[0], { used_5h: Array.from({ length: n }, (_, i) => i === at ? 7 : 1), most_5h: Array.from({ length: n }, (_, i) => i === at ? 12.5 : 1.5), peak_5h: inside ? [stoppedAt / 1000, 12.5] : [q.from / 1000, 1.5], peak_7d: [stoppedAt / 1000 + 60, 9] });
+  Object.assign(h.people[3], { used_5h: Array(n).fill(2), most_5h: Array(n).fill(3), peak_5h: [q.from / 1000 + 90, 3], peak_7d: [q.to / 1000 - 30, 8] });
+  return h;
+};
+const limitsOf = more => [burner("alice", { order: 0, since_ms: SINCE, limit_5h: 20, limit_7d: 200 }), burner("bob", { order: 1, since_ms: SINCE, limit_5h: 12, limit_7d: 200, ...more })];
+const weekBefore = async ids => { await arrowTo(ids, "span:week"); await arrowTo(ids, "back"); };
+await run("a past time says who reached which limit and when, in either view, and first", { ...crewOpts, users: limitsOf(), past: peaksPast }, async ({ ids, env }) => {
+  await weekBefore(ids);
+  const cards = () => all(burnOf(ids), n => n.className === "pick").map(shown);
+  assert(cards()[0].startsWith("bobReached the 5h limit " + dated(stoppedAt)) && cards()[0].includes("Highest $9.00 of $200" + dated(stoppedAt + MINUTE)) && !cards()[1].includes("Reached"), "7d: " + cards().join(" / "));
+  burnButton(ids, "5-hour limit").onclick();
+  assert(cards()[0] === "bobReached the 5h limitHighest $12.50 of $12" + dated(stoppedAt), "5h: " + cards().join(" / "));
+  const at = pickOf(ids, "bob").querySelector("time");
+  assert(at.datetime === new Date(stoppedAt).toISOString(), "when: " + at.datetime);
+  // The line goes through the peak, and the dot is on it.
+  boxIn(burnOf(ids)).children[0].onpointermove({ clientX: 10 + 38 + (stoppedAt - midnightOf(NOON, -13)) / (7 * 24 * HR) * (800 - 38 - 96), clientY: 20, pointerType: "mouse" });
+  assert(says(burnOf(ids)).includes("bob 104%, $12.50"), "the chart at the peak: " + says(burnOf(ids)));
+  pickPerson(ids, "bob");
+  assert(shown(burnOf(ids)).includes("bob highest $12.50 of $12, " + dated(stoppedAt) + "Reached the 5h limit"), "bob alone: " + shown(burnOf(ids)).slice(0, 200));
+  burnButton(ids, "7-day limit").onclick();
+  assert(shown(burnOf(ids)).includes("Reached the 5h limit " + dated(stoppedAt)), "bob alone in the 7-day view");
+});
+await run("someone without a 7-day limit is named with the limit they reached", { ...crewOpts, users: limitsOf({ limit_7d: 0 }), past: peaksPast }, async ({ ids }) => {
+  await weekBefore(ids);
+  assert(shown(burnOf(ids)).includes("bob, reached the 5h limit (no 7-day limit)"), shown(burnOf(ids)));
+});
+await run("a past table has the highest since the row above", { ...crewOpts, users: limitsOf(), past: peaksPast }, async ({ ids }) => {
+  for (const [span, rows] of [["week", 28], ["month", 30], ["day", 24]]) {
+    await arrowTo(ids, "tonow"); await arrowTo(ids, "span:" + span); await arrowTo(ids, "back");
+    if (span === "day") for (let i = 0; i < 8; i++) await arrowTo(ids, "back");
+    if (!button(ids, "Chart")) { burnButton(ids, "5-hour limit").onclick(); button(ids, "Table").onclick(); }
+    const table = burnOf(ids).find(n => n.className === "tc-table"), trs = all(table, n => n.tagName === "tr");
+    const inMonth = span !== "month", bob = trs.slice(1).filter(tr => shown(tr).includes("104%"));
+    assert(shown(trs[0]).startsWith("Highest since the row above") && trs.length === rows + 1, span + ": " + trs.length + " rows, " + shown(trs[0]));
+    assert(bob.length === (inMonth ? 1 : 0), span + ": the peak is in " + bob.length + " rows");
+    if (span === "week") assert(shown(bob[0]).startsWith(fullDate(stoppedAt) + ", " + hm(midnightOf(NOON, -9) + 12 * HR) + " to " + hm(midnightOf(NOON, -9) + 18 * HR)), shown(bob[0]));
+  }
+});
+await run("without the plugin's peaks, a value at the very end has a time inside the window", { ...crewOpts, past: q => { const h = crewPast(q), n = h.people[0].used_7d.length; h.people[0].used_7d = Array.from({ length: n }, (_, i) => i); return h; } }, async ({ ids }) => {
+  await weekBefore(ids);
+  assert(shown(pickOf(ids, "bob")).includes("Highest about $167.00") && shown(pickOf(ids, "bob")).endsWith(dated(midnightOf(NOON, -6) - 1)), shown(pickOf(ids, "bob")));
+});
+await run("at now, the team's big number is the time picked, and one person's are their limits", { ...crewOpts, users: limitsOf(), top: { ...crewTop, unlisted: { cost_5h: 0, cost_7d: 12, requests_7d: 4 } } }, async ({ ids }) => {
+  const big = () => all(totals(ids), n => n.tagName === "strong").map(shown);
+  for (const span of ["span:day", "span:week"]) {
+    await arrowTo(ids, span);
+    assert(big().join() === "$100.00" && shown(totals(ids)).includes("Toward the 7-day limit$") && !shown(use(ids)).includes("$100.00"), span + ": " + shown(totals(ids)));
+  }
+  assert(shown(totals(ids)).includes("Plus $7.00 by removed people and $5.00 by keys not on the list"), "the others: " + shown(totals(ids)));
+  pickPerson(ids, "bob");
+  assert(big().length === 3 && !shown(totals(ids)).includes("Last 7 days") && shown(use(ids)).includes("Last 7 days $60.00"), "bob: " + shown(totals(ids)));
+});
+await run("a limit someone will reach is announced once in their totals, as an estimate", { now: NOON, me: burner("zoe", { limit_5h: 40, dollars_per_hour: 20, projected_5h_ms: NOON + HR }) }, async ({ ids }) => {
+  await signIn(ids, "sk-team-abc");
+  const t = shown(totals(ids));
+  assert(t.split("5h limit").length === 2 && t.includes("5h limit around " + hm(NOON + HR)), t);
+});
+await run("the month beside the subscriptions reads as a sentence", { ...crewOpts, prefs: span("month") }, async ({ ids }) => {
+  await arrowTo(ids, "back");
+  assert(shown(paidBox(ids)).includes("Used " + nameOf(ids).text + ", $100.00 at API prices"), shown(paidBox(ids)));
+});
+// The page has one tooltip. Inside a part that is redrawn it would be gone with the next refresh.
+await run("the tooltip never moves into the page, and works after every redraw", { ...crewOpts, users: limitsOf(), past: peaksPast }, async ({ ids, handlers, clock }) => {
+  const home = ids.hint.parent, table = () => { if (!button(ids, "Chart")) button(ids, "Table").onclick(); };
+  for (const go of [() => {}, table, () => ids.refresh.listeners.click(), () => arrowTo(ids, "back"), () => arrowTo(ids, "tonow")]) {
+    clock.now += 1000;
+    await go(); await flush(); await flush();
+    const times = [...all(ids.out, n => n._hint), ...all(ids.time, n => n._hint)];
+    assert(times.length > 9, times.length + " tooltips");
+    for (const target of times) {
+      handlers.pointerover({ target, pointerType: "mouse" });
+      assert(!ids.hint.hidden && ids.hint.parent === home, "moved into " + ids.hint.parent?.className);
+    }
   }
 });

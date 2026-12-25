@@ -124,6 +124,10 @@ const usagePage = `<!doctype html>
   .total .bar { margin: 4px 0 6px; }
   .totals.past { align-content: start; }
   .change { font-size: 13px; font-weight: 500; }
+  .toward { font-size: 13px; color: var(--muted); }
+  .toward > div:first-child { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 8px; }
+  .toward b { font-weight: 600; color: var(--text); }
+  .toward .small { font-size: 12px; }
   .running { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; border-top: 1px solid var(--line); padding-top: 13px; }
   .running b { font-size: 16px; }
   .running .status { margin-left: auto; }
@@ -317,6 +321,7 @@ const usagePage = `<!doctype html>
   .picks .who { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; font-weight: 600; }
   .picks .small b { font-weight: 600; color: var(--text); }
   .picks .at { display: block; }
+  .burn .hint .status { margin-left: 10px; }
   .picks .bar { position: relative; margin: 2px 0; }
   .picks .bar i { position: absolute; inset: 0 auto 0 0; background: var(--k); }
   .picks .bar i.next { opacity: .35; }
@@ -637,11 +642,13 @@ function showHint() {
   if (box._said !== lines.join("|")) box.replaceChildren(...lines.map((s, i) => el(i || lines.length < 2 ? "span" : "b", {}, s)));
   box._said = lines.join("|");
   box.hidden = false;
-  // Above its text, or below it when there is no room, and always inside the window.
-  const r = hinted.getBoundingClientRect(), w = box.offsetWidth, above = r.top - box.offsetHeight - 7;
-  const vw = document.documentElement.clientWidth || window.innerWidth;
+  // Above its text, or below it when there is no room, and always inside the window. One that
+  // belongs to the time control stays off all of it, so it never covers the arrows. On a small
+  // window it is under the name, which is the control's last line there.
+  const bar = hinted.closest("#time"), r = hinted.getBoundingClientRect(), off = bar ? bar.getBoundingClientRect() : r;
+  const w = box.offsetWidth, vw = document.documentElement.clientWidth || window.innerWidth, above = bar && vw <= 740 ? 0 : off.top - box.offsetHeight - 7;
   box.style.left = Math.max(8, Math.min(vw - w - 8, (r.left + r.right - w) / 2)) + "px";
-  box.style.top = (above >= 4 ? above : r.bottom + 7) + "px";
+  box.style.top = (above >= 4 ? above : off.bottom + 7) + "px";
 }
 function openHint(e, by) {
   clearTimeout(hintTimer);
@@ -649,8 +656,6 @@ function openHint(e, by) {
   closeHint();
   hinted = e;
   hintBy = by;
-  // Inside an explanation, so pointing at the tooltip doesn't close that.
-  (e.closest(".about") || document.body).append($("#hint"));
   showHint();
   if (by === "key") (described = document.activeElement).setAttribute("aria-describedby", "hint");
 }
@@ -694,6 +699,8 @@ $("#refresh").addEventListener("click", () => { if (!busy) return load(); });
 function signOut() {
   opener = "";
   if (editor.open) editor.close();
+  closeHint();
+  round++; busy = refreshing = false; // a read under way doesn't keep the next key waiting
   key = fromApp = ""; admin = known = lost = false; cfg = null; team = {}; readAt = 0;
   try { sessionStorage.removeItem(TYPED); } catch (e) {}
   ui = { ...freshUi(), limit: ui.limit, unit: ui.unit };
@@ -791,7 +798,7 @@ const spanName = span => HOURS[span] ? HOURS[span] + " hours" : span;
 // own bar, a day up to the end of this hour, and hours up to the end of these ten minutes.
 function liveEnds(span, now) {
   if (DAYS[span] > 1) return [midnight(now, 1 - DAYS[span]), midnight(now, 1)];
-  const end = span === "day" ? hourStart(now) + HOUR : Math.ceil(now / (10 * MIN)) * 10 * MIN;
+  const end = span === "day" ? hourStart(now) + HOUR : hourStart(now) + Math.ceil((now - hourStart(now)) / (10 * MIN)) * 10 * MIN;
   return [end - (HOURS[span] || 24) * HOUR, end];
 }
 // [from, to) in ms.
@@ -873,6 +880,7 @@ nameButton.addEventListener("click", () => {
 });
 dateInput.addEventListener("change", () => {
   const [y, m, d] = dateInput.value.split("-").map(Number);
+  closeHint();
   if (usage && y && m && d) moveTo(endingOn(win.span, new Date(y, m - 1, d).getTime(), serverNow()));
 });
 picker.onchange = () => { ui.person = ui.pick = picker.value; remember(); draw(); };
@@ -918,7 +926,7 @@ function needs() {
 const KEPT = 24, answers = new Map(), recent = new Map(), keyOf = q => q.from + "-" + q.to;
 const have = () => win.end === null ? recent.get(win.span)?.asOf === asOf : answers.has(keyOf(needs()));
 const answered = () => win.end === null ? recent.get(win.span)?.h : answers.get(keyOf(needs()));
-let turning = 0, asking = null, missed = null, drawnOf = 0;
+let turning = 0, asking = null, missed = null, older = false, drawnOf = 0;
 function forgetTimes() {
   clearTimeout(turning);
   if (asking) asking.abort();
@@ -966,7 +974,11 @@ async function readTime(q) {
     if (await refused(r, requestKey, (...said) => { why = said; })) { if (!why || mine !== asking) return; }
     else {
       const h = await r.json().catch(() => ({}));
-      if (h.error) why = [sentence(String(h.error))];
+      // A plugin from before 0.20.0 has no such route, and tells a teammate about now.
+      older = usage?.since_ms === undefined && (admin ? r.status === 404 : r.ok && h.from === undefined && h.as_of_ms > 0);
+      if (older) why = ["This needs Fair Share 0.20.0 or newer."];
+      else if (!admin && r.ok && r.headers.get("X-Fairshare-Usage") !== "1") why = ["Fair Share did not answer."]; // the core did
+      else if (h.error) why = [sentence(String(h.error))];
       else if (!r.ok) why = ["The proxy answered HTTP " + r.status + "."];
       // Numbers of another time never show under this one.
       else if (h.from !== q.from || h.to !== q.to || !Array.isArray(h.people)) why = ["The plugin answered for another time."];
@@ -984,6 +996,13 @@ async function readTime(q) {
   dim(false);
   draw();
 }
+// A redraw would end a drag across a chart, so it waits for that.
+let dragging = false, waits = false;
+function dropped() {
+  dragging = false;
+  if (waits && usage) draw();
+  waits = false;
+}
 // Says what is missing, and tries again.
 function couldnt(what) {
   const b = el("button", { type: "button", className: "slim", fk: "again", textContent: "Try again", onclick: () => { b.textContent = "Trying..."; turn(0); } });
@@ -991,7 +1010,9 @@ function couldnt(what) {
 }
 // The page at the time picked. The parts of it that are about now show only at now.
 function draw() {
-  const h = answered();
+  if (dragging) { waits = true; return; }
+  // After a failed read the last answer is too old to pass for now.
+  const h = missed && !have() ? undefined : answered();
   if (win.end !== null && !h && !missed) return; // still loading
   drawnOf = asOf;
   render(admin ? usage.users : [usage], h, usage.prices);
@@ -1036,12 +1057,18 @@ function take(data, at) {
   drift = asOf - at;
   const users = admin ? data.users : [data];
   if (admin) team = data;
+  const was = usage && shownBy();
   usage = data;
   everyone = [...users.map((u, i) => [u.order ?? i, u.name]).sort(([a], [b]) => a - b).map(([, name]) => name), ...(data.former || [])];
   signedIn(admin ? "Admin" : data.name || "Teammate");
   listPeople();
   nameTime();
+  // A past page stays as it is, unless its person is gone or a limit has changed.
+  if (win.end !== null && was && was !== shownBy()) draw();
 }
+// What a past page takes from the usage answer: whose it is, and the limits of today.
+const listedNow = () => admin ? usage.users : [usage];
+const shownBy = () => JSON.stringify([ui.person, ...listedNow().map(u => [u.name, u.limit_5h, u.limit_7d])]);
 // Draws a new answer once, together with the history that belongs to it, unless that takes
 // long. A second redraw would take the focus that a closed dialog has just given back. A past
 // page stays as it is, because this answer is about now.
@@ -1065,8 +1092,9 @@ function showLast() {
 }
 
 // While the plugin is being replaced, the core knows no Fair Share key for a moment. So a
-// teammate whose key has worked is signed out by the second refusal, a minute later.
-const secondChance = () => known && !refusals++;
+// teammate whose key has worked is signed out by the second refusal, a minute later. Refusals
+// close together count as one. refusals is when the first one came.
+const secondChance = () => known && Date.now() - (refusals ||= Date.now()) < RETRY / 2;
 // "29m58s", as Go writes it, in ms.
 const goDuration = s => [...s.matchAll(/([\d.]+)([hms])/g)].reduce((a, [, n, u]) => a + n * { h: HOUR, m: MIN, s: 1000 }[u], 0);
 // The proxy's own words as a sentence, without the plugin's name in front.
@@ -1089,12 +1117,15 @@ async function refused(r, requestKey, failed) {
   return true;
 }
 
+// Counts the reads. Signing out ends the one under way.
+let round = 0;
 // Reads usage and then, for an admin, the config. With a copy from the last 10
 // minutes on screen, only the config is missing.
 async function load(all = true) {
-  const requestKey = key;
+  const requestKey = key, mine = ++round, gone = () => mine !== round;
   let what = "load usage";
   const failed = (...why) => {
+    if (gone()) return;
     if (known) { nextAt = Date.now() + RETRY; $("#bar").hidden = false; }
     else { signOut(); $("#key").value = requestKey; } // the key may be right, so it stays in the box
     if (readAt && refreshing) loseTouch();
@@ -1108,7 +1139,7 @@ async function load(all = true) {
       // The plugin answers a teammate's model-list request with their own
       // usage. The core checks the key first, as for any API request.
       const r = await (admin ? api("/v0/management/fairshare/usage") : api("/v1/models", { headers: { "X-Fairshare-Usage": "1" } }));
-      if (requestKey !== key || await refused(r, requestKey, failed)) return;
+      if (gone() || await refused(r, requestKey, failed)) return;
       if (!r.ok) return failed("The proxy answered HTTP " + r.status + ".");
       if (!admin && r.headers.get("X-Fairshare-Usage") !== "1") {
         if (secondChance()) return failed("Fair Share did not answer.");
@@ -1116,13 +1147,13 @@ async function load(all = true) {
         return msg("The proxy accepts that key, but it is not a Fair Share key. Use the key an admin gave you.", "err");
       }
       const data = await r.json(), at = Date.now();
-      if (requestKey !== key) return;
+      if (gone()) return;
       lost = false;
       known = true; refusals = 0;
       if (!fromApp) try { sessionStorage.setItem(TYPED, JSON.stringify({ key, admin })); } catch (e) {}
       take(data, at);
       await showBoth();
-      if (requestKey !== key) return;
+      if (gone()) return;
       refreshing = false;
       tick();
       if (fromApp) try { localStorage.setItem(LAST, JSON.stringify({ version: VERSION, at, data })); } catch (e) { forget(); }
@@ -1130,10 +1161,10 @@ async function load(all = true) {
     if (admin) {
       what = "read the plugin config";
       const c = await api(CFG);
-      if (requestKey !== key || await refused(c, requestKey, failed)) return;
+      if (gone() || await refused(c, requestKey, failed)) return;
       if (!c.ok) return failed("The proxy answered HTTP " + c.status + ".");
       const config = await c.json();
-      if (requestKey !== key) return;
+      if (gone()) return;
       // Cloudflare and some other proxies turn the ETag into a weak one (W/"...")
       // when they compress the response. The core compares If-Match strongly.
       etag = (c.headers.get("ETag") || "").replace(/^W\//, "");
@@ -1143,8 +1174,8 @@ async function load(all = true) {
     msg("");
     return true;
   } catch (e) {
-    if (requestKey === key) failed("Check the connection and try again.");
-  } finally { busy = refreshing = false; tick(); }
+    failed("Check the connection and try again.");
+  } finally { if (!gone()) { busy = refreshing = false; tick(); } }
 }
 
 const pct = (spend, limit) => limit > 0 ? spend / limit * 100 : 0;
@@ -1211,7 +1242,7 @@ function pace(u) {
   else if (!rate) forecast = "Idle";
   else if (u.projected_5h_ms) forecast = projected(u.projected_5h_ms, "5h", (t, now) => "5h limit around " + brief(t, now));
   else forecast = "Stays under 5h limit";
-  return el("div", { className: "pace" }, el("strong", {}, dollars(rate) + "/hr", aboutPace()), el("span", {}, forecast));
+  return el("div", { className: "pace" }, el("strong", {}, dollars(rate) + "/hr", aboutPace()), el("span", { className: forecast.say ? "warn" : "" }, forecast));
 }
 
 const sumOf = parts => parts.reduce((a, p) => a + p.cost, 0);
@@ -1255,7 +1286,7 @@ function modelParts(models) {
 function shares(use, personal) {
   const title = words => [timeShown(use), words], bars = personal ? [] : [shareBar(title(" by person"), partsOf(use.people))];
   if (use.models) bars.push(shareBar(title(" by model"), modelParts(use.models)));
-  else if (missed) bars.push(couldnt("the models"));
+  else if (missed && !older) bars.push(couldnt("the models"));
   const shown = bars.filter(b => b);
   return shown.length ? [part("shares", el("div", { className: "shares" }, ...shown))] : [];
 }
@@ -1282,7 +1313,7 @@ function subscriptions() {
 function monthSubscriptions(h) {
   const paid = team.subscriptions_per_month, use = useOf(h, "");
   if (win.span !== "month" || !(paid > 0) || !(h.since > 0) || Math.max(h.since, h.complete_since) > h.from) return [];
-  return paidPanel(paid, use.cost, ["Used in ", win.end === null ? period("the last 30 days", 0, "The time shown", use.from, use.now) : timeShown(use), ", " + dollars(use.cost) + " at API prices"]);
+  return paidPanel(paid, use.cost, [win.end === null ? "Used in " : "Used ", win.end === null ? period("the last 30 days", 0, "The time shown", use.from, use.now) : timeShown(use), ", " + dollars(use.cost) + " at API prices"]);
 }
 function paidPanel(paid, used, usedText, waiting) {
   const row = (label, value, color) => {
@@ -1296,29 +1327,41 @@ function paidPanel(paid, used, usedText, waiting) {
     el("div", { className: "pair" }, row(["Subscriptions, " + usdLimit(paid) + " a month"], paid, "var(--volume)"), row(usedText, used, "var(--ink)"))))];
 }
 
-function totals(users, personal) {
+// What the limits leave out. The usage answer has one sum for people who were removed and for
+// keys that aren't on the list, and the history up to now says how much of it those keys are.
+function others(field, h) {
+  const all = team.unlisted?.["cost_" + field] || 0, unnamed = h?.people.find(p => !p.name), keys = !h ? NaN : unnamed ? Math.min(all, unnamed["used_" + field]?.at(-1) ?? NaN) : 0;
+  if (!(all > 0)) return [];
+  const parts = isNaN(keys) ? [dollars(all) + " by removed people and keys not on the list"]
+    : [all - keys >= .005 && dollars(all - keys) + " by removed people", keys > 0 && dollars(keys) + " by keys not on the list"].filter(p => p);
+  return [el("div", { className: "small" }, "Plus " + parts.join(" and "))];
+}
+// The sum of the time shown, for the whole team at now and for every past time.
+const timeTotal = use => { const n = use.people.reduce((a, p) => a + p.requests, 0); return el("div", { className: "total" }, el("div", { className: "muted" }, timeShown(use)), el("strong", {}, usd(sumOf(use.people))),
+  ...(win.end !== null && use.before ? change(use.cost, use.before) : []), el("div", { className: "muted" }, requests(n))); };
+// The team as a whole has no limits, so at now its sum of the time shown is the big number, and
+// what counts toward everyone's limits stands below it.
+function totals(users, personal, use, h) {
   const sum = f => users.reduce((a, u) => a + (u[f] || 0), 0);
   const person = personal && users[0];
   function total(field) {
-    const spend = sum("spend_" + field), limit = person && person["limit_" + field];
-    const box = el("div", { className: "total" }, el("div", { className: "muted" }, counted(TOWARD[field], field)), el("strong", {}, usd(spend)));
-    if (person) box.append(el("span", { className: "small" }, cap(limit)), progress(spend, limit));
-    const n = sum("requests_" + field);
-    box.append(el("div", { className: "muted" }, count(n) + (n === 1 ? " request" : " requests")));
-    const other = person ? 0 : team.unlisted?.["cost_" + field] || 0;
-    if (other > 0) box.append(el("div", { className: "small" }, "Plus " + dollars(other) + " by keys not on the list"));
-    if (person && showFable(person, field)) box.append(fableMeter(person, field));
-    if (field === "7d") box.append(...cachingSaved(spend + other, person ? person.caching_saved_7d : team.caching_saved_7d));
+    const spend = person["spend_" + field], limit = person["limit_" + field];
+    const box = el("div", { className: "total" }, el("div", { className: "muted" }, counted(TOWARD[field], field)), el("strong", {}, usd(spend)),
+      el("span", { className: "small" }, cap(limit)), progress(spend, limit), el("div", { className: "muted" }, requests(person["requests_" + field])));
+    if (showFable(person, field)) box.append(fableMeter(person, field));
+    if (field === "7d") box.append(...cachingSaved(spend, person.caching_saved_7d));
     return box;
   }
+  const toward = field => el("div", { className: "toward" }, el("div", {}, counted(TOWARD[field], field), el("b", {}, usd(sum("spend_" + field)))), ...others(field, h));
   const live = el("div", { className: "running" }, el("b", {}, person ? running(person) : count(sum("running"))), "running");
   if (person) {
-    live.append(userStatus(person), ...fableStatus(person));
+    // The pace above says when they reach the 5-hour limit.
+    live.append(...(firstLimit(person)?.limit === "5h" ? [] : [userStatus(person)]), ...fableStatus(person));
     if (person.rpm) live.append(el("div", { className: "models" }, "Max " + person.rpm + " per minute"));
     if (person.models?.length) live.append(el("div", { className: "models" }, "Models: " + person.models.join(", ")));
   }
   const box = el("div", { className: "totals" }, el("div", { className: "titled" }, "Use at API prices", about("API prices", API_PRICES)),
-    total("5h"), total("7d"));
+    ...(person ? [total("5h"), total("7d")] : [...(use ? [timeTotal(use), ...cachingSaved(use.cost, use.saved)] : []), toward("5h"), toward("7d")]));
   if (person) box.append(pace(person));
   box.append(live);
   return box;
@@ -1333,9 +1376,7 @@ function change(cost, was) {
   return text ? [el("div", { className: "change" }, hint(e, () => [dollars(was.cost) + ", " + requests(was.requests), "In " + than]))] : [];
 }
 const pastTotals = use => el("div", { className: "totals past" }, el("div", { className: "titled" }, "Use at API prices", about("API prices", API_PRICES)),
-  el("div", { className: "total" }, el("div", { className: "muted" }, timeShown(use)), el("strong", {}, usd(use.cost)),
-    ...(use.before ? change(use.cost, use.before) : []), el("div", { className: "muted" }, requests(use.requests))),
-  ...cachingSaved(use.cost, use.saved));
+  timeTotal(use), ...cachingSaved(use.cost, use.saved));
 
 function svg(tag, attrs, ...kids) {
   const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
@@ -1364,6 +1405,7 @@ const nowHalf = () => nowText().length * 3.2 + 4; // half as wide as the words
 function loseTouch() {
   if (lost) return;
   lost = true;
+  if (dragging) { waits = true; return; }
   for (const box of $("#out").querySelectorAll(".tc-box")) box.draw();
   for (const e of $("#out").querySelectorAll(".nowrow")) e.textContent = nowRow();
 }
@@ -1473,7 +1515,7 @@ function timeChart({ name, about, full, height: low, frame, least, fit = r => r,
       e.preventDefault();
     };
     const px = e => Math.max(L, Math.min(W - R, e.clientX - root.getBoundingClientRect().left));
-    root.onpointerdown = e => { if (e.button) return; drag = px(e); dragged = false; root.setPointerCapture?.(e.pointerId); show(snap(time(drag))); };
+    root.onpointerdown = e => { if (e.button) return; dragging = true; drag = px(e); dragged = false; root.setPointerCapture?.(e.pointerId); show(snap(time(drag))); };
     root.onpointermove = e => {
       if (rests(e)) return;
       const x = px(e);
@@ -1685,8 +1727,8 @@ function useChart(use, who) {
         },
       };
     } });
-  // A past time has its total beside the chart.
-  const total = win.end !== null ? [] : [el("span", { className: "sum" }, timeShown(use), " ", el("b", {}, dollars(sumOf(use.people))))];
+  // The big number beside the chart says it already for the whole team and in the past.
+  const total = win.end !== null || !alone ? [] : [el("span", { className: "sum" }, timeShown(use), " ", el("b", {}, dollars(sumOf(use.people))))];
   return el("div", { className: "use" }, el("div", { className: "titled" }, title,
     about("the chart", (parts.length > 1 ? "Each color is a person, as in the bar below. " : "") + (win.end === null ? "The lighter bar isn't over yet. " : "") + "Drag across the chart to zoom in, and double-click to zoom out. Click a bar to pin it."), ...total), fig);
 }
@@ -1779,18 +1821,34 @@ function burnLine(u, span) {
   return { u, name: u.name, since: u.since_ms, ...look(u.name), limit, now, used, past, next, hit, end, stop,
     at: t => t < past[0][0] || t > stop ? null : t <= now ? valueAt(past, t) : valueAt(next, t) };
 }
-// One person's line in a past time: what the limit counted at the end of each step. No answer
-// says what it was at the start, so the line begins level and the highest use is one of the known values.
+// The most a limit counted in a past time, and when. A plugin from before the peaks were sent
+// only says what it counted at the end of each step, so then it is about that much.
+function peakOf(p, h, span) {
+  const sent = p["peak_" + span], used = p["used_" + span];
+  if (sent) return { at: [sent[0] * 1000, sent[1]], about: false };
+  const most = Math.max(...used);
+  // The end isn't part of the time shown, and at midnight it has the next day's date.
+  return { at: [Math.min((h.from + (used.indexOf(most) + 1) * h.step) * 1000, h.to * 1000 - 1), most], about: true };
+}
+// The limits someone reached in a past time, [[limit, when]].
+const reachedIn = (p, h) => ["5h", "7d"].filter(span => p["limit_" + span] > 0 && p["used_" + span]).map(span => [span, peakOf(p, h, span)])
+  .filter(([span, { at }]) => at[1] >= p["limit_" + span]).map(([span, { at, about }]) => [span, moment(at[0], brief, "Reached the " + LIMIT_NAME[span], { est: about })]);
+// One person's line in a past time: what the limit counted at the end of each step, and at its peak.
 function pastLine(p, h, span) {
   const used = p["used_" + span], from = h.from * 1000, step = h.step * 1000, since = p.since * 1000, end = h.to * 1000;
-  const first = Math.max(from, since), at = i => Math.min(from + (i + 1) * step, end);
-  const known = used.map((v, i) => [at(i), v]).filter(([t]) => t > first), past = [[first, since > from ? 0 : used[0]], ...known];
-  const peak = known.reduce((a, b) => b[1] > a[1] ? b : a);
-  return { name: p.name, since, ...look(p.name), limit: p["limit_" + span] || 0, past, next: [], hit: 0, peak, at: t => t < first || t > end ? null : valueAt(past, t) };
+  const first = Math.max(from, since), { at: peak, about } = peakOf(p, h, span);
+  const past = [[first, peak[0] <= first ? peak[1] : since > from ? 0 : used[0]], ...used.map((v, i) => [Math.min(from + (i + 1) * step, end), v]).filter(([t]) => t > first && t !== peak[0]), ...(peak[0] > first ? [peak] : [])].sort(([a], [b]) => a - b);
+  // The most it counted from a up to b, for the table.
+  const inside = span === "5h" && p.most_5h || used.map((v, i) => Math.max(v, i ? used[i - 1] : 0));
+  const most = (a, b) => b <= first ? null : Math.max(...inside.filter((v, i) => from + i * step >= a && from + i * step < b), a <= peak[0] && peak[0] < b ? peak[1] : 0);
+  return { name: p.name, since, ...look(p.name), limit: p["limit_" + span] || 0, past, next: [], hit: 0, peak, about, most, reached: reachedIn(p, h), at: t => t < first || t > end ? null : valueAt(past, t) };
 }
 // How high it got and when, in words.
-const peakAt = l => moment(l.peak[0], brief, "The highest use in this time");
-const peakText = (l, pct) => ["highest " + (pct ? Math.round(l.peak[1] / l.limit * 100) + "%" : dollars(l.peak[1])) + ", ", peakAt(l)];
+const peakAt = l => moment(l.peak[0], brief, "The highest use in this time", { est: l.about });
+const highest = l => (l.about ? "about " : "") + dollars(l.peak[1]);
+const peakText = (l, pct) => ["highest " + (pct ? (l.about ? "about " : "") + Math.round(l.peak[1] / l.limit * 100) + "%" : highest(l)) + ", ", peakAt(l)];
+// Says which limits someone reached. When is left out where the numbers beside it say so.
+const reachedText = (l, shown) => l.reached.map(([span, when]) => el("span", { className: "status bad" }, "Reached the " + span + " limit", ...(span === shown ? [] : [" ", when])));
 // The same in words, as a list of texts and moments.
 function burnText(l, span) {
   if (l.u.blocked_until) return freeSoon(l.u, span);
@@ -1956,15 +2014,23 @@ function burnChart(lines, span, pct, full, now) {
   return { fig, focusLine, even: now !== null && span === "7d" && limitY > 0 };
 }
 
-// The same as a table. now has a row of its own, and the table opens there.
+// The same as a table. now has a row of its own, and the table opens there. In a past time each
+// row has the highest since the row above, because a peak is over long before the next row.
 function burnTable(lines, span, pct, full, now) {
   const every = now === null ? full[1] - full[0] <= 2 * DAY ? full[1] - full[0] <= 6 * HOUR ? 30 : 60 : full[1] - full[0] <= 8 * DAY ? 360 : 1440 : span === "7d" ? 720 : 60;
   const times = [...hourTicks(...full, every).filter(t => now === null || Math.abs(t - now) >= MIN), ...(now === null ? [] : [now])].sort((a, b) => a - b);
   const cell = (l, v, t) => v === null ? (l.hit && t > l.hit ? "At limit" : "No data") : pct ? Math.round(v / l.limit * 100) + "%" : dollars(v);
+  if (now === null) {
+    const ends = [...new Set([...times.filter(t => t > full[0]), full[1]])];
+    const rows = ends.map((to, i) => ({ from: i ? ends[i - 1] : full[0], to }));
+    return tableOf((lines.some(l => l.about) ? "About the highest" : "Highest") + " since the row above", lines, rows.map(b => el("tr", {}, el("td", {}, stretch(b, { now: Infinity })), ...lines.map(l => el("td", {}, cell(l, l.most(b.from, b.to), b.from))))));
+  }
+  return tableOf("Time", lines, times.map(t => el("tr", { className: t === now ? "now" : "" },
+    el("td", {}, ...(t === now ? [el("span", { className: "nowrow" }, nowRow())] : []), longWhen(t) + (t > now ? " (" + goingOn(lines) + ")" : "")), ...lines.map(l => el("td", {}, cell(l, l.at(t), t))))));
+}
+function tableOf(first, lines, rows) {
   return el("div", { className: "tc-table", tabIndex: 0, fk: "table", onscroll: e => { ui.tableTop = e.currentTarget.scrollTop; } }, el("table", {},
-    el("thead", {}, el("tr", {}, el("th", {}, "Time"), ...lines.map(l => el("th", {}, l.name)))),
-    el("tbody", {}, ...times.map(t => el("tr", { className: t === now ? "now" : "" },
-      el("td", {}, ...(t === now ? [el("span", { className: "nowrow" }, nowRow())] : []), longWhen(t) + (now !== null && t > now ? " (" + goingOn(lines) + ")" : "")), ...lines.map(l => el("td", {}, cell(l, l.at(t), t))))))));
+    el("thead", {}, el("tr", {}, el("th", {}, first), ...lines.map(l => el("th", {}, l.name)))), el("tbody", {}, ...rows)));
 }
 
 // Rebuilding the row of cards would send it back to the first person, and the table to its
@@ -1998,9 +2064,10 @@ function burnUp(users, h) {
     burnRow = burnRows = null;
     if (!shown.length) return section.replaceChildren(head, el("div", { className: "empty" }, !h ? "Nobody has an active key."
       : span === "7d" && users.length && !users[0].used_7d ? "The 7-day limit has no history without a SQLite library." : "Nothing counted toward the " + LIMIT_NAME[span] + " in this time."));
-    // Whoever is at a limit or reaches one first comes first. The rest keep their order.
+    // Whoever is at a limit or reaches one first comes first, and in a past time whoever
+    // reached one. The rest keep their order.
     const due = u => u.blocked_until ? 0 : firstLimit(u)?.at || Infinity;
-    const lines = h ? shown.map(p => pastLine(p, h, span)) : shown.map(u => [due(u), u]).sort(([a], [b]) => a === b ? 0 : a - b).map(([, u]) => burnLine(u, span));
+    const lines = h ? shown.map(p => pastLine(p, h, span)).sort((a, b) => !!b.reached.length - !!a.reached.length) : shown.map(u => [due(u), u]).sort(([a], [b]) => a === b ? 0 : a - b).map(([, u]) => burnLine(u, span));
     const now = h ? null : lines[0].now, full = h ? [h.from * 1000, h.to * 1000] : [now - (span === "7d" ? 7 * DAY : DAY), lines[0].end], one = lines.length === 1;
     const chart = ui.table ? null : burnChart(lines, span, pct, full, now);
     burnRows = chart ? null : burnTable(lines, span, pct, full, now);
@@ -2011,19 +2078,21 @@ function burnUp(users, h) {
       key("swatch dash", "--k:var(--text)", ...(goingOn(lines) === "without new use" ? ["Without new use"] : ["At the pace of ", span === "7d" ? period("the last 24 hours", DAY, "Their use sets the pace") : period("the last hour", HOUR, "Their use sets the pace")])));
     if (chart?.even) keys.append(key("swatch dash", "--k:var(--muted);border-top-style:dotted", "Even pace"));
     const left = el("div", {}, chart ? chart.fig : burnRows);
-    if (one && h) left.prepend(el("p", { className: "hint" }, el("b", {}, lines[0].name), " highest ", dollars(lines[0].peak[1]) + cap(lines[0].limit) + ", ", peakAt(lines[0])));
+    if (one && h) left.prepend(el("p", { className: "hint" }, el("b", {}, lines[0].name), " highest ", highest(lines[0]) + cap(lines[0].limit) + ", ", peakAt(lines[0]), ...reachedText(lines[0], span)));
     else if (one) left.prepend(el("p", { className: "hint" }, el("b", {}, lines[0].name), " " + dollars(lines[0].used) + cap(lines[0].limit) + ", ", ...burnText(lines[0], span)));
     if (chart) left.append(keys);
     const panel = el("div", { className: "panel" }, left);
     if (!one) panel.append(cardsOf(lines.map(l => {
-      if (h) return { l, bar: l.limit && [l.peak[1] / l.limit, 0], status: l.limit && l.peak[1] >= l.limit ? el("span", { className: "status bad" }, "Reached the limit") : null,
-        text: ["Highest ", el("b", {}, dollars(l.peak[1])), l.limit ? cap(l.limit) : "", el("span", { className: "at" }, peakAt(l))] };
+      if (h) return { l, bar: l.limit && [l.peak[1] / l.limit, 0], status: reachedText(l, span),
+        text: ["Highest ", el("b", {}, highest(l)), l.limit ? cap(l.limit) : "", el("span", { className: "at" }, peakAt(l))] };
       const last = l.next.at(-1)[1];
       return { l, bar: l.limit && [l.used / l.limit, l.u.blocked_until ? 0 : last / l.limit], status: userStatus(l.u),
         text: [el("b", {}, dollars(l.used)), cap(l.limit), ", ", ...burnText(l, span)] };
     }), chart));
     const out = users.filter(u => !shown.includes(u));
-    if (out.length) panel.append(el("p", { className: "idle" }, "Not shown: " + out.map(u => u.name + (h ? !active.includes(u) ? " (no use)" : u.listed ? " (no " + LIMIT_NAME[span] + ")" : " (removed)" : u.disabled ? " (disabled)" : " (no " + LIMIT_NAME[span] + ")")).join(", ") + "."));
+    // Someone without this limit can still have been stopped by the other one.
+    const stopped = u => h ? reachedIn(u, h).map(([span]) => ", reached the " + span + " limit").join("") : "";
+    if (out.length) panel.append(el("p", { className: "idle" }, "Not shown: " + out.map(u => u.name + stopped(u) + (h ? !active.includes(u) ? " (no use)" : u.listed ? " (no " + LIMIT_NAME[span] + ")" : " (removed)" : u.disabled ? " (disabled)" : " (no " + LIMIT_NAME[span] + ")")).join(", ") + "."));
     section.replaceChildren(head, panel);
   });
   draw();
@@ -2034,7 +2103,7 @@ function cardsOf(cards, chart) {
   burnRow = el("div", { className: "picks", onscroll: e => { ui.scroll = e.currentTarget.scrollLeft; } }, ...cards.map(({ l, bar, status, text }) => {
     const fill = (cls, part) => { const i = el("i", { className: cls }); i.style.width = Math.min(100, part * 100) + "%"; return i; };
     const b = el("button", { type: "button", className: "pick", fk: "pick:" + l.name },
-      el("span", { className: "who" }, el("i", { className: "swatch" }), l.name, ...(status ? [status] : [])),
+      el("span", { className: "who" }, el("i", { className: "swatch" }), l.name, ...listed(status)),
       ...(bar ? [el("span", { className: "bar" }, fill("next", bar[1]), fill("", bar[0]))] : []),
       el("span", { className: "small" }, ...text));
     b.setAttribute("style", "--k:" + l.color);
@@ -2075,14 +2144,16 @@ function overview(users, h) {
   const use = h ? useOf(h, name) : !past && !(DAYS[win.span] > 1) && view[0]?.series?.length ? lastDay(view, win.span) : null;
   const chart = use ? useChart(use, name) : el("div", { className: "use" }, missed && (past || view.length) ? couldnt(windowName(win, serverNow(), true).replace(/^L/, "the l"))
     : el("div", { className: "empty" }, view[0]?.series?.length ? "Loading..." : "No usage history yet."));
-  const panel = part("overview", el("section", { className: "overview" + (past && !use ? " bare" : "") }, ...(!past ? [totals(view, personal)] : use ? [pastTotals(use)] : []), chart, ...(use ? shares(use, personal) : [])));
+  const panel = part("overview", el("section", { className: "overview" + (past && !use ? " bare" : "") }, ...(!past ? [totals(view, personal, use, h)] : use ? [pastTotals(use)] : []), chart, ...(use ? shares(use, personal) : [])));
   const paid = h && !personal ? monthSubscriptions(h) : [];
   return el("section", {}, el("div", { className: "heading" }, el("h1", {}, !admin ? "Your usage" : ui.person ? ui.person + "'s usage" : "Team usage")), panel, ...(personal ? [] : paid.length || past ? paid : subscriptions()));
 }
-// Whose lines the burn-up has in a past time, in the order of the people list.
+// Whose lines the burn-up has in a past time, in the order of the people list and with the
+// limits of today. A kept answer can have older ones.
 function pastPeople(h) {
   const at = p => { const i = everyone.indexOf(p.name); return i < 0 ? everyone.length : i; };
-  return h.people.filter(p => p.name && (!ui.person || p.name === ui.person)).sort((a, b) => at(a) - at(b));
+  const today = p => { const u = listedNow().find(u => u.name === p.name); return { ...p, listed: !!u, limit_5h: u?.limit_5h, limit_7d: u?.limit_7d }; };
+  return h.people.filter(p => p.name && (!ui.person || p.name === ui.person)).map(today).sort((a, b) => at(a) - at(b));
 }
 
 // Until when someone is at a limit. Past that moment, without a new read, they aren't.
@@ -2114,7 +2185,7 @@ function firstLimit(u) {
   const five = u.projected_5h_ms, week = u.limit_7d > 0 && u.costs_1h && u.rolling_5h ? burnLine(u, "7d").hit : 0;
   if (!five && !week) return null;
   const [at, limit] = five && !(week && week < five) ? [five, "5h"] : [week, "7d"];
-  return { at, limit, text: projected(at, limit, (t, now) => limit + " limit " + (sameDay(t, now) ? "at " : "") + brief(t, now)) };
+  return { at, limit, text: projected(at, limit, (t, now) => limit + " limit around " + brief(t, now)) };
 }
 
 // off (disabled), bad (at a limit), warn (reaches a limit at this pace, or is
@@ -2621,10 +2692,21 @@ document.addEventListener("pointerup", e => {
   if (tapped.closest("button") === tapped && tapped !== nameButton && tapped.getAttribute("aria-disabled") !== "true") return;
   if (hinted === tapped) closeHint(); else openHint(tapped, "tap");
 });
+$("#hint").addEventListener("click", () => { if (finger) closeHint(); });
+// A button shows the times in it. With several, its tooltip has them all.
+function timesIn(b) {
+  const times = [...b.querySelectorAll("time")];
+  if (times.length < 2) return times[0];
+  b._hint = now => times.flatMap(t => t._hint(now));
+  return b;
+}
 document.addEventListener("focusin", e => {
-  const t = hintOf(e) || (e.target.closest("button") ? e.target.querySelector("time") : null);
+  const t = hintOf(e) || (e.target.closest("button") ? timesIn(e.target) : null);
   if (keyed && t) openHint(t, "key");
 });
+// After the chart's own handlers. A drag whose end nobody saw is over at the next press.
+for (const type of ["pointerup", "pointercancel"]) document.addEventListener(type, dropped);
+document.addEventListener("pointerdown", dropped, true);
 document.addEventListener("focusout", () => { if (hinted && hintBy === "key") closeHint(); });
 // Tab scrolls to the time it moves to, whose tooltip has to stay.
 window.addEventListener("scroll", () => {

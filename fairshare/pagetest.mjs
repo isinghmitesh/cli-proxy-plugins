@@ -1799,11 +1799,12 @@ await run("the burn-up of a past time: the highest use and when, and who is left
 } }, async ({ ids }) => {
   await arrowTo(ids, "back");
   const at = midnightOf(NOON, -1) + 41 * 15 * MINUTE, bob = () => pickOf(ids, "bob");
-  assert(shown(bob()).includes("Reached the limit") && shown(bob()).includes("Highest $120.00 of $100, " + brief(at)), "bob: " + shown(bob()));
+  assert(shown(bob()).includes("Reached the limit") && shown(bob()).includes("Highest $120.00 of $100" + brief(at)), "bob: " + shown(bob()));
   assert(!pickOf(ids, "hugo") && !pickOf(ids, "dan") && /Not shown: (hugo \(removed\), dan \(no use\)|dan \(no use\), hugo \(removed\))\./.test(shown(burnOf(ids))), "left out: " + shown(burnOf(ids)));
   assert(says(burnOf(ids)) && shown(burnOf(ids)).includes("Limit of today") && !shown(burnOf(ids)).includes("Even pace"), "keys: " + shown(burnOf(ids)));
   burnButton(ids, "Dollars").onclick();
-  assert(shown(pickOf(ids, "hugo")).includes("Highest $5.00, "), "hugo in dollars: " + shown(pickOf(ids, "hugo")));
+  // Nobody knows the use at the very start, so the time of a peak is never that.
+  assert(shown(pickOf(ids, "hugo")).includes("Highest $5.00" + brief(midnightOf(NOON, -1) + 15 * MINUTE)), "hugo in dollars: " + shown(pickOf(ids, "hugo")));
   assert(boxIn(burnOf(ids))["aria-label"].includes("bob: highest $120.00, " + brief(at)), boxIn(burnOf(ids))["aria-label"]);
   button(ids, "Table").onclick();
   assert(all(burnOf(ids), n => n.tagName === "tr").length === 26 && !shown(burnOf(ids)).includes("NaN"), "rows: " + all(burnOf(ids), n => n.tagName === "tr").length);
@@ -1817,6 +1818,7 @@ await run("the picker and the past: one person, and one without a request there"
   assert(alice.includes("$0.000 requests") && alice.includes("No requests in this time") && !/NaN|undefined/.test(alice), alice.slice(0, 300));
 });
 await run("the subscriptions show for a month that is recorded in full", { ...crewOpts, prefs: { "fairshare-view": JSON.stringify({ span: "month" }) } }, async ({ ids }) => {
+  assert(shown(paidBox(ids)).includes("Used in the last 30 days, $100.00 at API prices") && shown(use(ids)).includes("Last 30 days $100.00"), "two sums for the last 30 days: " + shown(paidBox(ids)));
   await arrowTo(ids, "back");
   assert(paidBox(ids) && shown(paidBox(ids)).startsWith("1xwhat the subscriptions cost"), "a full month: " + (paidBox(ids) && shown(paidBox(ids))));
   await arrowTo(ids, "span:week");

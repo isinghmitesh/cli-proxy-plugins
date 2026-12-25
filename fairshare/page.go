@@ -95,6 +95,7 @@ const usagePage = `<!doctype html>
   .shown { display: flex; align-items: center; gap: 8px; min-height: 36px; }
   .shown button { white-space: nowrap; }
   .shown > span { position: relative; display: inline-flex; }
+  .shown .short { display: none; }
   .shown input:not([type=checkbox]):not([type=range]) { position: absolute; left: 0; bottom: 0; width: 100%; height: 100%; min-height: 0; padding: 0; border: 0; opacity: 0; pointer-events: none; }
   #name { display: inline-flex; align-items: center; gap: 7px; padding: 0 9px; border-color: transparent; font-size: 14px; font-weight: 550; }
   #name svg { color: var(--muted); }
@@ -315,6 +316,7 @@ const usagePage = `<!doctype html>
   .picks button[aria-pressed=true] { box-shadow: 0 0 0 1px var(--k) inset; }
   .picks .who { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; font-weight: 600; }
   .picks .small b { font-weight: 600; color: var(--text); }
+  .picks .at { display: block; }
   .picks .bar { position: relative; margin: 2px 0; }
   .picks .bar i { position: absolute; inset: 0 auto 0 0; background: var(--k); }
   .picks .bar i.next { opacity: .35; }
@@ -391,8 +393,11 @@ const usagePage = `<!doctype html>
     .time { gap: 4px 6px; margin-bottom: -8px; padding: 6px; }
     .time .period { width: 100%; }
     .time .period button { flex: 1; min-width: 0; min-height: 40px; padding: 0; }
-    .shown { flex: 1; gap: 4px; min-height: 38px; }
-    #name { padding: 0 6px; font-size: 13px; }
+    .shown { flex: 1 1 0; gap: 4px; min-width: 0; min-height: 38px; }
+    .shown > span { min-width: 0; }
+    .shown .long { display: none; }
+    .shown .short { display: inline; }
+    .shown #name { padding: 0 6px; font-size: 13px; line-height: 1.25; text-align: left; white-space: normal; overflow-wrap: normal; }
     .time select { order: 1; flex: 0 1 auto; }
   }
   @media (max-width: 480px) {
@@ -837,7 +842,7 @@ const spans = new Map(Object.entries({ "4h": "4h", "5h": "5h", day: "Day", week:
 for (const [span, h] of Object.entries(HOURS)) spans.get(span).setAttribute("aria-label", h + " hours");
 const back = el("button", { type: "button", fk: "back" }, icon("M10 3.5 5.5 8l4.5 4.5")), forth = el("button", { type: "button", fk: "forth" }, icon("M6 3.5 10.5 8 6 12.5"));
 const nameText = el("span"), nameButton = el("button", { type: "button", id: "name" }, el("i", { className: "turn" }, icon("M2.5 4.5h11v9h-11zM2.5 7.3h11M5.3 2.5v2M10.7 2.5v2"), el("i")), nameText);
-const toNow = el("button", { type: "button", fk: "tonow", textContent: "Back to now", hidden: true }), dateInput = el("input", { type: "date", tabIndex: -1 });
+const toNow = el("button", { type: "button", fk: "tonow", ariaLabel: "Back to now", hidden: true }, el("span", { className: "long" }, "Back to now"), el("span", { className: "short" }, "Now")), dateInput = el("input", { type: "date", tabIndex: -1 });
 dateInput.setAttribute("aria-hidden", "true");
 nameText.setAttribute("aria-live", "polite");
 $("#time").append(picker, el("div", { className: "period" }, back, ...spans.values(), forth), el("div", { className: "shown" }, el("span", {}, nameButton, dateInput), toNow));
@@ -1260,11 +1265,12 @@ function subscriptions() {
   }
   return paidPanel(paid, used, usedText, full ? null : ["From ", moment(ready, shortDay, "30 days of records are complete"), " this shows how many times the subscription cost was used."]);
 }
-// The same for a month in the past, if every key was recorded for all of it.
-function pastSubscriptions(h) {
+// The same for the month shown, if every key was recorded for all of it. Up to now it has the
+// sum that stands beside the chart, because 30 days by the calendar aren't the last 720 hours.
+function monthSubscriptions(h) {
   const paid = team.subscriptions_per_month, use = useOf(h, "");
   if (win.span !== "month" || !(paid > 0) || !(h.since > 0) || Math.max(h.since, h.complete_since) > h.from) return [];
-  return paidPanel(paid, use.cost, ["Used in ", timeShown(use), ", " + dollars(use.cost) + " at API prices"]);
+  return paidPanel(paid, use.cost, ["Used in ", win.end === null ? period("the last 30 days", 0, "The time shown", use.from, use.now) : timeShown(use), ", " + dollars(use.cost) + " at API prices"]);
 }
 function paidPanel(paid, used, usedText, waiting) {
   const row = (label, value, color) => {
@@ -1761,12 +1767,12 @@ function burnLine(u, span) {
     at: t => t < past[0][0] || t > stop ? null : t <= now ? valueAt(past, t) : valueAt(next, t) };
 }
 // One person's line in a past time: what the limit counted at the end of each step. No answer
-// says what it was at the start, so that is the first value without the first step's use.
+// says what it was at the start, so the line begins level and the highest use is one of the known values.
 function pastLine(p, h, span) {
   const used = p["used_" + span], from = h.from * 1000, step = h.step * 1000, since = p.since * 1000, end = h.to * 1000;
   const first = Math.max(from, since), at = i => Math.min(from + (i + 1) * step, end);
-  const past = [[first, since > from ? 0 : Math.max(0, used[0] - p.costs_by_step[0])], ...used.map((v, i) => [at(i), v]).filter(([t]) => t > first)];
-  const peak = past.reduce((a, b) => b[1] > a[1] ? b : a);
+  const known = used.map((v, i) => [at(i), v]).filter(([t]) => t > first), past = [[first, since > from ? 0 : used[0]], ...known];
+  const peak = known.reduce((a, b) => b[1] > a[1] ? b : a);
   return { name: p.name, since, ...look(p.name), limit: p["limit_" + span] || 0, past, next: [], hit: 0, peak, at: t => t < first || t > end ? null : valueAt(past, t) };
 }
 // How high it got and when, in words.
@@ -1998,7 +2004,7 @@ function burnUp(users, h) {
     const panel = el("div", { className: "panel" }, left);
     if (!one) panel.append(cardsOf(lines.map(l => {
       if (h) return { l, bar: l.limit && [l.peak[1] / l.limit, 0], status: l.limit && l.peak[1] >= l.limit ? el("span", { className: "status bad" }, "Reached the limit") : null,
-        text: ["Highest ", el("b", {}, dollars(l.peak[1])), l.limit ? cap(l.limit) : "", ", ", peakAt(l)] };
+        text: ["Highest ", el("b", {}, dollars(l.peak[1])), l.limit ? cap(l.limit) : "", el("span", { className: "at" }, peakAt(l))] };
       const last = l.next.at(-1)[1];
       return { l, bar: l.limit && [l.used / l.limit, l.u.blocked_until ? 0 : last / l.limit], status: userStatus(l.u),
         text: [el("b", {}, dollars(l.used)), cap(l.limit), ", ", ...burnText(l, span)] };
@@ -2057,7 +2063,8 @@ function overview(users, h) {
   const chart = use ? useChart(use, name) : el("div", { className: "use" }, missed && (past || view.length) ? couldnt(windowName(win, serverNow(), true).replace(/^L/, "the l"))
     : el("div", { className: "empty" }, view[0]?.series?.length ? "Loading..." : "No usage history yet."));
   const panel = part("overview", el("section", { className: "overview" + (past && !use ? " bare" : "") }, ...(!past ? [totals(view, personal)] : use ? [pastTotals(use)] : []), chart, ...(use ? shares(use, personal) : [])));
-  return el("section", {}, el("div", { className: "heading" }, el("h1", {}, !admin ? "Your usage" : ui.person ? ui.person + "'s usage" : "Team usage")), panel, ...(personal ? [] : !past ? subscriptions() : h ? pastSubscriptions(h) : []));
+  const paid = h && !personal ? monthSubscriptions(h) : [];
+  return el("section", {}, el("div", { className: "heading" }, el("h1", {}, !admin ? "Your usage" : ui.person ? ui.person + "'s usage" : "Team usage")), panel, ...(personal ? [] : paid.length || past ? paid : subscriptions()));
 }
 // Whose lines the burn-up has in a past time, in the order of the people list.
 function pastPeople(h) {

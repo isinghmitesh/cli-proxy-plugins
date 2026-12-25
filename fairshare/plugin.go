@@ -86,12 +86,15 @@ func handleMethod(method string, body []byte) ([]byte, error) {
 		// The core loads a new version next and never unloads this one, so the
 		// price loop has to stop here. The ledger stays open. This version checks
 		// keys and limits until the new one has registered, and goes on after
-		// another plugin.register if the new one fails. Nothing waits to be
-		// saved, because each request is written as it arrives.
+		// another plugin.register if the new one fails. Each request is written as
+		// it arrives. Refused ones wait up to a minute, and the new version reads
+		// them when it registers.
 		stopPriceSync()
+		currentLedger().saveRefusals()
 		return okEnvelope(struct{}{})
 	case "plugin.shutdown":
 		stopPriceSync()
+		currentLedger().saveRefusals()
 		st.Lock()
 		st.led.close()
 		st.Unlock()
@@ -141,15 +144,27 @@ func configure(body []byte) ([]byte, error) {
 		return nil, err
 	}
 	schema := min(req.SchemaVersion, maxSchema)
+	old := currentLedger()
 	if err := use(cfg, schema); err != nil {
 		return nil, err
 	}
 	// Without the lock: after a failed update this version still checks keys,
 	// going through the whole database takes a while, and reading the app's
 	// prices takes 2 seconds while its database is locked.
+	led := currentLedger()
+	if old != led {
+		old.saveRefusals()
+	}
+	led.saveRefusals() // which reads the last days the first time
 	learnNames()
 	startPriceSync(cfg.pricing)
 	return okEnvelope(registration(schema))
+}
+
+func currentLedger() *ledger {
+	st.Lock()
+	defer st.Unlock()
+	return st.led
 }
 
 // use switches the plugin to a config and opens its ledger.
@@ -165,6 +180,7 @@ func use(cfg *parsedConfig, schema uint32) error {
 		st.led = led
 	}
 	st.led.setPeople(cfg.users, time.Now())
+	st.led.settle(cfg, time.Now())
 	// A request still runs for the person who had the name when it started.
 	for id, a := range st.active {
 		if a.start.UnixMilli() <= st.led.added[a.user] {
@@ -230,6 +246,8 @@ func registration(schema uint32) map[string]any {
 // ---------- key check ----------
 
 type authRequest struct {
+	Method  string
+	Path    string
 	Headers http.Header
 	Query   url.Values
 }
@@ -269,6 +287,11 @@ func authenticate(body []byte) ([]byte, error) {
 	if st.cfg != nil && key != "" {
 		u = st.cfg.byKey[keyHash(key)]
 	}
+	// The core asks nothing more about a request with a disabled key. A list of
+	// models isn't use, and the usage page signs in with one.
+	if u != nil && u.Disabled && st.led != nil && !countsTokens(req.Path) && !(req.Method == http.MethodGet && strings.Contains(req.Path, "/models")) {
+		st.led.refuse(u.Name, whyDisabled, time.Now(), time.Time{})
+	}
 	st.Unlock()
 	if u == nil {
 		// Not ours: the core tries its other providers, then answers 401.
@@ -290,6 +313,69 @@ func authenticate(body []byte) ([]byte, error) {
 
 // ---------- admission ----------
 
+// countsTokens tells token counting, which is free and never blocked: Claude
+// uses /count_tokens, Gemini uses :countTokens.
+func countsTokens(path string) bool {
+	return strings.HasSuffix(path, "/count_tokens") || strings.HasSuffix(path, ":countTokens")
+}
+
+// budget is one of a person's dollar limits. A nil match counts every model.
+type budget struct {
+	limit  float64
+	window time.Duration
+	label  string
+	match  func(string) bool
+	code   string
+	why    string
+}
+
+// budgetsOf lists the limits that count for a request, the general ones first.
+func budgetsOf(u *user, fable bool) []budget {
+	budgets := []budget{
+		{u.Limit5h, window5h, "5 hours", nil, "fairshare_budget_exceeded", whyLimit5h},
+		{u.Limit7d, window7d, "7 days", nil, "fairshare_budget_exceeded", whyLimit7d},
+	}
+	if fable {
+		budgets = append(budgets,
+			budget{u.FableLimit5h, window5h, "5 hours", isFable, "fairshare_fable_budget_exceeded", whyFableLimit5h},
+			budget{u.FableLimit7d, window7d, "7 days", isFable, "fairshare_fable_budget_exceeded", whyFableLimit7d})
+	}
+	return budgets
+}
+
+// fullBudget is a dollar limit that has no room, and when it does again.
+type fullBudget struct {
+	budget
+	used float64
+	at   time.Time
+}
+
+// fullBudgets needs st locked.
+func fullBudgets(u *user, fable bool, now time.Time) (full []fullBudget) {
+	for _, b := range budgetsOf(u, fable) {
+		if b.limit > 0 {
+			if used, _ := st.led.spendOn(u.Name, b.window, now, b.match); used >= b.limit {
+				full = append(full, fullBudget{b, used, st.led.freesUpAt(u.Name, b.window, b.limit, now, b.match)})
+				continue
+			}
+		}
+		st.led.freed(u.Name, b.why, now)
+	}
+	return full
+}
+
+// longest is the limit that keeps the person out the longest. One for every
+// model comes before one for Fable.
+func longest(full []fullBudget) fullBudget {
+	out := full[0]
+	for _, f := range full[1:] {
+		if (f.match == nil) == (out.match == nil) && f.at.After(out.at) {
+			out = f
+		}
+	}
+	return out
+}
+
 type interceptRequest struct {
 	RequestID      string
 	SourceFormat   string
@@ -310,8 +396,7 @@ func interceptBefore(body []byte) ([]byte, error) {
 		scope, _ = req.Metadata["caller_scope"].(string)
 	}
 	path, _ := req.Metadata["request_path"].(string)
-	// Token counting is free and never blocked: Claude uses /count_tokens, Gemini uses :countTokens.
-	if scope == "" || req.RequestID == "" || strings.HasSuffix(path, "/count_tokens") || strings.HasSuffix(path, ":countTokens") {
+	if scope == "" || req.RequestID == "" || countsTokens(path) {
 		return pass()
 	}
 
@@ -331,7 +416,13 @@ func interceptBefore(body []byte) ([]byte, error) {
 		}
 	}
 
+	refused := func(why string, until time.Time) {
+		if st.led != nil {
+			st.led.refuse(u.Name, why, now, until)
+		}
+	}
 	if u.Disabled {
+		refused(whyDisabled, time.Time{})
 		return reject(req.SourceFormat, http.StatusForbidden, "permission_error", "fairshare_key_disabled", "fairshare: the key for "+u.Name+" is disabled", 0, false)
 	}
 	if !u.modelAllowed(req.RequestedModel, req.Model) {
@@ -339,47 +430,29 @@ func interceptBefore(body []byte) ([]byte, error) {
 		if m == "" {
 			m = req.Model
 		}
+		refused(whyModel, time.Time{})
 		return reject(req.SourceFormat, http.StatusForbidden, "permission_error", "fairshare_model_not_allowed",
 			fmt.Sprintf("fairshare: %s may not use model %s. Allowed: %s", u.Name, m, strings.Join(u.Models, ", ")), 0, false)
 	}
 	fable := isFable(req.RequestedModel) || isFable(req.Model)
 	if fable && !u.Fable {
+		refused(whyFable, time.Time{})
 		return reject(req.SourceFormat, http.StatusForbidden, "permission_error", "fairshare_fable_off",
 			fmt.Sprintf("fairshare: Fable is turned off for %s. Use another model, or ask an admin to turn Fable on.", u.Name), 0, false)
 	}
 	if st.led != nil {
-		type budget struct {
-			limit  float64
-			window time.Duration
-			label  string
-			match  func(string) bool
-			code   string
-		}
-		budgets := []budget{
-			{u.Limit5h, window5h, "5 hours", nil, "fairshare_budget_exceeded"},
-			{u.Limit7d, window7d, "7 days", nil, "fairshare_budget_exceeded"},
-		}
-		if fable {
-			budgets = append(budgets,
-				budget{u.FableLimit5h, window5h, "5 hours", isFable, "fairshare_fable_budget_exceeded"},
-				budget{u.FableLimit7d, window7d, "7 days", isFable, "fairshare_fable_budget_exceeded"})
-		}
-		for _, w := range budgets {
-			if w.limit <= 0 {
-				continue
+		if full := fullBudgets(u, fable, now); len(full) > 0 {
+			worst := longest(full)
+			refused(worst.why, worst.at)
+			w := full[0]
+			wait := int(math.Ceil(w.at.Sub(now).Seconds()))
+			what, other := "", ""
+			if w.match != nil {
+				what, other = " Fable", " Other models still work."
 			}
-			used, _ := st.led.spendOn(u.Name, w.window, now, w.match)
-			if used >= w.limit {
-				at := st.led.freesUpAt(u.Name, w.window, w.limit, now, w.match)
-				wait := int(math.Ceil(at.Sub(now).Seconds()))
-				what, other := "", ""
-				if w.match != nil {
-					what, other = " Fable", " Other models still work."
-				}
-				return reject(req.SourceFormat, http.StatusTooManyRequests, "rate_limit_error", w.code,
-					fmt.Sprintf("fairshare: %s has used $%.2f of the $%s%s limit for the last %s. Usage frees up in %s.%s",
-						u.Name, used, money(w.limit), what, w.label, waitUntil(at.Local(), now), other), max(wait, 1), false)
-			}
+			return reject(req.SourceFormat, http.StatusTooManyRequests, "rate_limit_error", w.code,
+				fmt.Sprintf("fairshare: %s has used $%.2f of the $%s%s limit for the last %s. Usage frees up in %s.%s",
+					u.Name, w.used, money(w.limit), what, w.label, waitUntil(w.at.Local(), now), other), max(wait, 1), false)
 		}
 	}
 	if u.RPM > 0 {
@@ -392,6 +465,7 @@ func interceptBefore(body []byte) ([]byte, error) {
 		}
 		st.recent[u.Name] = recent
 		if len(recent) >= u.RPM {
+			refused(whyRPM, time.Time{})
 			wait := int(math.Ceil(recent[0].Add(time.Minute).Sub(now).Seconds()))
 			return reject(req.SourceFormat, http.StatusTooManyRequests, "rate_limit_error", "fairshare_rpm_exceeded",
 				fmt.Sprintf("fairshare: %s may start %d requests per minute", u.Name, u.RPM), max(wait, 1), true)
@@ -405,6 +479,7 @@ func interceptBefore(body []byte) ([]byte, error) {
 			}
 		}
 		if running >= u.MaxConcurrent {
+			refused(whyRunning, time.Time{})
 			return reject(req.SourceFormat, http.StatusTooManyRequests, "rate_limit_error", "fairshare_too_many_running",
 				fmt.Sprintf("fairshare: %s already has %d requests running, the limit is %d", u.Name, running, u.MaxConcurrent), 2, true)
 		}
@@ -734,6 +809,11 @@ type report struct {
 	// SinceMS is when their first request ever finished, 0 without any. A
 	// teammate's own report leaves out what someone else did under the name.
 	SinceMS *int64 `json:"since_ms,omitempty"`
+
+	// RefusedSince is when refused requests started to be recorded, in unix
+	// seconds. It is absent while the plugin doesn't know.
+	RefusedSince int64          `json:"refused_since,omitempty"`
+	Refused      []refusedBlock `json:"refused,omitempty"` // in the last 7 days
 }
 
 // modelCost is one model's cost and requests over the last 7 days.
@@ -773,6 +853,7 @@ func reportFor(u *user, now time.Time) report {
 		used := st.led.perModel(window7d, now, func(person string) bool { return person == u.Name })
 		r.ByModel, r.CachingSaved7d = costsByModel(used), cachingSaved(st.cfg, used)
 		r.SinceMS = st.led.firstRequest(u.Name)
+		r.Refused, r.RefusedSince = st.led.refusedLately(u.Name, now)
 		r.AsOfMS = now.UnixMilli()
 		r.Costs15m, r.Requests15m = st.led.quarters(u.Name, now)
 		r.Costs1h, _ = st.led.split(u.Name, window7d, time.Hour, now)

@@ -160,6 +160,9 @@ type historyRead struct {
 	costs    map[string]*personCosts
 	models   map[string]map[string]modelUse
 	previous map[string]bucket // the window before
+
+	refusals     []refusal
+	refusedSince int64 // when they started to be recorded, 0 while the plugin doesn't know
 }
 
 // startRead needs st locked.
@@ -194,6 +197,7 @@ func startTeam(q url.Values) (*historyRead, *historyError) {
 		return nil, failed
 	}
 	h.everyone = true
+	h.takeRefusals(st.led)
 	if h.file == "" {
 		h.events = maps.Clone(st.led.events)
 	}
@@ -221,6 +225,7 @@ func startOwn(scope string, q url.Values) (*historyRead, *historyError) {
 		return nil, failed
 	}
 	h.me = me
+	h.takeRefusals(st.led)
 	if h.file == "" {
 		h.events = map[string][]event{me.Name: st.led.events[me.Name]}
 	}
@@ -285,6 +290,7 @@ func (h *historyRead) read() *historyError {
 // a limit can be at its highest after any of them. It keeps the last 7 days of
 // them at most. SQL adds up the rest.
 func (h *historyRead) fromFile(db *sqliteDB) error {
+	h.readRefusals(db)
 	only, onlyArgs := "", []any(nil)
 	if !h.everyone {
 		only, onlyArgs = " AND person = ? AND at > ?", []any{h.me.Name, h.added[h.me.Name]}
@@ -477,6 +483,8 @@ type windowReport struct {
 	Step    int64           `json:"step"`
 	Since   int64           `json:"since"` // the first request ever, 0 without any
 	People  []personHistory `json:"people"`
+
+	RefusedSince int64 `json:"refused_since,omitempty"` // when refused requests started to be recorded, absent while the plugin doesn't know
 }
 
 // teamWindow is what an admin gets.
@@ -507,6 +515,7 @@ type personHistory struct {
 	Most5h         []float64      `json:"most_5h"`           // the highest inside each step
 	Peak5h         *[2]float64    `json:"peak_5h"`           // when the limit counted the most, and how much
 	Peak7d         *[2]float64    `json:"peak_7d,omitempty"` // as used_7d
+	Refused        []refusedBlock `json:"refused,omitempty"`
 }
 
 type modelHistory struct {
@@ -528,15 +537,23 @@ func teamHistory(q url.Values) (*teamWindow, *historyError) {
 	for i, u := range h.cfg.users {
 		order[u.Name] = i
 	}
-	people := []personHistory{}
+	people, refused := []personHistory{}, h.refusedIn()
+	// Someone can have been refused without a request that went through.
+	for name := range refused {
+		if h.costs[name] == nil {
+			h.costs[name] = h.newCosts(name)
+		}
+	}
 	for name := range h.costs {
 		i, listed := order[name]
 		if !listed {
-			people = append(people, h.person(name, nil))
+			p := h.person(name, nil)
+			p.Refused = refused[name]
+			people = append(people, p)
 			continue
 		}
 		p := h.person(name, h.cfg.users[i])
-		p.Order = &i
+		p.Order, p.Refused = &i, refused[name]
 		people = append(people, p)
 	}
 	sort.Slice(people, func(i, j int) bool {
@@ -571,13 +588,15 @@ func ownHistory(scope string, q url.Values) (*windowReport, *historyError) {
 	if failed = h.read(); failed != nil {
 		return nil, failed
 	}
-	out := h.report(h.first[h.me.Name], []personHistory{h.person(h.me.Name, h.me)})
+	me := h.person(h.me.Name, h.me)
+	me.Refused = h.refusedIn()[h.me.Name]
+	out := h.report(h.first[h.me.Name], []personHistory{me})
 	return &out, nil
 }
 
 func (h *historyRead) report(since int64, people []personHistory) windowReport {
 	return windowReport{Version: pluginVersion, Now: h.now.Unix(), From: h.from / 1000, To: h.to / 1000, Step: h.width / 1000,
-		Since: since / 1000, People: people}
+		Since: since / 1000, People: people, RefusedSince: h.refusedSince / 1000}
 }
 
 // person puts together one person's part. u is nil for someone who isn't on the

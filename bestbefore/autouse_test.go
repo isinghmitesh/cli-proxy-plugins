@@ -27,6 +27,7 @@ type resetProvider struct {
 	week     time.Duration // until the weekly reset
 	answers  []string      // to the requests to use a reset, "" for HTTP 500; then it works
 	spends   bool          // a failed answer uses the reset all the same
+	noWeek   bool          // Codex leaves out the weekly window
 	sent     []map[string]string
 	urls     []string
 	reads    int
@@ -90,6 +91,9 @@ func (p *resetProvider) serve(w http.ResponseWriter, r *http.Request) {
 	case req.URL == codexUsageURL:
 		p.reads++
 		body = fmt.Sprintf(`{"rate_limit":{"secondary_window":{"used_percent":%v,"limit_window_seconds":604800,"reset_at":%d}},"rate_limit_reset_credits":{"available_count":%d}}`, p.used, resetAt.Unix(), p.left)
+		if p.noWeek {
+			body = strings.Replace(body, "604800", "18000", 1)
+		}
 	case req.URL == codexResetsURL:
 		var credits []string
 		for i := range p.left {
@@ -273,6 +277,7 @@ func TestAutoUseReadsFirst(t *testing.T) {
 	for name, change := range map[string]func(p *resetProvider){
 		"used by hand":     func(p *resetProvider) { p.left = 0 },
 		"not worth it now": func(p *resetProvider) { p.used, p.week = 5, 48*time.Hour },
+		"no weekly use":    func(p *resetProvider) { p.noWeek = true },
 	} {
 		t.Run(name, func(t *testing.T) {
 			p := startResetProvider(t, "codex")
@@ -284,6 +289,44 @@ func TestAutoUseReadsFirst(t *testing.T) {
 				t.Errorf("sent %v", p.sent)
 			}
 		})
+	}
+}
+
+// Two resets of one Claude grant are tried one after the other. A failed try
+// holds back the second too, and that one waits for a new count.
+func TestAutoUseOneOfAGrantAtATime(t *testing.T) {
+	p := startResetProvider(t, "claude")
+	p.left, p.answers = 2, []string{""}
+	s := p.read(t, true)
+	try(s, time.Now())
+	if try(s, time.Now().Add(2*time.Second)) || len(p.sent) != 1 {
+		t.Fatalf("didn't wait after a failed try: %v", p.sent)
+	}
+	try(s, time.Now().Add(autoUseRetry+time.Second))
+	try(s, time.Now().Add(autoUseRetry+3*time.Second))
+	if r := results(); len(p.sent) != 3 || p.left != 0 || len(r) != 2 || p.sent[0]["request_id"] != p.sent[1]["request_id"] || p.sent[1]["request_id"] == p.sent[2]["request_id"] {
+		t.Errorf("%d left, sent %v, results %+v", p.left, p.sent, r)
+	}
+}
+
+// Use outside the proxy can make a held reset worth using, so a held one is
+// checked again, but not at every turn.
+func TestAutoUseRechecksHeld(t *testing.T) {
+	p := startResetProvider(t, "codex")
+	p.used, p.week = 5, 48*time.Hour
+	s := p.read(t, true)
+	p.used, p.week = 100, 5*24*time.Hour
+	if try(s, time.Now()) {
+		t.Fatal("checked a held reset again right after a reading")
+	}
+	st.Lock()
+	a := st.snap.accounts["a"]
+	a.usage.last = a.usage.last.Add(-heldRecheck)
+	a.week.observedAt = a.usage.last
+	st.snap.accounts["a"] = a
+	st.Unlock()
+	if !try(s, time.Now()) || len(p.sent) != 1 {
+		t.Errorf("sent %v", p.sent)
 	}
 }
 
@@ -313,6 +356,7 @@ func TestHoldReset(t *testing.T) {
 		{"claude never loses quota", with("claude", 10, 2), full("Dec 23 12:05"), false},
 		{"claude, only at a limit", with("claude", 60, 2), limitOnly, true},
 		{"claude, at the limit", with("claude", 100, 2), limitOnly, false},
+		{"claude, a model's own limit isn't known here", with("claude", 60, 2), bankedReset{needsLimit: true}, false},
 		{"told to wait", paused, full("Dec 23 12:05"), true},
 	} {
 		if why := holdReset(c.a, c.r, now, 98); (why != "") != c.held {

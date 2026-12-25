@@ -23,6 +23,8 @@ const (
 	autoUseRetry = time.Minute
 	// maxAutoResults bounds the results kept for the status page.
 	maxAutoResults = 20
+	// heldRecheck is how old the reading may be that holds a reset back.
+	heldRecheck = 3 * time.Minute
 )
 
 const (
@@ -101,6 +103,7 @@ func holdReset(a account, r bankedReset, now time.Time, gate float64) string {
 		short, shortRuns := effective(a.short, now)
 		limited := a.blocked && (a.blockedUntil.IsZero() || now.Before(a.blockedUntil)) ||
 			running && (week.blocked || week.used >= 100) || shortRuns && (short.blocked || short.used >= 100)
+		// Limits of a single model aren't known here. Claude's usable_now says.
 		if r.weekly && r.needsLimit && !limited {
 			return "It can only be used at a limit, and the account isn't at one"
 		}
@@ -134,7 +137,15 @@ func nextAutoUse(now time.Time) (next account, reset bankedReset, ok bool) {
 		if !a.mayCheck() {
 			continue
 		}
+		grants := map[string]bool{}
 		for _, r := range a.resets.list {
+			// The rest of a Claude grant waits for a reading with one fewer.
+			if r.left > 0 {
+				if grants[r.id] {
+					continue
+				}
+				grants[r.id] = true
+			}
 			if !r.autoUsable(a.provider) || !r.expiresAt.After(now) || r.expiresAt.Sub(now) > autoUseLead || r.startsAt.After(now) {
 				continue
 			}
@@ -152,7 +163,10 @@ func nextAutoUse(now time.Time) (next account, reset bankedReset, ok bool) {
 			}
 			if why := holdReset(a, r, now, st.cfg.rules.gate7d); why != "" {
 				u.note = why
-				continue
+				// Use outside the proxy may have changed an older reading.
+				if now.Before(a.usage.told) || now.Sub(a.usage.last) < heldRecheck || now.Sub(a.week.observedAt) < heldRecheck {
+					continue
+				}
 			}
 			if !ok || r.expiresAt.Before(reset.expiresAt) {
 				next, reset, ok = a, r, true
@@ -235,8 +249,10 @@ func useReset(ctx context.Context, s settings, a account, r bankedReset) {
 	case i < 0: // it's gone, so settleAutoUses drops it
 	case reading.resets.list[i].unusable:
 		later("The provider says it can't be used right now", time.Time{})
+	case a.provider == "codex" && (!reading.week.known || reading.week.missingUse):
+		later("The account's weekly use is unknown, so using it could lose quota", time.Time{})
 	default:
-		why := holdReset(current, r, time.Now(), st.cfg.rules.gate7d)
+		why := holdReset(current, reading.resets.list[i], time.Now(), st.cfg.rules.gate7d)
 		if ready = why == ""; !ready {
 			later(why, time.Time{})
 		}

@@ -153,6 +153,8 @@ echo "ok: the only resource route is the usage page"
 chat='{"model":"claude-sonnet-5-5","messages":[{"role":"user","content":"hi"}]}'
 req POST /v1/chat/completions "$OFF" "$chat"
 expect 403 'smoke-off is disabled' "a disabled person's request is refused by the plugin"
+req GET /v0/management/fairshare/usage "$MGMT"
+expect 200 '"refused":[{"reason":"disabled",' "the refused request is counted"
 
 req POST /v1/chat/completions "$ON" "$chat"
 case "$CODE" in 401 | 403) fail "an allowed person was refused: HTTP $CODE: ${BODY:0:300}" ;; esac

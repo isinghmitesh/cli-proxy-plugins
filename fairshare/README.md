@@ -64,6 +64,16 @@ Inside the EasyCLIProxyAPI app, the page gets the management key from the app an
 
 The page opens at now, with a chart of the last 24 hours, one bar for each hour by the clock. For the whole team the big number is the sum of the time shown, and what counts toward everyone's limits stands below it. For one person the big numbers are what counts toward their 5-hour and 7-day limits. The bars are stacked by person, with the requests under them. The bar that isn't over yet is lighter. Hover, tap or use the arrow keys to read a bar and who is in it. Drag across the chart to zoom in. In the people list, admins see a running total for each person on the same dollar scale. Every time on the page shows its full date and time zone on hover, focus or tap, and countdowns go on between reads.
 
+### Refused requests
+
+"Blocked 3x, 4h 10m" beside a limit says how often that dollar limit stopped someone in the last 7 days, and for how long. Agents try again by themselves, so the page counts blocked times, not requests. A time runs from the first refused request until the limit has room again. A refusal less than 15 minutes after that still belongs to it, but only the minutes when the limit was full add to how long. The time also ends when you raise the limit. Hover, tap or focus the number for the requests refused and the last times with their dates.
+
+"Refused 2x" is for everything that isn't a dollar limit: too many requests per minute, too many running, a model the person may not use, Fable turned off, or a disabled key. These are counted apart, because they say nothing about the budget.
+
+The charts mark the same times. A red line above the bars is a time that a dollar limit blocked someone, and a grey one is any other refusal. In the burn-up a person's line is red where the limit shown blocked them. A time in the past has its own numbers, in the total and on each person's card. Teammates see their own only.
+
+Version 0.21.0 is the first that records this. For a time before it, the page says that refused requests weren't recorded yet. If you go back to an older version for a while, that time looks like one without refusals. The plugin doesn't record changes of a limit either.
+
 ### Going back in time
 
 The buttons at the top pick how much time shows: 4 hours, 5 hours, a day, a week or a month. The arrows beside them go back and forward by that much, or by one day with Shift held. Shift with the left or right arrow key does the same anywhere on the page. Click the name of the time to pick a date, which becomes the last day shown. "Back to now" returns to the present. The page can go back to the first recorded request. Days, weeks and months are whole days in your time zone. The page always opens at now. It remembers the length you picked, the person, the limit and the unit in the browser's `localStorage`, also after the tab is closed. Signing out removes the person's name.
@@ -280,17 +290,27 @@ Each report includes `by_model`, the person's `cost_7d` and `requests_7d` for ea
 
 `since_ms` is when the person's first request finished, 0 if there is none. It is absent while the plugin doesn't know. Someone whose name was removed and added again counts from the second time.
 
+`refused` lists what was refused to the person in the last 7 days, as blocks. A block is one stretch of time in which one reason kept them out, however often their agent tried. It has:
+
+- `reason`: `limit_5h`, `limit_7d`, `fable_limit_5h` or `fable_limit_7d` for a dollar limit, and `rpm`, `max_concurrent`, `models`, `fable` or `disabled` for the rest. Someone over two dollar limits is counted under the one that keeps them out longest, and a limit for every model comes before one for Fable.
+- `from`, the first refused request, and `until`, when the limit has room again. `until` can be in the future. For a reason that isn't a dollar limit it is the last refused request. Both are Unix seconds.
+- `requests`, how many were refused.
+- `full`, the times inside the block when the dollar limit was full, as `[from, until]` pairs. It is absent if that is the whole block.
+
+`refused` is absent if there is none. `refused_since`, also in Unix seconds, is when the plugin started to record refusals. It is absent while the plugin doesn't know, and then a missing `refused` says nothing.
+
 ### History
 
 `from` and `to` are Unix seconds, at most 32 days apart. A request counts from `from` up to but not including `to`. `to` may be in the future. Buckets after `now` have no cost and no requests, and their `used_5h`, `used_7d` and `most_5h` repeat what the limits count at `now`.
 
-The answer repeats `from` and `to`, and has `now`, `since` (the first request) and `step`, the length of a bucket in seconds: 600 for up to 6 hours, 900 for up to 2 days and 3600 beyond that. Buckets start at `from`. `people` has an entry for each person with a request in the window or in the 7 days before it, with:
+The answer repeats `from` and `to`, and has `now`, `since` (the first request), `refused_since` (as in the usage report) and `step`, the length of a bucket in seconds: 600 for up to 6 hours, 900 for up to 2 days and 3600 beyond that. Buckets start at `from`. `people` has an entry for each person with a request in the window or in the 7 days before it, and for each person who was refused one in the window, with:
 
 - `cost`, `requests`, `caching_saved` and `by_model` for the window.
 - `costs_by_step` and `requests_by_step`, one value for each bucket.
 - `used_5h` and `used_7d`, what each limit counted at the end of each bucket. `used_7d` is absent without a SQLite library.
 - `most_5h`, the most the 5-hour limit counted at any moment inside each bucket.
 - `peak_5h` and `peak_7d`, the most each limit counted at any moment of the window, as `[unix seconds, dollars]`. The time is that of the request that brought it there, or `from` if it was highest when the window began. `peak_7d` is absent without a SQLite library.
+- `refused`, the blocks that reach into the window, as in the usage report. `from` and `until` can lie outside the window, and `requests` counts the refusals in it.
 - `limit_5h` and `limit_7d`, the limits of today. Someone who isn't on the list has `listed: false` and no limits. Requests by keys that aren't on the list have an empty `name`.
 - `before`, the cost and requests of the same length of time just before the window. It is absent if that time wasn't recorded in full.
 
@@ -325,8 +345,8 @@ Each entry of `accounts.list` has the core's `id` for an account, its `provider`
 
 | Hook | What it does |
 | --- | --- |
-| `frontend_auth` | Accepts team keys. The core records the caller as `fairshare:<name>`. |
-| `request.intercept_before` | Checks limits before the core picks an account. It receives no request body. |
+| `frontend_auth` | Accepts team keys. The core records the caller as `fairshare:<name>`. Counts the requests with a disabled key. |
+| `request.intercept_before` | Checks limits before the core picks an account, and counts what it refuses. It receives no request body. |
 | `request.complete` | Frees the running-request slot. |
 | `response.intercept_after` | Answers a model-list request that carries `X-Fairshare-Usage` with the caller's usage. It passes every other response on without decoding it. |
 | `usage.handle` | Prices each finished call by any key (see [Model prices](#model-prices)) and adds it to the usage database. |
@@ -350,7 +370,19 @@ Fair Share keeps every request in a SQLite database, `usage.db`, and never delet
 | `cache_write_1h` | The part of `cache_write` that lasts an hour. Null for requests from before 0.20.0. |
 | `provider`, `account` | The provider and the core's ID for the account that answered. Both are empty for requests from before 0.17.0. |
 
-The `marks` table keeps moments in Unix milliseconds. `every_key` is when this database started to get every key's requests. `people` is when the list of people was first saved. `person:<name>` is when that name was last added, 0 for everyone who was on the list then.
+The `refusals` table has what was refused. The plugin counts in memory and saves once a minute and when it stops, so an agent that tries again in a loop costs no writes. Each row is up to 5 minutes of one person and one reason:
+
+| Column | Holds |
+|---|---|
+| `person`, `reason` | Who was refused and why, as in `refused` |
+| `at`, `last` | The first and the last refused request in the row, in Unix milliseconds |
+| `until` | When the limit has room again, or `last` if the reason isn't a dollar limit |
+| `block` | `at` of the first row of the same block |
+| `requests` | How many were refused |
+
+If the database can't be written, the counts wait in memory and the plugin tries again every minute. A crash of the core loses the last minute. Without a SQLite library, refusals are kept in memory only, for 7 days and until the plugin stops.
+
+The `marks` table keeps moments in Unix milliseconds. `every_key` is when this database started to get every key's requests. `people` is when the list of people was first saved. `person:<name>` is when that name was last added, 0 for everyone who was on the list then. `refusals` is when this database started to get refused requests.
 
 You can read the database while the core runs. This lists each account's dollars per week, with weeks starting on Monday in UTC:
 

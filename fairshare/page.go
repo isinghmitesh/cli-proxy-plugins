@@ -229,6 +229,10 @@ const usagePage = `<!doctype html>
   .fable .bar i { background: var(--ink); }
   .fable .bar i.warn { background: #db911b; } .fable .bar i.full { background: var(--bad); }
   .identity .status + .status { margin-top: 3px; }
+  .blocked { margin-top: 5px; font-size: 12px; color: var(--muted); }
+  .blocked b, .meter .blocked b { font-weight: 550; color: var(--text); }
+  .meter .blocked span { color: inherit; }
+  .tip i.stop { flex: none; width: 9px; height: 4px; border-radius: 1px; background: var(--k); }
   .mobile { display: none; }
   summary { list-style: none; display: inline-flex; align-items: center; gap: 9px; }
   summary::-webkit-details-marker { display: none; }
@@ -304,12 +308,13 @@ const usagePage = `<!doctype html>
   .tc .nowline { stroke: var(--text); opacity: .35; }
   .tc .ln { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
   .tc .dash { stroke-dasharray: 5 4; }
+  .tc .stopped { stroke: var(--bad); stroke-width: 5; }
   .tc .dot { stroke: var(--bg); stroke-width: 2; }
   .tc .cross { stroke: var(--text); opacity: .55; }
   .tc .brush { fill: var(--ink); fill-opacity: .13; stroke: var(--ink); stroke-opacity: .55; }
   .tc .unzoom { position: absolute; top: 0; right: 0; z-index: 2; }
   .tip { position: absolute; top: 24px; z-index: 3; pointer-events: none; padding: 8px 10px; border-radius: 7px; background: var(--text); color: var(--bg);
-    font-size: 12px; line-height: 1.5; white-space: nowrap; box-shadow: 0 6px 22px #08101c38; }
+    font-size: 12px; line-height: 1.5; width: max-content; max-width: min(460px, calc(100vw - 48px)); white-space: normal; box-shadow: 0 6px 22px #08101c38; }
   .tip div { display: flex; align-items: center; gap: 7px; }
   .tip span { opacity: .75; }
   .tip .me span { opacity: 1; font-weight: 600; }
@@ -1339,7 +1344,7 @@ function others(field, h) {
 }
 // The sum of the time shown, for the whole team at now and for every past time.
 const timeTotal = use => { const n = use.people.reduce((a, p) => a + p.requests, 0); return el("div", { className: "total" }, el("div", { className: "muted" }, timeShown(use)), el("strong", {}, usd(sumOf(use.people))),
-  ...(win.end !== null && use.before ? change(use.cost, use.before) : []), el("div", { className: "muted" }, requests(n))); };
+  ...(win.end !== null && use.before ? change(use.cost, use.before) : []), el("div", { className: "muted" }, requests(n)), ...refusedIn(use, !admin || !!ui.person)); };
 // The team as a whole has no limits, so at now its sum of the time shown is the big number, and
 // what counts toward everyone's limits stands below it.
 function totals(users, personal, use, h) {
@@ -1349,7 +1354,9 @@ function totals(users, personal, use, h) {
     const spend = person["spend_" + field], limit = person["limit_" + field];
     const box = el("div", { className: "total" }, el("div", { className: "muted" }, counted(TOWARD[field], field)), el("strong", {}, usd(spend)),
       el("span", { className: "small" }, cap(limit)), progress(spend, limit), el("div", { className: "muted" }, requests(person["requests_" + field])));
-    if (showFable(person, field)) box.append(fableMeter(person, field));
+    const stops = why => refusedNote(refusedBy(person), [why], asOf - 7 * DAY, asOf, { what: " in 7 days" });
+    box.append(...stops("limit_" + field));
+    if (showFable(person, field)) box.append(fableMeter(person, field), ...stops("fable_limit_" + field));
     if (field === "7d") box.append(...cachingSaved(spend, person.caching_saved_7d));
     return box;
   }
@@ -1365,8 +1372,17 @@ function totals(users, personal, use, h) {
     ...(person ? [total("5h"), total("7d")] : [...(use ? [timeTotal(use), ...cachingSaved(use.cost, use.saved)] : []), toward("5h"), toward("7d")]));
   if (person) box.append(pace(person));
   box.append(live);
+  if (person?.refused_since) {
+    // The first number has the explanation, or a line that says there is none.
+    const first = box.querySelector(".blocked"), since = person.refused_since * 1000, rest = refusedNote(refusedBy(person), OTHER_REASONS, asOf - 7 * DAY, asOf, { what: " in 7 days for other reasons" });
+    if (first) first.append(aboutRefused(since));
+    live.append(el("div", { className: "models" }, ...(first ? [] : [notBlocked(since)]), ...rest));
+  }
   return box;
 }
+// Only a time that was recorded can be one without a block.
+const notBlocked = since => el("div", { className: "blocked" }, "Not blocked ", ...(since > asOf - 7 * DAY ? ["since ", moment(since, brief, "Refused requests are recorded from here on")]
+  : ["in ", period("the last 7 days", 7 * DAY, "No dollar limit refused a request")]), aboutRefused(since));
 // A past time's total, next to the time just before it, and what caching took off.
 const BEFORE = { "4h": "the 4 hours before", "5h": "the 5 hours before", day: "the day before", week: "the week before", month: "the 30 days before" };
 function change(cost, was) {
@@ -1590,6 +1606,84 @@ function look(name) {
 }
 const fade = again => again ? Math.max(.25, .6 / again) : 1;
 
+// ---------- refused requests ----------
+// The plugin puts refused requests together into blocks, because agents try again by
+// themselves: { why, from, until, n, full } with times in ms. full has the times inside a block
+// when the limit was full, which is less than the block if requests went through in between.
+// Only the dollar limits say something about someone's budget, so the other reasons are counted
+// apart. An older plugin sends no refused_since, and then the page doesn't mention any of this.
+const DOLLAR_LIMIT = { limit_5h: "5-hour limit", limit_7d: "7-day limit", fable_limit_5h: "Fable 5-hour limit", fable_limit_7d: "Fable 7-day limit" };
+const WHY = { ...DOLLAR_LIMIT, rpm: "Too many per minute", max_concurrent: "Too many running", models: "Model not allowed", fable: "Fable is off", disabled: "Key is disabled" };
+const OTHER_REASONS = Object.keys(WHY).filter(why => !(why in DOLLAR_LIMIT));
+const refusedBy = p => (p.refused || []).map(b => ({ why: b.reason, from: b.from * 1000, until: b.until * 1000, n: b.requests, full: (b.full || [[b.from, b.until]]).map(f => f.map(t => t * 1000)) }));
+const byDollars = b => b.why in DOLLAR_LIMIT;
+const reaches = (b, from, to) => b.full.some(([a, z]) => a < to && (z > from || a >= from));
+const times = n => count(n) + "x";
+// How long limits were full inside a stretch of time. What two blocks share counts once.
+function lengthOf(blocks, from, to) {
+  let sum = 0, end = from;
+  for (const [a, z] of blocks.flatMap(b => b.full).sort((a, b) => a[0] - b[0])) {
+    const until = Math.min(z, to);
+    sum += Math.max(0, until - Math.max(a, end));
+    end = Math.max(end, until);
+  }
+  return sum;
+}
+const refusedCount = blocks => { const n = blocks.reduce((a, b) => a + b.n, 0); return n ? ", " + requests(n) + " refused" : ""; };
+const blockEnds = b => b.until - b.from < MIN ? longWhen(b.from) : longWhen(b.from) + " to " + (sameDay(b.from, b.until) ? hhmm(b.until) : longWhen(b.until));
+// Each reason with its numbers, and when the last ones were.
+function refusedLines(blocks, from, to) {
+  const reasons = Object.keys(WHY).map(why => blocks.filter(b => b.why === why)).filter(all => all.length), last = [...blocks].sort((a, b) => b.from - a.from);
+  return [...reasons.map(all => WHY[all[0].why] + ": " + times(all.length) + (byDollars(all[0]) ? ", " + duration(lengthOf(all, from, to)) : "") + refusedCount(all)),
+    ...last.slice(0, 4).map(blockEnds), last.length > 4 && "and " + count(last.length - 4) + " before that"];
+}
+const blockedLine = (lines, ...kids) => { const e = el("span", { className: "when" }, ...kids); e.setAttribute("tabindex", 0); return el("div", { className: "blocked" }, hint(e, () => lines)); };
+// "Blocked 3x, 4h 10m" for dollar limits, and "Refused 3x" for the rest. Empty without any.
+// what says over which time where nothing near it does, and by names the limit.
+function refusedNote(all, whys, from, to, { what = "", by = "" } = {}) {
+  const blocks = all.filter(b => whys.includes(b.why) && reaches(b, from, to));
+  if (!blocks.length) return [];
+  return [blockedLine(refusedLines(blocks, from, to), by ? by + "blocked " : byDollars(blocks[0]) ? "Blocked " : "Refused ", el("b", {}, times(blocks.length)), what + (byDollars(blocks[0]) ? ", " + duration(lengthOf(blocks, from, to)) : ""))];
+}
+// The same for someone in the last 7 days, which is what the usage answer has.
+const refusedLately = (u, ...whys) => refusedNote(refusedBy(u), whys, asOf - 7 * DAY, asOf);
+const ABOUT_REFUSED = "\"Blocked\" says how often a dollar limit stopped someone, and for how long. Each time runs from the first refused request until the limit has room again. Agents try again by themselves, so more refusals until 15 minutes later belong to the same time, but only the minutes when the limit was full add to how long. \"Refused\" is for the other reasons, such as too many requests per minute. Beside someone's limits both are about the last 7 days. Point at either for the times and the number of requests. ";
+const aboutRefused = since => about("refused requests", ABOUT_REFUSED + "Recorded since " + longWhen(since) + ".");
+// Says that nobody was blocked only for a time that was recorded.
+function refusedIn(use, personal) {
+  const since = use.refusedSince, to = Math.min(use.to, use.now), start = Math.max(use.from, use.since || 0);
+  if (!since) return [];
+  if (since >= to) return [el("div", { className: "blocked" }, "Refused requests weren't recorded yet")];
+  const all = use.people.flatMap(p => p.refused).filter(b => reaches(b, use.from, to)), stops = all.filter(byDollars), rest = all.filter(b => !byDollars(b));
+  const from = since > start ? [" since ", moment(since, brief, "Refused requests are recorded from here on")] : [];
+  const who = use.people.map(p => ({ name: p.name, stops: p.refused.filter(b => byDollars(b) && reaches(b, use.from, to)) })).filter(p => p.stops.length).sort((a, b) => b.stops.length - a.stops.length);
+  const first = !stops.length ? el("div", { className: "blocked" }, personal ? "Not blocked" : "Nobody was blocked", ...from)
+    : blockedLine(personal ? refusedLines(stops, use.from, to) : who.map(p => p.name + ": " + times(p.stops.length) + ", " + duration(lengthOf(p.stops, use.from, to)) + refusedCount(p.stops)),
+      "Blocked ", el("b", {}, times(stops.length)), personal ? ", " + duration(lengthOf(stops, use.from, to)) : ", " + who.length + (who.length === 1 ? " person" : " people"));
+  if (stops.length && from.length) first.append(el("span", {}, ...from));
+  first.append(aboutRefused(since));
+  return [first, ...(rest.length ? [blockedLine(refusedLines(rest, use.from, to), "Refused ", el("b", {}, times(rest.length)), " for other reasons")] : [])];
+}
+// Marks on a chart: a red line for each time a dollar limit blocked someone, and a grey one for the rest.
+function refusedMarks({ root, X, x0, x1 }, blocks, y, now) {
+  for (const b of blocks.filter(b => reaches(b, x0, Math.min(x1, now))).sort((a, b) => byDollars(a) - byDollars(b))) {
+    for (const [a, z] of b.full) {
+      if (a >= Math.min(x1, now) || z < x0) continue;
+      const x = X(Math.max(a, x0)), end = X(Math.min(z, x1, now));
+      root.append(svg("rect", { class: "refused", x: Math.min(x, X(x1) - 3), y, width: Math.max(3, end - x), height: 4, rx: 1, fill: byDollars(b) ? "var(--bad)" : "var(--muted)" }));
+    }
+  }
+}
+// The same in a tooltip and in words, for a stretch of the chart. names is false for one person.
+function refusedTips(people, from, to, names) {
+  const all = people.flatMap(p => p.refused.filter(b => reaches(b, from, to)).map(b => ({ ...b, name: p.name }))).sort((a, b) => byDollars(b) - byDollars(a) || a.from - b.from);
+  const ends = b => (sameDay(b.from, from) && sameDay(b.until, from) ? hhmm(b.from) + (b.until - b.from < MIN ? "" : " to " + hhmm(b.until)) : blockEnds(b));
+  const say = b => (names ? b.name + ", " : "") + WHY[b.why] + ", " + ends(b) + (b.n ? ", " + count(b.n) + " refused" : "");
+  const more = all.length > 6 ? all.splice(5).length : 0;
+  return { text: all.map(say), tip: [...all.map(b => { const i = el("i", { className: "stop" }); i.setAttribute("style", "--k:var(--" + (byDollars(b) ? "bad" : "muted") + ")"); return el("div", {}, i, el("span", {}, say(b))); }),
+    ...(more ? [el("div", {}, el("span", {}, "and " + more + " more"))] : [])] };
+}
+
 // ---------- use over time ----------
 // Every number of a stretch of time in one shape: { from, to, step, now, since, people }, with
 // { name, cost, requests, costs, counts } for each person. This one is made of the usage
@@ -1602,9 +1696,9 @@ function lastDay(users, span) {
     const at = i => n - Math.round((last - from) / step) + i, bucket = i => u.series[at(i)] || { cost: 0, requests: 0 };
     const costs = Array.from({ length: steps }, (_, i) => day ? u.costs_15m[at(i)] || 0 : bucket(i).cost);
     const counts = Array.from({ length: steps }, (_, i) => day ? u.requests_15m[at(i)] || 0 : bucket(i).requests);
-    return { name: u.name, since: u.since_ms, cost: costs.reduce((a, b) => a + b, 0), requests: counts.reduce((a, b) => a + b, 0), costs, counts };
+    return { name: u.name, since: u.since_ms, cost: costs.reduce((a, b) => a + b, 0), requests: counts.reduce((a, b) => a + b, 0), costs, counts, refused: refusedBy(u) };
   });
-  return { from, to, step, now: asOf, since: admin ? team.since_ms : users[0].since_ms, people };
+  return { from, to, step, now: asOf, since: admin ? team.since_ms : users[0].since_ms, refusedSince: users[0].refused_since * 1000 || 0, people };
 }
 // The same from the history route, for one person or, without a name, for everyone. It has
 // the models, what caching saved and the time before too. Someone without a request there
@@ -1614,8 +1708,8 @@ function useOf(h, name) {
   const none = () => ({ name, since: (known?.since_ms || 0) / 1000, cost: 0, requests: 0, caching_saved: 0, by_model: [], costs_by_step: Array(Math.ceil((h.to - h.from) / h.step)).fill(0) });
   const found = name ? h.people.filter(p => p.name === name) : h.people, all = name && !found.length ? [none()] : found, sum = f => all.reduce((a, p) => a + p[f], 0), models = new Map();
   for (const m of all.flatMap(p => p.by_model)) models.set(m.model, (models.get(m.model) || 0) + m.cost);
-  return { from: h.from * 1000, to: h.to * 1000, step: h.step * 1000, now: h.now * 1000, since: h.since * 1000,
-    people: all.map(p => ({ name: p.name, since: p.since * 1000, cost: p.cost, requests: p.requests, costs: p.costs_by_step, counts: p.requests_by_step || p.costs_by_step })),
+  return { from: h.from * 1000, to: h.to * 1000, step: h.step * 1000, now: h.now * 1000, since: h.since * 1000, refusedSince: h.refused_since * 1000 || 0,
+    people: all.map(p => ({ name: p.name, since: p.since * 1000, cost: p.cost, requests: p.requests, costs: p.costs_by_step, counts: p.requests_by_step || p.costs_by_step, refused: refusedBy(p) })),
     cost: sum("cost"), requests: sum("requests"), saved: sum("caching_saved"), before: name ? all[0].before : h.before, models: [...models].map(([model, cost]) => ({ model, cost })) };
 }
 // The name of the time a chart shows. Its tooltip has both ends.
@@ -1712,6 +1806,7 @@ function useChart(use, who) {
         if (b.requests) g.append(svg("rect", { x: left, y: V(b.requests), width: w, height: Math.max(1, bottom - V(b.requests)), rx: w > 6 ? 2 : 0, fill: "var(--volume)" }));
         root.append(g);
       }
+      refusedMarks(on, use.people.flatMap(p => p.refused), T - 8, use.now);
       if (!bars.some(b => b.requests) && since !== 0 && !(since >= x1)) root.append(label((L + W - R) / 2, (T + SPLIT) / 2, "No requests in this time", "", "middle"));
       const over = t => bars.find(b => t < b.to) || bars.at(-1), mid = b => (b.from + b.to) / 2;
       const running = bars.find(b => isOpen(b, use)) || bars.at(-1);
@@ -1721,10 +1816,10 @@ function useChart(use, who) {
         step: (t, by) => mid(bars[Math.max(0, Math.min(bars.length - 1, bars.indexOf(over(t)) + by))]),
         read: t => {
           const b = over(t), rows = parts.map(p => ({ ...p, v: p.at.reduce((a, i) => a + b.parts[i], 0) })).filter(p => p.v > 0).sort((a, c) => c.v - a.v);
-          const lines = alone ? [] : rows, sum = barSum(b, use, since);
+          const lines = alone ? [] : rows, sum = barSum(b, use, since), stops = refusedTips(use.people, b.from, Math.min(b.to, use.now), !alone);
           return {
-            text: [stretch(b, use), sum, ...lines.map(p => p.name + " " + dollars(p.v))].join(", "),
-            tip: [...tipHead(stretch(b, use), sum), ...lines.map(p => el("div", {}, swatch(p), el("b", {}, dollars(p.v)), el("span", {}, p.name)))],
+            text: [stretch(b, use), sum, ...lines.map(p => p.name + " " + dollars(p.v)), ...stops.text].join(", "),
+            tip: [...tipHead(stretch(b, use), sum), ...lines.map(p => el("div", {}, swatch(p), el("b", {}, dollars(p.v)), el("span", {}, p.name))), ...stops.tip],
             marks: [svg("rect", { class: "over", x: X(b.from), y: T, width: X(b.to) - X(b.from), height: bottom - T })],
           };
         },
@@ -1733,7 +1828,7 @@ function useChart(use, who) {
   // The big number beside the chart says it already for the whole team and in the past.
   const total = win.end !== null || !alone ? [] : [el("span", { className: "sum" }, timeShown(use), " ", el("b", {}, dollars(sumOf(use.people))))];
   return el("div", { className: "use" }, el("div", { className: "titled" }, title,
-    about("the chart", (parts.length > 1 ? "Each color is a person, as in the bar below. " : "") + (win.end === null ? "The lighter bar isn't over yet. " : "") + "Drag across the chart to zoom in, and double-click to zoom out. Click a bar to pin it."), ...total), fig);
+    about("the chart", (parts.length > 1 ? "Each color is a person, as in the bar below. " : "") + (win.end === null ? "The lighter bar isn't over yet. " : "") + (use.people.some(p => p.refused.some(b => reaches(b, use.from, use.to))) ? "A red line on top marks when a dollar limit blocked someone, and a grey one other refused requests. " : "") + "Drag across the chart to zoom in, and double-click to zoom out. Click a bar to pin it."), ...total), fig);
 }
 // A small square in a person's color, for the tooltip and the legend.
 function swatch(p) {
@@ -1756,11 +1851,12 @@ function rowChart(name, use, most) {
       root.append(rule("grid", X(use.from), bottom, X(use.to), bottom),
         svg("polygon", { points: line + " " + X(points.at(-1)[0]).toFixed(1) + "," + bottom + " " + X(use.from) + "," + bottom, fill: "var(--ink)", opacity: .07 }),
         svg("polyline", { points: line, class: "ln", stroke: "var(--ink)" }));
+      refusedMarks({ root, X, x0: use.from, x1: use.to }, use.people[0].refused, 0, use.now);
       const over = t => bars.find(b => t < b.to) || bars.at(-1), mid = b => (b.from + b.to) / 2;
       return { start: mid(bars.at(-1)), snap: t => mid(over(t)), step: (t, by) => mid(bars[Math.max(0, Math.min(bars.length - 1, bars.indexOf(over(t)) + by))]),
         read: t => {
-          const b = over(t), sum = barSum(b, use, use.people[0].since);
-          return { text: stretch(b, use) + ", " + sum, tip: tipHead(stretch(b, use), sum), marks: [svg("rect", { class: "over", x: X(b.from), y: T, width: X(b.to) - X(b.from), height: bottom - T })] };
+          const b = over(t), sum = barSum(b, use, use.people[0].since), stops = refusedTips(use.people, b.from, Math.min(b.to, use.now), false);
+          return { text: [stretch(b, use), sum, ...stops.text].join(", "), tip: [...tipHead(stretch(b, use), sum), ...stops.tip], marks: [svg("rect", { class: "over", x: X(b.from), y: T, width: X(b.to) - X(b.from), height: bottom - T })] };
         } };
     } });
 }
@@ -1821,7 +1917,7 @@ function burnLine(u, span) {
     next.push([t, v]);
   }
   const stop = next.at(-1)[0];
-  return { u, name: u.name, since: u.since_ms, ...look(u.name), limit, now, used, past, next, hit, end, stop,
+  return { u, name: u.name, since: u.since_ms, blocks: refusedBy(u).filter(b => b.why === "limit_" + span), ...look(u.name), limit, now, used, past, next, hit, end, stop,
     at: t => t < past[0][0] || t > stop ? null : t <= now ? valueAt(past, t) : valueAt(next, t) };
 }
 // The most a limit counted in a past time, and when. A plugin from before the peaks were sent
@@ -1844,7 +1940,7 @@ function pastLine(p, h, span) {
   // The most it counted from a up to b, for the table.
   const inside = span === "5h" && p.most_5h || used.map((v, i) => Math.max(v, i ? used[i - 1] : 0));
   const most = (a, b) => b <= first ? null : Math.max(...inside.filter((v, i) => from + i * step >= a && from + i * step < b), a <= peak[0] && peak[0] < b ? peak[1] : 0);
-  return { name: p.name, since, ...look(p.name), limit: p["limit_" + span] || 0, past, next: [], hit: 0, peak, about, most, reached: reachedIn(p, h), at: t => t < first || t > end ? null : valueAt(past, t) };
+  return { name: p.name, since, refused: refusedBy(p), blocks: refusedBy(p).filter(b => b.why === "limit_" + span), ...look(p.name), limit: p["limit_" + span] || 0, past, next: [], hit: 0, peak, about, most, reached: reachedIn(p, h), at: t => t < first || t > end ? null : valueAt(past, t) };
 }
 // How high it got and when, in words.
 const peakAt = l => moment(l.peak[0], brief, "The highest use in this time", { est: l.about });
@@ -1966,6 +2062,12 @@ function burnChart(lines, span, pct, full, now) {
         const line = { stroke: l.color, "stroke-opacity": fade(l.again) }, end = l.next.at(-1) || l.past.at(-1);
         plot.append(mark(l, svg("path", { d: path(l, l.past) + "L" + X(l.past.at(-1)[0]).toFixed(1) + " " + Y(0) + "L" + X(l.past[0][0]).toFixed(1) + " " + Y(0) + "Z", fill: l.color }), .1),
           mark(l, svg("path", { class: "ln", d: path(l, l.past), ...line })));
+        // Red where the limit refused requests.
+        for (const [from, until] of l.blocks.flatMap(b => b.full)) {
+          const last = l.past.at(-1)[0], a = Math.max(from, l.past[0][0]), z = Math.max(a, Math.min(until, last));
+          if (a > last || until < l.past[0][0]) continue;
+          plot.append(mark(l, svg("path", { class: "ln stopped", d: path(l, [[a, valueAt(l.past, a)], ...l.past.filter(([t]) => t > a && t < z), [z, valueAt(l.past, z)]]) })));
+        }
         if (l.next.length) plot.append(mark(l, svg("path", { class: "ln dash", d: path(l, l.next), ...line })));
         plot.append(mark(l, dot(l, ...(l.peak || l.past.at(-1)))));
         if (l.hit) plot.append(mark(l, dot(l, l.hit, l.limit, "var(--bad)")));
@@ -2000,13 +2102,14 @@ function burnChart(lines, span, pct, full, now) {
           const ahead = now !== null && t > now + MIN, rows = lines.map(l => ({ l, v: l.at(t) }));
           // In the order of the lines at this moment, so a row is found at a glance.
           rows.sort((a, b) => (b.v === null ? -1 : scale(b.l, b.v)) - (a.v === null ? -1 : scale(a.l, a.v)));
+          const stop = (l, t) => { const b = ahead ? null : l.blocks.find(b => b.full.some(([a, z]) => a <= t && t < z)); return b ? " blocked " + blockEnds(b) : ""; };
           const off = now !== null && !lost && Math.abs(t - now) < MIN ? "now" : away(t, serverNow()) + (ahead ? ", " + goingOn(lines) : ""), k = picked();
           return {
-            text: [exact(t), off, ...rows.map(({ l, v }) => l.name + " " + value(l, t) + (pct && v !== null ? ", " + dollars(v) : ""))].join(", "),
+            text: [exact(t), off, ...rows.map(({ l, v }) => l.name + " " + value(l, t) + (pct && v !== null ? ", " + dollars(v) : "") + stop(l, t))].join(", "),
             tip: [...tipHead(exact(t), off), ...rows.map(({ l, v }) => {
               const i = el("i", { className: "swatch" + (ahead ? " dash" : "") });
               i.setAttribute("style", "--k:" + l.color + ";opacity:" + fade(l.again));
-              return el("div", { className: k === l.name ? "me" : "" }, i, el("b", {}, value(l, t)), el("span", {}, (pct && v !== null ? dollars(v) + " " : "") + (alone ? "" : l.name)));
+              return el("div", { className: k === l.name ? "me" : "" }, i, el("b", {}, value(l, t)), el("span", {}, (pct && v !== null ? dollars(v) + " " : "") + (alone ? "" : l.name) + stop(l, t)));
             })],
             marks: [rule("cross", X(t), T, X(t), bottom), ...rows.filter(r => r.v !== null).map(({ l, v }) => dot(l, t, v))],
           };
@@ -2052,7 +2155,7 @@ const burnToggle = (field, value, words, about, draw) => {
   return b;
 };
 const ABOUT_BURN = "Each line adds up what counts toward a person's limit. The dashed part goes on at their current pace. For someone at a limit it shows what comes back while they use nothing. Drag across the chart to zoom in, and double-click to zoom out.";
-const ABOUT_PAST = "Each line is what a limit counted at that moment, against the limit of today. The dot is where it was highest. Drag across the chart to zoom in, and double-click to zoom out.";
+const ABOUT_PAST = "Each line is what a limit counted at that moment, against the limit of today. The dot is where it was highest, and a red part is a time the limit blocked them. Drag across the chart to zoom in, and double-click to zoom out.";
 // h is the answer about a past time. Without it the burn-up is about now.
 function burnUp(users, h) {
   const section = part("burn", el("section", { className: "burn" }));
@@ -2080,23 +2183,26 @@ function burnUp(users, h) {
       ...(lines.some(l => l.limit) ? [key("swatch dash", "--k:var(--bad)", "Limit of today")] : [])) : el("div", { className: "keys" },
       key("swatch", "--k:var(--text)", ...(span === "7d" ? ["Used since ", counted("7 days ago", span), ", at API prices"] : ["Used in the 5 hours before, at API prices"])),
       key("swatch dash", "--k:var(--text)", ...(goingOn(lines) === "without new use" ? ["Without new use"] : ["At the pace of ", span === "7d" ? period("the last 24 hours", DAY, "Their use sets the pace") : period("the last hour", HOUR, "Their use sets the pace")])));
+    if (chart && lines.some(l => l.blocks.some(b => reaches(b, full[0], now ?? full[1])))) keys.append(key("swatch", "--k:var(--bad)", "Blocked"));
     if (chart?.even) keys.append(key("swatch dash", "--k:var(--muted);border-top-style:dotted", "Even pace"));
+    // Every limit that blocked someone, with its name if the numbers beside it are about another one.
+    const stopped = l => Object.entries(DOLLAR_LIMIT).flatMap(([why, name]) => refusedNote(l.refused, [why], full[0], Math.min(full[1], h.now * 1000), { by: why === "limit_" + span ? "" : name + ": " }));
     const left = el("div", {}, chart ? chart.fig : burnRows);
-    if (one && h) left.prepend(el("p", { className: "hint" }, el("b", {}, lines[0].name), " highest ", highest(lines[0]) + cap(lines[0].limit) + ", ", peakAt(lines[0]), ...reachedText(lines[0], span)));
+    if (one && h) left.prepend(el("p", { className: "hint" }, el("b", {}, lines[0].name), " highest ", highest(lines[0]) + cap(lines[0].limit) + ", ", peakAt(lines[0]), ...reachedText(lines[0], span)), ...stopped(lines[0]));
     else if (one) left.prepend(el("p", { className: "hint" }, el("b", {}, lines[0].name), " " + dollars(lines[0].used) + cap(lines[0].limit) + ", ", ...burnText(lines[0], span)));
     if (chart) left.append(keys);
     const panel = el("div", { className: "panel" }, left);
     if (!one) panel.append(cardsOf(lines.map(l => {
       if (h) return { l, bar: l.limit && [l.peak[1] / l.limit, 0], status: reachedText(l, span),
-        text: ["Highest ", el("b", {}, highest(l)), l.limit ? cap(l.limit) : "", el("span", { className: "at" }, peakAt(l))] };
+        text: ["Highest ", el("b", {}, highest(l)), l.limit ? cap(l.limit) : "", el("span", { className: "at" }, peakAt(l)), ...stopped(l)] };
       const last = l.next.at(-1)[1];
       return { l, bar: l.limit && [l.used / l.limit, l.u.blocked_until ? 0 : last / l.limit], status: userStatus(l.u),
         text: [el("b", {}, dollars(l.used)), cap(l.limit), ", ", ...burnText(l, span)] };
     }), chart));
     const out = users.filter(u => !shown.includes(u));
     // Someone without this limit can still have been stopped by the other one.
-    const stopped = u => h ? reachedIn(u, h).map(([span]) => ", reached the " + span + " limit").join("") : "";
-    if (out.length) panel.append(el("p", { className: "idle" }, "Not shown: " + out.map(u => u.name + stopped(u) + (h ? !active.includes(u) ? " (no use)" : u.listed ? " (no " + LIMIT_NAME[span] + ")" : " (removed)" : u.disabled ? " (disabled)" : " (no " + LIMIT_NAME[span] + ")")).join(", ") + "."));
+    const reached = u => h ? reachedIn(u, h).map(([span]) => ", reached the " + span + " limit").join("") : "";
+    if (out.length) panel.append(el("p", { className: "idle" }, "Not shown: " + out.map(u => u.name + reached(u) + (h ? !active.includes(u) ? " (no use)" : u.listed ? " (no " + LIMIT_NAME[span] + ")" : " (removed)" : u.disabled ? " (disabled)" : " (no " + LIMIT_NAME[span] + ")")).join(", ") + "."));
     section.replaceChildren(head, panel);
   });
   draw();
@@ -2453,13 +2559,16 @@ function personRow(u, day, most) {
     const box = el("div", { className: "meter" }, el("span", { className: "mobile" }, counted(label, short)),
       el("b", {}, usd(spend)), el("span", {}, limit ? " " : " · "), limitButton(u, field, short), progress(spend, limit),
       el("span", { className: "mobile" }, requests(n)));
-    if (showFable(u, short)) box.append(fableMeter(u, short, limitButton(u, "fable_" + field, "Fable " + short)));
+    box.append(...refusedLately(u, field));
+    if (showFable(u, short)) box.append(fableMeter(u, short, limitButton(u, "fable_" + field, "Fable " + short)), ...refusedLately(u, "fable_" + field));
     return box;
   }
   const calls = el("div", { className: "metric calls" },
     count(u.requests_5h), el("span", {}, " / "), count(u.requests_7d));
   const live = el("div", { className: "metric" }, el("span", { className: "mobile" }, "Running "), running(u));
   if (u.rpm) live.append(el("div", { className: "models" }, "Max " + u.rpm + "/min"));
+  live.append(...refusedLately(u, "rpm", "max_concurrent"));
+  identity.append(...refusedLately(u, "models", "fable", "disabled"));
   const edit = el("button", { type: "button", className: "edit", fk: u.name + "|edit", textContent: "Edit", ariaLabel: "Edit " + u.name, ariaHasPopup: "dialog",
     onclick: () => editPerson(u.name, "limit_5h", u.name + "|edit") });
   return el("article", { className: "person" + (ui.person === u.name ? " picked" : "") },
@@ -2514,7 +2623,7 @@ function peopleList(users) {
   flag("bad", "at Fable limit", users.filter(u => fableState(u)?.cls === "bad"), (u, now) => " until" + on(u => u.fable_blocked_until)(u, now).slice(1));
   const defaults = el("button", { type: "button", fk: "defaults", textContent: "Defaults", ariaHasPopup: "dialog", onclick: () => editDefaults() });
   const add = el("button", { type: "button", className: "primary", fk: "add", textContent: "+ Add person", ariaHasPopup: "dialog", onclick: addPerson });
-  out.append(el("div", { className: "heading" }, el("h2", {}, "People", el("span", { className: "count" }, count(users.length))), flags,
+  out.append(el("div", { className: "heading" }, el("div", { className: "titled" }, el("h2", {}, "People", el("span", { className: "count" }, count(users.length))), ...(users[0]?.refused_since ? [aboutRefused(users[0].refused_since * 1000)] : [])), flags,
     el("div", { className: "btns" }, defaults, add)), el("div", { id: "newkey" }));
   if (!users.length) return out.append(el("div", { className: "empty" }, "Add a person to create their first key."));
   const days = users.map(u => lastDay([u], "day")), most = chartMax(Math.max(...days.map(d => d.people[0].cost)), true);

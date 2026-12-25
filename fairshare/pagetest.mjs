@@ -2200,3 +2200,103 @@ await run("the tooltip never moves into the page, and works after every redraw",
     }
   }
 });
+
+// ---------- refused requests ----------
+// Refused blocks as the plugin sends them, and the notes the page makes of them.
+const refusedBlock = (reason, from, until, requests = 1) => ({ reason, from: from / 1000, until: until / 1000, requests });
+const notes = node => all(node, n => n.className === "blocked").map(shown);
+const hintOn = (handlers, ids, target) => { handlers.pointerover({ target, pointerType: "mouse" }); return ids.hint.children.map(n => n.text); };
+const noteOf = (node, words) => all(node, n => n.className === "blocked").find(n => shown(n).includes(words)).children[0];
+const marksIn = node => all(drawing(node), n => n.class === "refused");
+const recordedAt = midnightOf(NOON, -30);
+// Three times by the 5-hour limit, one of them still going on, and two of them side by side.
+const bobRefused = [refusedBlock("limit_5h", NOON - 3 * 24 * HR, NOON - 3 * 24 * HR + 90 * MINUTE, 40), refusedBlock("limit_5h", NOON - HR, NOON + 2 * HR, 3), refusedBlock("limit_5h", NOON - 3 * 24 * HR + HR, NOON - 3 * 24 * HR + 2 * HR, 2),
+  refusedBlock("rpm", NOON - 5 * HR, NOON - 5 * HR, 7), refusedBlock("fable_limit_7d", NOON - 30 * HR, NOON - 29 * HR, 5), refusedBlock("models", NOON - 2 * HR, NOON - 2 * HR, 1)];
+const refusedCrew = [burner("alice", { order: 0, since_ms: SINCE, refused_since: recordedAt / 1000 }),
+  burner("bob", { order: 1, since_ms: SINCE, refused_since: recordedAt / 1000, refused: bobRefused, fable: true, fable_spend_7d: 3, fable_limit_7d: 4 })];
+const refusedPast = q => { const h = crewPast(q); h.refused_since = recordedAt / 1000; h.people[0].refused = bobRefused.filter(b => b.from * 1000 < q.to && b.until * 1000 > q.from); return h; };
+const refusedOpts = { ...crewOpts, users: refusedCrew, past: refusedPast };
+
+await run("the people list says beside each limit how often and how long it blocked someone", refusedOpts, async ({ ids, handlers }) => {
+  const [alice, bob] = people(ids), meters = all(bob, n => n.className === "meter");
+  assert(!notes(alice).length, "alice: " + notes(alice));
+  assert(notes(meters[0]).join() === "Blocked 3x, 3h 0m", "5 hours: " + notes(meters[0]));
+  assert(notes(meters[1]).join() === "Blocked 1x, 1h 0m", "Fable, 7 days: " + notes(meters[1]));
+  assert(notes(bob.find(n => n.className === "metric")).join() === "Refused 1x" && notes(bob.find(n => n.className === "identity")).join() === "Refused 1x", "the other reasons: " + notes(bob));
+  const said = hintOn(handlers, ids, noteOf(meters[0], "Blocked"));
+  assert(said[0] === "5-hour limit: 3x, 3h 0m, 45 requests refused" && said.length === 4 && said[1].startsWith(fullDate(NOON - HR) + ", " + hm(NOON - HR) + " to ") && said[1].includes(hm(NOON + 2 * HR)), "the tooltip: " + said.join(" / "));
+  assert(hintOn(handlers, ids, noteOf(bob.find(n => n.className === "identity"), "Refused"))[0] === "Model not allowed: 1x, 1 request refused", "why: " + ids.hint.text);
+  assert(ids.out.find(n => n.ariaLabel === "About refused requests"), "what is counted isn't explained");
+});
+await run("the team's total says how many people were blocked, now and in the past", refusedOpts, async ({ ids, handlers }) => {
+  assert(notes(totals(ids)).join("/") === "Blocked 1x, 1 person/Refused 2x for other reasons", "a day: " + notes(totals(ids)).join("/"));
+  await arrowTo(ids, "span:week");
+  assert(notes(totals(ids))[0] === "Blocked 4x, 1 person" && hintOn(handlers, ids, noteOf(totals(ids), "Blocked"))[0] === "bob: 4x, 4h 0m, 50 requests refused", "a week: " + notes(totals(ids)) + ids.hint.text);
+  await arrowTo(ids, "back");
+  assert(notes(ids.out.find(n => n.className === "totals past")).join() === "Nobody was blocked", "the week before: " + notes(ids.out));
+});
+await run("a time without records of refusals never passes for one without refusals", refusedOpts, async ({ ids }) => {
+  await arrowTo(ids, "span:month"); await arrowTo(ids, "back");
+  const past = () => notes(ids.out.find(n => n.className === "totals past")).join();
+  // The recording began on the last day of this month.
+  assert(past() === "Nobody was blocked since " + dated(recordedAt), "in part: " + past());
+  await arrowTo(ids, "back");
+  assert(past() === "Refused requests weren't recorded yet" && !shown(ids.out).includes("Nobody was"), "before: " + past());
+});
+const refusedSoon = (NOON - 3 * HR) / 1000, soonOnly = p => ({ ...p, refused: p.refused?.filter(b => b.from >= refusedSoon) });
+await run("the team's total says since when it counts, if that is less than the time shown", { ...refusedOpts, users: refusedCrew.map(u => ({ ...soonOnly(u), refused_since: refusedSoon })),
+  past: q => { const h = refusedPast(q); return { ...h, refused_since: refusedSoon, people: h.people.map(soonOnly) }; } }, async ({ ids }) => {
+  assert(notes(totals(ids)).join("/") === "Blocked 1x, 1 person since " + hm(NOON - 3 * HR) + "/Refused 1x for other reasons", notes(totals(ids)).join("/"));
+});
+await run("with an older plugin the page doesn't mention refused requests", crewOpts, async ({ ids }) => {
+  for (const go of [async () => {}, () => arrowTo(ids, "span:week"), () => arrowTo(ids, "back")]) {
+    await go();
+    assert(!notes(ids.out).length && !/[Bb]locked|[Rr]efused/.test(shown(ids.out)) && !marksIn(use(ids)).length, notes(ids.out).join());
+  }
+});
+await run("a teammate sees how often they were blocked, or since when they weren't", { ...mineNow, me: { ...refusedCrew[1], name: "zoe" }, past: refusedPast }, async ({ ids }) => {
+  await signIn(ids, "sk-team-abc");
+  assert(notes(totals(ids)).join("/") === "Blocked 3x in 7 days, 3h 0m/Blocked 1x in 7 days, 1h 0m/Refused 2x in 7 days for other reasons", notes(totals(ids)).join("/"));
+  assert(all(totals(ids), n => n.ariaLabel === "About refused requests").length === 1, "explained once");
+});
+const gapped = { ...refusedBlock("limit_5h", NOON - 10 * HR, NOON - HR, 0), full: [[NOON - 10 * HR, NOON - 9 * HR], [NOON - 90 * MINUTE, NOON - HR]].map(f => f.map(t => t / 1000)) };
+await run("only the time a limit was full counts as blocked, and no requests aren't named", { ...mineNow, me: burner("zoe", { since_ms: SINCE, refused_since: recordedAt / 1000, refused: [gapped] }),
+  past: q => { const h = answersNow(q); h.refused_since = recordedAt / 1000; h.people = [{ ...h.people[0], name: "zoe", refused: [gapped] }]; return h; } }, async ({ ids, handlers }) => {
+  await signIn(ids, "sk-team-abc");
+  assert(notes(totals(ids)).join("/") === "Blocked 1x in 7 days, 1h 30m", notes(totals(ids)).join("/"));
+  assert(hintOn(handlers, ids, noteOf(totals(ids), "Blocked"))[0] === "5-hour limit: 1x, 1h 30m", "the tooltip: " + ids.hint.text);
+  assert(marksIn(use(ids)).length === 2, marksIn(use(ids)).length + " marks");
+  burnButton(ids, "5-hour limit").onclick();
+  assert(all(drawing(burnOf(ids)), n => n.class === "ln stopped").length === 2, "the burn-up");
+});
+for (const [what, since, want] of [["long", recordedAt, "Not blocked in the last 7 days"], ["just", NOON - 3 * HR, "Not blocked since " + hm(NOON - 3 * HR)]])
+  await run("someone without a refusal, recorded for " + what, { ...mineNow, me: burner("zoe", { since_ms: SINCE, refused_since: since / 1000 }) }, async ({ ids }) => {
+    await signIn(ids, "sk-team-abc");
+    assert(notes(totals(ids)).join("/") === want, notes(totals(ids)).join("/"));
+  });
+await run("the charts mark when someone was blocked, and say it", refusedOpts, async ({ ids }) => {
+  const marks = marksIn(use(ids)), red = marks.filter(m => m.fill === "var(--bad)"), from = NOON - 32 * MINUTE - 23 * HR, x = t => 46 + (t - from) / (24 * HR) * (800 - 48);
+  assert(marks.length === 3 && red.length === 1, marks.length + " marks, " + red.length + " red");
+  assert(Math.abs(red[0].x - x(NOON - HR)) < 1 && Math.abs(red[0].width - (x(NOON) - x(NOON - HR))) < 1, "from " + red[0].x + ", " + red[0].width + " wide, and it ends now");
+  const say = "bob, 5-hour limit, " + hm(NOON - HR) + " to " + hm(NOON + 2 * HR) + ", 3 refused";
+  press(use(ids), "End");
+  assert(says(use(ids)).endsWith(say) && shown(tipIn(use(ids))).includes(say), "this hour: " + says(use(ids)));
+  press(use(ids), "ArrowLeft", "ArrowLeft", "ArrowLeft");
+  assert(!says(use(ids)).includes("5-hour limit"), "three hours ago: " + says(use(ids)));
+  const row = people(ids)[1];
+  assert(marksIn(row).length === 3 && !marksIn(people(ids)[0]).length, "the rows: " + marksIn(row).length);
+  press(row, "End");
+  assert(says(row).includes("5-hour limit, " + hm(NOON - HR)) && !says(row).includes("bob"), "bob's row: " + says(row));
+});
+await run("the burn-up is red where its own limit blocked someone", refusedOpts, async ({ ids }) => {
+  const red = () => all(drawing(burnOf(ids)), n => n.class === "ln stopped"), key = () => shown(burnOf(ids).find(n => n.className === "keys")).includes("Blocked");
+  assert(!red().length && !key(), "the 7-day limit blocked nobody");
+  burnButton(ids, "5-hour limit").onclick();
+  assert(red().length === 1 && key(), red().length + " in the last day");
+  press(burnOf(ids), "ArrowLeft");
+  assert(says(burnOf(ids)).includes(" blocked " + fullDate(NOON - HR) + ", " + hm(NOON - HR) + " to "), says(burnOf(ids)));
+  await arrowTo(ids, "span:4h"); await arrowTo(ids, "span:day"); await arrowTo(ids, "back"); await arrowTo(ids, "back"); await arrowTo(ids, "back");
+  assert(red().length === 2 && shown(pickOf(ids, "bob")).endsWith("Blocked 2x, 2h 0m"), "three days ago: " + red().length + ", " + shown(pickOf(ids, "bob")));
+  burnButton(ids, "7-day limit").onclick();
+  assert(!red().length && shown(pickOf(ids, "bob")).endsWith("5-hour limit: blocked 2x, 2h 0m"), "in the other view: " + shown(pickOf(ids, "bob")));
+});

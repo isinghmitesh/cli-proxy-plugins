@@ -67,6 +67,8 @@ type ledger struct {
 	// milliseconds. It covers the whole database once learnNames has read it.
 	first   map[string]int64
 	learned bool
+
+	refused *refusals
 }
 
 const ledgerSchema = `
@@ -154,11 +156,13 @@ func loadLedger(path string, now time.Time) (*ledger, error) {
 			sort.SliceStable(evs, func(i, j int) bool { return evs[i].T < evs[j].T })
 		}
 		l.added = people
+		l.refused = newRefusals(false, now)
 		return l, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("fairshare: open usage database: %w", err)
 	}
+	l.refused = newRefusals(true, now)
 	if l.hour == hourColumn {
 		if l.insert, err = l.db.prepare(insertRequest); err != nil {
 			l.db.close()
@@ -474,6 +478,10 @@ func (l *ledger) close() {
 		return
 	}
 	l.closed = true
+	if l.refused.timer != nil {
+		l.refused.timer.Stop()
+		l.refused.timer = nil
+	}
 	if l.insert != nil {
 		l.insert.close()
 		l.insert = nil

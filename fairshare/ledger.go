@@ -5,11 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -29,6 +32,7 @@ type event struct {
 	Out      int64   `json:"out,omitempty"`
 	CR       int64   `json:"cr,omitempty"`
 	CW       int64   `json:"cw,omitempty"`
+	CW1h     int64   `json:"cw1h,omitempty"` // the part of CW that lasts an hour
 	Provider string  `json:"p,omitempty"`
 	Account  string  `json:"a,omitempty"` // the core's ID for the account that answered
 }
@@ -42,13 +46,27 @@ type event struct {
 // can't take it, so the next load picks it up.
 type ledger struct {
 	path   string // data_file
+	file   string // the database's
 	lines  string
 	db     *sqliteDB // nil without a SQLite library, and once closed
 	insert *sqliteStmt
+	hour   string // SQL for the hour column, 0 if the table couldn't get it
 	closed bool
 	events map[string][]event // by user name, oldest first
 	since  int64              // unix milliseconds, when it started to get every key's requests
 	month  monthCost
+
+	// added is when each name on the people list was last added to it, in unix
+	// milliseconds. It is 0 for those who were on it when 0.20.0 first ran, and
+	// nil before that.
+	added    map[string]int64
+	unsaved  bool // whether saving added failed
+	badMarks bool // whether the database can't keep times
+
+	// first is when the first request under each name finished, in unix
+	// milliseconds. It covers the whole database once learnNames has read it.
+	first   map[string]int64
+	learned bool
 }
 
 const ledgerSchema = `
@@ -63,11 +81,27 @@ CREATE TABLE IF NOT EXISTS requests (
 	cache_read INTEGER NOT NULL,
 	cache_write INTEGER NOT NULL,
 	provider TEXT NOT NULL, -- empty for requests before 0.17.0
-	account TEXT NOT NULL -- the same
+	account TEXT NOT NULL, -- the same
+	cache_write_1h INTEGER -- the part of cache_write that lasts an hour; null for requests before 0.20.0
 );
 CREATE INDEX IF NOT EXISTS requests_at ON requests (at);`
 
-const requestColumns = "at, person, model, cost, input, output, cache_read, cache_write, provider, account"
+// requestColumns are in every version's table. hourColumn came with 0.20.0.
+const (
+	requestColumns = "at, person, model, cost, input, output, cache_read, cache_write, provider, account"
+	hourColumn     = "cache_write_1h"
+)
+
+// addHourColumn adds hourColumn to a table from an older version. Its rows stay
+// as they are, with a null there. The older version can still use the table.
+func addHourColumn(db *sqliteDB) error {
+	has := false
+	err := db.query("PRAGMA table_info(requests)", func(r sqliteRow) { has = has || r.text(1) == hourColumn })
+	if err != nil || has {
+		return err
+	}
+	return db.exec("ALTER TABLE requests ADD COLUMN " + hourColumn + " INTEGER")
+}
 
 // ledgerFiles are the database and the lines file for a data_file, which
 // names either one.
@@ -83,21 +117,27 @@ func ledgerFiles(dataFile string) (db, lines string) {
 
 func loadLedger(path string, now time.Time) (*ledger, error) {
 	dbPath, lines := ledgerFiles(path)
-	l := &ledger{path: path, lines: lines, since: now.UnixMilli()}
+	l := &ledger{path: path, file: dbPath, lines: lines, hour: hourColumn, since: now.UnixMilli(), first: map[string]int64{}}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, fmt.Errorf("fairshare: create data folder: %w", err)
 	}
-	old, err := readLines(lines)
+	old, people, err := readLines(lines)
 	if err != nil {
 		return nil, fmt.Errorf("fairshare: read usage file: %w", err)
 	}
 	cutoff := now.Add(-window7d).UnixMilli()
 	l.db, err = sqliteStore(dbPath, ledgerSchema, func(db *sqliteDB) error {
+		// The limits work without the column, so a full disk must not stop the
+		// plugin.
+		if err := addHourColumn(db); err != nil {
+			fmt.Fprintf(os.Stderr, "fairshare: add a column to the usage database: %v. Requests go to %s until the next start\n", err, lines)
+			l.hour = "0"
+		}
 		if err := importEvents(db, old); err != nil {
 			return err
 		}
 		l.events = map[string][]event{}
-		return db.query("SELECT "+requestColumns+" FROM requests WHERE at >= ? ORDER BY at, id", func(r sqliteRow) {
+		return db.query("SELECT "+requestColumns+", "+l.hour+" FROM requests WHERE at >= ? ORDER BY at, id", func(r sqliteRow) {
 			e := eventOf(r)
 			l.events[e.User] = append(l.events[e.User], e)
 		}, cutoff)
@@ -113,18 +153,29 @@ func loadLedger(path string, now time.Time) (*ledger, error) {
 		for _, evs := range l.events {
 			sort.SliceStable(evs, func(i, j int) bool { return evs[i].T < evs[j].T })
 		}
+		l.added = people
 		return l, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("fairshare: open usage database: %w", err)
 	}
-	if l.insert, err = l.db.prepare(insertRequest); err != nil {
-		l.db.close()
-		return nil, fmt.Errorf("fairshare: open usage database: %w", err)
+	if l.hour == hourColumn {
+		if l.insert, err = l.db.prepare(insertRequest); err != nil {
+			l.db.close()
+			return nil, fmt.Errorf("fairshare: open usage database: %w", err)
+		}
 	}
 	// The limits work without this, so a full disk must not stop the plugin.
-	if err := l.keepSince(); err != nil {
-		fmt.Fprintf(os.Stderr, "fairshare: save when recording every key started: %v. The next start tries again\n", err)
+	err = l.keepSince()
+	if err == nil {
+		err = l.loadPeople()
+	}
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "fairshare: keep times in the usage database: %v. The next start tries again\n", err)
+		l.badMarks = true
+	}
+	if l.added == nil {
+		l.added = people
 	}
 	return l, nil
 }
@@ -152,43 +203,153 @@ func (l *ledger) keepSince() error {
 	return err
 }
 
-const insertRequest = "INSERT INTO requests (" + requestColumns + ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+// peopleLine keeps ledger.added in the lines file. It has no time, so older
+// versions skip it.
+type peopleLine struct {
+	People map[string]int64 `json:"people,omitempty"`
+}
+
+// loadPeople reads the times savePeople saved. Without any, added stays nil.
+func (l *ledger) loadPeople() error {
+	return l.db.query("SELECT name, at FROM marks WHERE name = 'people' OR name LIKE 'person:%'", func(r sqliteRow) {
+		if l.added == nil {
+			l.added = map[string]int64{}
+		}
+		if name, ok := strings.CutPrefix(r.text(0), "person:"); ok {
+			l.added[name] = r.int(1)
+		}
+	})
+}
+
+// savePeople saves added in the marks table, or in the lines file without a
+// SQLite library. The people mark says that the list was saved, even an empty
+// one.
+func (l *ledger) savePeople(now time.Time) error {
+	if l.db == nil {
+		return l.appendLine(peopleLine{l.added})
+	}
+	return l.db.transaction(func() error {
+		if err := l.db.exec("DELETE FROM marks WHERE name LIKE 'person:%'"); err != nil {
+			return err
+		}
+		insert, err := l.db.prepare("INSERT OR IGNORE INTO marks (name, at) VALUES (?, ?)")
+		if err != nil {
+			return err
+		}
+		defer insert.close()
+		err = insert.run("people", now.UnixMilli())
+		for name, at := range l.added {
+			if err == nil {
+				err = insert.run("person:"+name, at)
+			}
+		}
+		return err
+	})
+}
+
+// setPeople follows the people list. The database knows people by name only, so
+// a new person would get the requests of someone who had the name before.
+// Whoever was on the list when 0.20.0 first ran keeps theirs. A name added
+// later starts anew: its limits and reports begin at that moment.
+func (l *ledger) setPeople(users []*user, now time.Time) {
+	added := make(map[string]int64, len(users))
+	for _, u := range users {
+		at, ok := l.added[u.Name]
+		if !ok && l.added != nil {
+			at = now.UnixMilli()
+			// The clock may have been ahead when someone else had the name.
+			if evs := l.events[u.Name]; len(evs) > 0 {
+				at = max(at, evs[len(evs)-1].T)
+			}
+		}
+		added[u.Name] = at
+	}
+	save := l.added == nil || l.unsaved || !maps.Equal(l.added, added)
+	l.added = added
+	for name := range added {
+		l.part(name)
+	}
+	if !save || l.badMarks {
+		return
+	}
+	err := l.savePeople(now)
+	if l.unsaved = err != nil; l.unsaved {
+		fmt.Fprintf(os.Stderr, "fairshare: save when people were added: %v. The next change of the config tries again\n", err)
+	}
+}
+
+// earlier is the name for what someone else did under a name before it was last
+// added to the people list. Nobody on the list can have it, because names have
+// no spaces.
+func earlier(name string) string { return name + " " }
+
+// currentName is the name that an earlier name belongs to. It leaves other
+// names as they are.
+func currentName(name string) string { return strings.TrimSuffix(name, " ") }
+
+// part moves the events from before a name was last added to its earlier name.
+func (l *ledger) part(name string) {
+	if at, ok := l.first[name]; ok && at <= l.added[name] {
+		delete(l.first, name)
+		l.sent(earlier(name), at)
+	}
+	evs := l.events[name]
+	i := sort.Search(len(evs), func(i int) bool { return evs[i].T > l.added[name] })
+	if i == 0 {
+		return
+	}
+	l.events[earlier(name)] = append(l.events[earlier(name)], evs[:i]...)
+	if l.events[name] = evs[i:]; i == len(evs) {
+		delete(l.events, name)
+	}
+}
+
+const insertRequest = "INSERT INTO requests (" + requestColumns + ", " + hourColumn + ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
 
 func (e event) row() []any {
-	return []any{e.T, e.User, e.Model, e.Cost, e.In, e.Out, e.CR, e.CW, e.Provider, e.Account}
+	return []any{e.T, e.User, e.Model, e.Cost, e.In, e.Out, e.CR, e.CW, e.Provider, e.Account, e.CW1h}
 }
 
+// eventOf reads requestColumns and hourColumn.
 func eventOf(r sqliteRow) event {
 	return event{T: r.int(0), User: r.text(1), Model: r.text(2), Cost: r.float(3), In: r.int(4), Out: r.int(5),
-		CR: r.int(6), CW: r.int(7), Provider: r.text(8), Account: r.text(9)}
+		CR: r.int(6), CW: r.int(7), Provider: r.text(8), Account: r.text(9), CW1h: r.int(10)}
 }
 
-// readLines reads a lines file, skipping lines cut short by a crash. A
-// missing file has no events.
-func readLines(path string) ([]event, error) {
+// readLines reads the events in a lines file and the last people line, if it
+// has one. It skips lines cut short by a crash. A missing file has no events.
+func readLines(path string) (evs []event, people map[string]int64, err error) {
 	f, err := os.Open(path)
 	if os.IsNotExist(err) {
-		return nil, nil
+		return nil, nil, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer f.Close()
-	var out []event
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 64*1024), 1024*1024)
 	for sc.Scan() {
-		var e event
-		if json.Unmarshal(sc.Bytes(), &e) == nil && e.T > 0 {
-			out = append(out, e)
+		var line struct {
+			event
+			peopleLine
+		}
+		if json.Unmarshal(sc.Bytes(), &line) != nil {
+			continue
+		}
+		if line.T > 0 {
+			evs = append(evs, line.event)
+		} else if line.People != nil {
+			people = line.People
 		}
 	}
-	return out, sc.Err()
+	return evs, people, sc.Err()
 }
 
 // importEvents adds the events the database doesn't have. It counts equal
 // events, so two identical requests both stay, and importing the same file on
-// every load adds nothing.
+// every load adds nothing. CW1h doesn't count, because a version before 0.20.0
+// may have imported the event without it.
 func importEvents(db *sqliteDB, evs []event) error {
 	if len(evs) == 0 {
 		return nil
@@ -199,22 +360,31 @@ func importEvents(db *sqliteDB, evs []event) error {
 	}
 	return db.transaction(func() error {
 		have := map[event]int{}
-		err := db.query("SELECT "+requestColumns+" FROM requests WHERE at BETWEEN ? AND ?", func(r sqliteRow) {
+		err := db.query("SELECT "+requestColumns+", 0 FROM requests WHERE at BETWEEN ? AND ?", func(r sqliteRow) {
 			have[eventOf(r)]++
 		}, from, to)
 		if err != nil {
 			return err
+		}
+		var missing []event
+		for _, e := range evs {
+			known := e
+			known.CW1h = 0
+			if have[known] > 0 {
+				have[known]--
+				continue
+			}
+			missing = append(missing, e)
+		}
+		if len(missing) == 0 {
+			return nil
 		}
 		insert, err := db.prepare(insertRequest)
 		if err != nil {
 			return err
 		}
 		defer insert.close()
-		for _, e := range evs {
-			if have[e] > 0 {
-				have[e]--
-				continue
-			}
+		for _, e := range missing {
 			if err := insert.run(e.row()...); err != nil {
 				return err
 			}
@@ -223,14 +393,55 @@ func importEvents(db *sqliteDB, evs []event) error {
 	})
 }
 
+// sent keeps the time of a request if it is the first under that name.
+func (l *ledger) sent(name string, at int64) {
+	if first, ok := l.first[name]; !ok || at < first {
+		l.first[name] = at
+	}
+}
+
+// firstRequest is when the first request under any of these names finished, in
+// unix milliseconds. It is 0 if there is none, and nil if the database couldn't
+// be read. Without a database only the last 7 days are left.
+func (l *ledger) firstRequest(names ...string) *int64 {
+	if l.db != nil && !l.learned {
+		return nil
+	}
+	var first int64
+	for _, name := range names {
+		at := l.first[name]
+		if evs := l.events[name]; l.db == nil {
+			at = 0
+			if len(evs) > 0 {
+				at = evs[0].T
+			}
+		}
+		if at > 0 && (first == 0 || at < first) {
+			first = at
+		}
+	}
+	return &first
+}
+
+// names are all names with a request, earlier ones and the empty one included.
+func (l *ledger) names() []string {
+	if l.db == nil {
+		return slices.Collect(maps.Keys(l.events))
+	}
+	return slices.Collect(maps.Keys(l.first))
+}
+
 func (l *ledger) add(e event, now time.Time) error {
+	l.sent(e.User, e.T)
 	evs := append(l.events[e.User], e)
 	if n := len(evs); n > 1 && evs[n-1].T < evs[n-2].T {
+		// In a new list, because a history read may be using this one.
+		evs = slices.Clone(evs)
 		sort.SliceStable(evs, func(i, j int) bool { return evs[i].T < evs[j].T })
 	}
 	l.events[e.User] = evs
 	l.forget(now)
-	if l.db != nil {
+	if l.insert != nil {
 		err := l.insert.run(e.row()...)
 		if err == nil {
 			return nil
@@ -240,8 +451,8 @@ func (l *ledger) add(e event, now time.Time) error {
 	return l.appendLine(e)
 }
 
-func (l *ledger) appendLine(e event) error {
-	line, err := json.Marshal(e)
+func (l *ledger) appendLine(v any) error {
+	line, err := json.Marshal(v)
 	if err != nil {
 		return err
 	}
@@ -263,8 +474,11 @@ func (l *ledger) close() {
 		return
 	}
 	l.closed = true
-	if l.db != nil {
+	if l.insert != nil {
 		l.insert.close()
+		l.insert = nil
+	}
+	if l.db != nil {
 		l.db.close()
 		l.db = nil
 	}
@@ -432,6 +646,7 @@ type modelUse struct {
 	cost            float64
 	requests        int
 	in, read, write int64 // tokens: input, cache reads and cache writes
+	write1h         int64 // the cache writes that last an hour
 	first           int64 // when the oldest request finished, in unix milliseconds
 }
 
@@ -453,6 +668,7 @@ func (l *ledger) perModel(window time.Duration, now time.Time, match func(person
 			m.in += e.In
 			m.read += e.CR
 			m.write += e.CW
+			m.write1h += e.CW1h
 			out[e.Model] = m
 		}
 	}
@@ -501,8 +717,11 @@ func (l *ledger) perAccount(now time.Time) (from int64, list []accountCosts) {
 	return first * hour, list
 }
 
-// monthCost is what the requests of the last 30 days cost.
+// monthCost is what the requests of the last 30 days cost. Its lock lets one
+// report ask the database, and the others wait for that answer. Take it before
+// st, never after.
 type monthCost struct {
+	sync.Mutex
 	asked time.Time // when the database answered
 	cost  float64
 	from  int64 // when the first of them finished, 0 if there is nothing to report
@@ -511,24 +730,31 @@ type monthCost struct {
 // sumRequests is served by the requests_at index.
 const sumRequests = "SELECT total(cost), min(at) FROM requests WHERE at > ? AND at <= ?"
 
-// last30d asks the database at most once a minute, because reports hold the
-// lock that requests wait for.
-func (l *ledger) last30d(now time.Time) monthCost {
-	if l.db == nil {
-		return monthCost{}
+// last30d asks the database at most once a minute. st must not be locked, and
+// l can be nil.
+func (l *ledger) last30d(now time.Time) (cost float64, from int64) {
+	st.Lock()
+	open := l != nil && l.db != nil
+	st.Unlock()
+	if !open {
+		return 0, 0
 	}
-	if age := now.Sub(l.month.asked); age >= 0 && age < time.Minute {
-		return l.month
+	m := &l.month
+	m.Lock()
+	defer m.Unlock()
+	if age := now.Sub(m.asked); age >= 0 && age < time.Minute {
+		return m.cost, m.from
 	}
-	m := monthCost{asked: now}
-	err := l.db.query(sumRequests, func(r sqliteRow) { m.cost, m.from = r.float(0), r.int(1) },
-		now.Add(-30*window24h).UnixMilli(), now.UnixMilli())
+	m.asked, m.cost, m.from = now, 0, 0
+	err := readFile(l.file, func(db *sqliteDB) error {
+		return db.query(sumRequests, func(r sqliteRow) { m.cost, m.from = r.float(0), r.int(1) },
+			now.Add(-30*window24h).UnixMilli(), now.UnixMilli())
+	})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "fairshare: add up the last 30 days: %v\n", err)
-		m = monthCost{asked: now}
+		m.cost, m.from = 0, 0
 	}
-	l.month = m
-	return m
+	return m.cost, m.from
 }
 
 // freesUpAt is when enough old usage of the models match accepts leaves the

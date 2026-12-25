@@ -138,7 +138,7 @@ func TestLimitsAndUsage(t *testing.T) {
 	var b64 []byte
 	json.Unmarshal(raw, &b64)
 	json.Unmarshal(b64, &body)
-	if body["type"] != "error" || !strings.Contains(body["error"].(map[string]any)["message"].(string), "$1.00 of the $1 limit for the last 5 hours") {
+	if body["type"] != "error" || !strings.Contains(body["error"].(map[string]any)["message"].(string), "$1.00 of the $1 limit for the last 5 hours. Usage frees up in 5h, ") {
 		t.Fatalf("body: %s", b64)
 	}
 	// bob has no 5h limit and is unaffected by alice.
@@ -148,6 +148,25 @@ func TestLimitsAndUsage(t *testing.T) {
 	// Native keys are never touched.
 	if r := intercept(t, "owner-native-key", "r4", "claude-opus-5-5"); r["Terminate"] == true {
 		t.Fatalf("native key blocked: %v", r)
+	}
+}
+
+func TestWaitUntil(t *testing.T) {
+	now := time.Date(2026, 12, 24, 22, 31, 20, 0, time.FixedZone("IST", 19800))
+	for wait, want := range map[time.Duration]string{
+		0:                             "1m, Thu 24 Dec 22:32 IST",
+		41 * time.Second:              "1m, Thu 24 Dec 22:33 IST",
+		59*time.Minute + time.Second:  "1h, Thu 24 Dec 23:31 IST",
+		4*time.Hour + 10*time.Minute:  "4h 10m, Fri 25 Dec 02:42 IST",
+		23*time.Hour + 59*time.Minute: "23h 59m, Fri 25 Dec 22:31 IST",
+		23*time.Hour + 59*time.Minute + time.Second: "1d, Fri 25 Dec 22:31 IST",
+		6*window24h + 3*time.Hour:                   "6d 3h, Thu 31 Dec 01:32 IST",
+		6*window24h + 3*time.Hour + time.Second:     "6d 4h, Thu 31 Dec 01:32 IST",
+		window7d - time.Second:                      "7d, Thu 31 Dec 22:32 IST",
+	} {
+		if got := waitUntil(now.Add(wait), now); got != want {
+			t.Errorf("%v: got %q, want %q", wait, got, want)
+		}
 	}
 }
 
@@ -264,12 +283,86 @@ func TestLedgerSurvivesReload(t *testing.T) {
 
 func TestSplitTokens(t *testing.T) {
 	// Anthropic: cache counted separately, total includes it.
-	if in, _, cr, cw := splitTokens("claude", 10, 5, 100, 100, 50, 165); in != 10 || cr != 100 || cw != 50 {
+	if in, _, cr, cw := splitTokens("claude", tokenCounts{InputTokens: 10, OutputTokens: 5, CachedTokens: 100, CacheReadTokens: 100, CacheCreationTokens: 50, TotalTokens: 165}); in != 10 || cr != 100 || cw != 50 {
 		t.Fatalf("claude: %d %d %d", in, cr, cw)
 	}
 	// OpenAI style: cached tokens are part of input.
-	if in, _, cr, _ := splitTokens("codex", 110, 5, 100, 0, 0, 115); in != 10 || cr != 100 {
+	if in, _, cr, _ := splitTokens("codex", tokenCounts{InputTokens: 110, OutputTokens: 5, CachedTokens: 100, TotalTokens: 115}); in != 10 || cr != 100 {
 		t.Fatalf("openai: %d %d", in, cr)
+	}
+}
+
+// Each record is what the core's usage_helpers.go makes of a provider's answer:
+// parseClaudeUsageNode, parseOpenAIStyleUsageNode, parseGeminiFamilyUsageDetail
+// and parseInteractionsUsageDetail. Only Gemini's thinking is apart from the
+// output, and all of them bill it at the output price.
+func TestPricePerProvider(t *testing.T) {
+	setup(t, `prices:
+  - {match: "gemini-4-hydrogen*", input: 1.5, output: 7.5, cache_read: 0.15, cache_write: 1.5}
+  - {match: "claude-own", input: 4, output: 20, cache_read: 0.2}
+`)
+	claude := func(in, out, thinking, read, write int64, hour any) map[string]any {
+		cached := read
+		if cached == 0 {
+			cached = write
+		}
+		return map[string]any{"InputTokens": in, "OutputTokens": out, "ReasoningTokens": thinking, "CachedTokens": cached, "CacheReadTokens": read,
+			"CacheCreationTokens": write, "TotalTokens": in + out + read + write, "CacheCreation1hTokens": hour}
+	}
+	openai := func(in, out, thinking, cached int64) map[string]any {
+		return map[string]any{"InputTokens": in, "OutputTokens": out, "ReasoningTokens": thinking, "CachedTokens": cached, "CacheReadTokens": cached, "TotalTokens": in + out}
+	}
+	gemini := func(in, out, thinking, cached, total int64) map[string]any {
+		return map[string]any{"InputTokens": in, "OutputTokens": out, "ReasoningTokens": thinking, "CachedTokens": cached, "CacheReadTokens": cached, "TotalTokens": total}
+	}
+	for i, tc := range []struct {
+		name, provider, model string
+		detail                map[string]any
+		want                  float64 // millionths of a dollar at list prices
+	}{
+		{"Claude thinks", "claude", "claude-opus-5-5", claude(2_000, 3_000, 1_200, 80_000, 10_000, 0), 2_000*4 + 3_000*20 + 80_000*.2 + 10_000*5},
+		{"Claude, as much thinking as cache", "claude", "claude-opus-5-5", claude(2_000, 3_000, 1_200, 1_200, 0, nil), 2_000*4 + 3_000*20 + 1_200*.2},
+		{"Claude through Copilot, the same", "copilot", "claude-opus-5-5", claude(2_000, 3_000, 1_200, 1_200, 0, nil), 2_000*4 + 3_000*20 + 1_200*.2},
+		{"Claude writes for an hour", "claude", "claude-opus-5-5", claude(100, 10, 0, 0, 100_000, 100_000), 100*4 + 10*20 + 100_000*8},
+		{"Claude writes for both times", "claude", "claude-opus-5-5", claude(100, 10, 0, 5_000, 100_000, 60_000), 100*4 + 10*20 + 5_000*.2 + 40_000*5 + 60_000*8},
+		{"more for an hour than at all", "claude", "claude-opus-5-5", claude(100, 10, 0, 0, 1_000, 5_000), 100*4 + 10*20 + 1_000*8},
+		{"a price with free cache writes", "claude", "claude-own", claude(100, 10, 0, 0, 100_000, 100_000), 100*4 + 10*20},
+		{"another maker's cache for an hour", "claude", "gpt-6.2-sol", claude(100, 10, 0, 0, 100_000, 100_000), 100*2 + 10*10 + 100_000*2.5},
+		{"OpenAI thinks", "codex", "gpt-6.2-sol", openai(50_000, 5_000, 3_000, 40_000), 10_000*2 + 40_000*.1 + 5_000*10},
+		{"OpenAI, as much thinking as cache", "openai-compatibility", "gpt-6.2-sol", openai(50_000, 5_000, 3_000, 3_000), 47_000*2 + 3_000*.1 + 5_000*10},
+		{"OpenAI's API with thinking apart", "xai", "gpt-6.2-sol", gemini(50_000, 5_000, 3_000, 40_000, 58_000), 10_000*2 + 40_000*.1 + 8_000*10},
+		{"Gemini thinks", "gemini", "gemini-4-hydrogen-high", gemini(100_000, 1_000, 6_000, 80_000, 107_000), 20_000*1.5 + 80_000*.15 + 7_000*7.5},
+		{"Gemini thinks more than it had cached", "antigravity", "gemini-4-hydrogen-high", gemini(10_000, 500, 8_000, 4_000, 18_500), 6_000*1.5 + 4_000*.15 + 8_500*7.5},
+		{"Gemini, as much thinking as cache", "vertex", "gemini-4-hydrogen", gemini(10_000, 500, 4_000, 4_000, 14_500), 6_000*1.5 + 4_000*.15 + 4_500*7.5},
+		{"Gemini without cache", "gemini-interactions", "gemini-4-hydrogen", gemini(60_000, 800, 5_000, 0, 65_800), 60_000*1.5 + 5_800*7.5},
+		{"Gemini, a total that doesn't add up", "aistudio", "gemini-4-hydrogen", gemini(60_000, 800, 5_000, 0, 65_900), 60_000*1.5 + 5_800*7.5},
+		{"Gemini, no total", "gemini", "gemini-4-hydrogen", gemini(10_000, 500, 8_000, 4_000, 0), 6_000*1.5 + 4_000*.15 + 8_500*7.5},
+		{"Gemini doesn't think", "gemini", "gemini-4-hydrogen", gemini(10_000, 500, 0, 4_000, 10_500), 6_000*1.5 + 4_000*.15 + 500*7.5},
+	} {
+		call(t, "usage.handle", map[string]any{"RequestID": fmt.Sprint("p", i), "Provider": tc.provider, "Model": tc.model, "APIKey": nativeKey, "Detail": tc.detail})
+		evs := st.led.events[""]
+		if e := evs[len(evs)-1]; len(evs) != i+1 || !near(e.Cost, tc.want/1e6) {
+			t.Errorf("%s: $%.6f, want $%.6f, from %+v", tc.name, e.Cost, tc.want/1e6, e)
+		}
+	}
+}
+
+// A write for an hour costs twice the input price, so it saves less.
+func TestHourWritesInReport(t *testing.T) {
+	setup(t, "")
+	call(t, "usage.handle", map[string]any{"RequestID": "h1", "Provider": "claude", "Model": "claude-opus-5-5", "APIKey": "fairshare:alice", "Detail": map[string]any{
+		"CacheReadTokens": 1_000_000, "CacheCreationTokens": 100_000, "CacheCreation1hTokens": 60_000, "TotalTokens": 1_100_000}})
+	if got := stored(t, st.led); len(got) != 1 || got[0].CW != 100_000 || got[0].CW1h != 60_000 {
+		t.Errorf("stored %+v", got)
+	}
+	got, _ := admin(t)
+	// Reads save $3.80 per million. Writes cost $1 more than input for five
+	// minutes and $4 more for an hour.
+	if want := 3.8 - 0.04*1 - 0.06*4; !near(got.CachingSaved7d, want) || !near(got.Users[0].CachingSaved7d, want) {
+		t.Errorf("saved %v and %v, want %v", got.CachingSaved7d, got.Users[0].CachingSaved7d, want)
+	}
+	if r := got.Rates; r == nil || !near(r.NewPerM, 0.4*5+0.6*8) {
+		t.Errorf("rates: %+v", r)
 	}
 }
 
@@ -811,6 +904,100 @@ func TestUnlistedKeys(t *testing.T) {
 	}
 }
 
+// people changes the running plugin's config to these names. Each has the key
+// aliceKey or bobKey.
+func people(t *testing.T, method string, users ...string) {
+	t.Helper()
+	yml := "price_sync: false\napp_prices_db: off\nlimit_5h: 1\ndata_file: " + st.led.path + "\nusers:\n"
+	for i, name := range users {
+		yml += "  - {name: " + name + ", key: " + []string{aliceKey, bobKey}[i] + "}\n"
+	}
+	if len(users) == 0 {
+		yml += "  []\n"
+	}
+	call(t, method, map[string]any{"config_yaml": []byte(yml), "schema_version": 13})
+	stopPriceSync()
+}
+
+// own is what a teammate gets from the model list.
+func own(t *testing.T, name string) (me teammateReport, raw string) {
+	t.Helper()
+	body, err := base64.StdEncoding.DecodeString(fmt.Sprint(modelList(t, "model_list", principalFor(name), true)["Body"]))
+	if err != nil || json.Unmarshal(body, &me) != nil {
+		t.Fatalf("bad report for %s: %s", name, body)
+	}
+	return me, string(body)
+}
+
+// A new person can get the name of someone who left. Their limits and reports
+// begin when the name was added again, also after a restart and without SQLite.
+// The admin still gets the old requests, as those of someone removed.
+func TestNameUsedAgain(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		sqlite bool
+	}{{"database", true}, {"lines file", false}} {
+		t.Run(tc.name, func(t *testing.T) {
+			if had := hasSQLite(); !had {
+				t.Skip("this system has no SQLite library")
+			}
+			sqliteAvailable = tc.sqlite
+			defer func() { sqliteAvailable = true }()
+			setup(t, "")
+			empty := func(when string) {
+				t.Helper()
+				me, raw := own(t, "alice")
+				if me.Spend7d != 0 || me.Requests7d != 0 || me.Running != 0 || me.Blocked != "" || len(me.ByModel) != 0 || me.CachingSaved7d != 0 ||
+					sumCosts(me.Costs15m)+sumCosts(me.Costs1h)+sumCosts(me.Rolling5h) != 0 || strings.Contains(raw, "opus") {
+					t.Errorf("%s, the new alice gets %s", when, raw)
+				}
+				got, _ := admin(t)
+				if u := got.Users[0]; u.Name != "alice" || u.Requests7d != 0 || math.Round(got.Unlisted.Cost7d*1000) != 1100 || len(got.ByModel) != 1 {
+					t.Errorf("%s, the admin gets %d requests by %s, %+v by nobody and %+v in all", when, u.Requests7d, u.Name, got.Unlisted, got.ByModel)
+				}
+			}
+			start := time.Now()
+			intercept(t, "fairshare:alice", "running", "claude-opus-5-5")
+			cachedUsage(t, "fairshare:alice", "a1", "claude-opus-5-5", 250_000, 500_000, 0) // $1.10 of $1
+			if r := intercept(t, "fairshare:alice", "a2", "claude-opus-5-5"); r["Terminate"] != true {
+				t.Fatal("alice isn't at her limit")
+			}
+			people(t, "plugin.reconfigure", "alice", "bob")
+			if me, _ := own(t, "alice"); !near(me.Spend7d, 1.1) || me.Running != 1 {
+				t.Errorf("a config change took alice's requests: %+v", me)
+			}
+			people(t, "plugin.reconfigure", "bob")
+			time.Sleep(2 * time.Millisecond) // the times are in whole milliseconds
+			people(t, "plugin.reconfigure", "alice")
+			empty("after she is added")
+
+			// The old alice's last request ends now.
+			call(t, "usage.handle", map[string]any{"RequestID": "a3", "Provider": "claude", "Model": "claude-opus-5-5", "APIKey": "fairshare:alice", "RequestedAt": start,
+				"Detail": map[string]any{"InputTokens": 0, "OutputTokens": 1, "TotalTokens": 1}})
+			empty("after an old request ended")
+			for range 2 {
+				call(t, "plugin.shutdown", map[string]any{})
+				people(t, "plugin.register", "alice")
+				empty("after a restart")
+			}
+			if r := intercept(t, "fairshare:alice", "a4", "claude-opus-5-5"); r["Terminate"] == true {
+				t.Errorf("the old alice's use blocks the new one: %v", r)
+			}
+			usage(t, "fairshare:alice", "a4", "claude-haiku-5-5", 1_000_000, 0)
+			call(t, "plugin.shutdown", map[string]any{})
+			people(t, "plugin.register", "alice")
+			if me, raw := own(t, "alice"); me.Spend7d != 0.1 || me.Requests7d != 1 || strings.Contains(raw, "opus") {
+				t.Errorf("the new alice's own request: %s", raw)
+			}
+			if tc.sqlite {
+				if got := stored(t, st.led); len(got) != 3 || got[0].User != "alice" || got[1].User != "" || got[2].User != "alice" {
+					t.Errorf("the database holds %+v", got)
+				}
+			}
+		})
+	}
+}
+
 func TestTeamReport(t *testing.T) {
 	setup(t, "")
 	empty, fields := admin(t)
@@ -833,7 +1020,7 @@ func TestTeamReport(t *testing.T) {
 	cachedUsage(t, "fairshare:alice", "a1", "claude-opus-5-5", 100_000, 800_000, 100_000)
 	cachedUsage(t, nativeKey, "n3", "claude-haiku-5-5", 200_000, 200_000, 0)
 
-	st.led.month = monthCost{} // skip the minute's wait
+	st.led.month.asked = time.Time{} // skip the minute's wait
 	got, fields := admin(t)
 	// New: 100k at $4, 100k at $5 and 200k at $0.10. Reread: 800k at $0.20 and 200k at $0.01.
 	if r := got.Rates; r == nil || r.Requests != 2 || !near(r.NewPerM, 2.3) || !near(r.RereadPerM, 0.162) || !near(r.Rereads, 2.5) ||
@@ -876,8 +1063,8 @@ func TestTeamReport(t *testing.T) {
 		t.Errorf("30 days: %s from %s", fields["cost_30d"], fields["cost_30d_from_ms"])
 	}
 
-	// The teammate's own view has the person's by_model and caching_saved_7d,
-	// and nothing else that the management response has at the top.
+	// The teammate's own view has the person's by_model, caching_saved_7d and
+	// since_ms, and nothing else that the management response has at the top.
 	r := modelList(t, "model_list", "fairshare:alice", true)
 	raw, _ := base64.StdEncoding.DecodeString(fmt.Sprint(r["Body"]))
 	var me teammateReport
@@ -890,7 +1077,7 @@ func TestTeamReport(t *testing.T) {
 		t.Errorf("alice's own view: saved %v", me.CachingSaved7d)
 	}
 	for name := range fields {
-		if name != "by_model" && name != "caching_saved_7d" && mine[name] != nil {
+		if name != "by_model" && name != "caching_saved_7d" && name != "since_ms" && mine[name] != nil {
 			t.Errorf("a teammate gets the team's %s: %s", name, mine[name])
 		}
 	}

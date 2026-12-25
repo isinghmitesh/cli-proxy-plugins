@@ -4,7 +4,7 @@ Fair Share is a [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) plug
 
 Each person has a name and a key. The plugin enforces these limits per person:
 
-- Dollar limits over the last 5 hours and the last 7 days, priced at API list prices from your config, EasyCLIProxyAPI's price table or models.dev.
+- Dollar limits over the last 5 hours and the last 7 days, priced at API list prices from your config, EasyCLIProxyAPI's price table or models.dev. Someone at a limit gets a 429 error that says how long the wait is, such as "Usage frees up in 4h 10m, Fri 25 Dec 02:42 IST."
 - A cap on requests running at once.
 - A cap on requests started per minute.
 - An allowed-models list, written as globs such as `claude-*`.
@@ -58,28 +58,43 @@ Open the usage page at `/v0/resource/plugins/fairshare/usage` on the proxy, for 
 - **Teammates** paste their own key and see their usage against their limits. The page gets their usage from the proxy's model list (`GET /v1/models`), which the core answers only for a key it accepts.
 - **Admins** tick "Admin" and paste the management key. "+ Add person" asks for a name, generates a key and shows it with a Copy button. "API key" under a person's name shows that person's key again, for example when they set up another computer. If their key is turned off, the dialog says it won't work until it is on again. "Edit" in a person's row opens a dialog with that person's 5-hour and 7-day dollar limits, max running requests, requests per minute, Fable switch and Fable limits. The dialog can also turn their key off or remove them. "Defaults" opens the same kind of dialog for everyone's defaults.
 
-To go straight to one person's 5-hour, 7-day or Fable limit, click the limit in their row, for example "of $200". The dialog opens with that box selected. Type the amount, then press Save or Enter. Each box shows the team default under it. An empty box puts the person back on the team default, so later changes to the defaults apply to them again. A number gives them their own limit, even one equal to today's default, and 0 means no limit. Cancel, Escape or the close button discards the changes. A click outside the dialog closes it only if nothing was changed. A wrong value is marked under its box, and a failed save keeps the dialog open with what you typed. Removing someone asks for confirmation inside the dialog. The page doesn't refresh while the dialog is open.
+To go straight to one person's 5-hour, 7-day or Fable limit, click the limit in their row, for example "of $200". The dialog opens with that box selected. Type the amount, then press Save or Enter. Each box shows the team default under it. An empty box puts the person back on the team default, so later changes to the defaults apply to them again. A number gives them their own limit, even one equal to today's default, and 0 means no limit. Cancel, Escape or the close button discards the changes. A click outside the dialog closes it only if nothing was changed. A wrong value is marked under its box, and a failed save keeps the dialog open with what you typed. Removing someone asks for confirmation inside the dialog. If you remove someone and add the name again, that person starts anew, with an empty budget. They don't see the requests from before, and admins still do. The page doesn't refresh while the dialog is open.
 
 Inside the EasyCLIProxyAPI app, the page gets the management key from the app and signs in as admin by itself. In the web Management Center it signs in by itself if you logged in to the panel with "Remember password" on. Without that option the panel keeps the key in memory only and passes nothing to plugin pages, so the page asks for the management key. The panel shows plugin pages in a frame and floats its own buttons over the frame's top corners. Inside a frame, the page leaves 80px at the top for those buttons.
 
-The page opens with the dollars used in the last 5 hours and 7 days, and bars for the dollars used in each local hour of the last 24. Bars under them count the requests completed in each hour. In the people list, admins see a running total for each person on the same dollar scale. Hover, tap or use the arrow keys to read one local hour. The first hour starts at the 24-hour cutoff. The last ends at "now".
+The page opens at now, with a chart of the last 24 hours, one bar for each hour by the clock. For the whole team the big number is the sum of the time shown, and what counts toward everyone's limits stands below it. For one person the big numbers are what counts toward their 5-hour and 7-day limits. The bars are stacked by person, with the requests under them. The bar that isn't over yet is lighter. Hover, tap or use the arrow keys to read a bar and who is in it. Drag across the chart to zoom in. In the people list, admins see a running total for each person on the same dollar scale. Every time on the page shows its full date and time zone on hover, focus or tap, and countdowns go on between reads.
 
-Dollars on the page are what the use would cost at the providers' pay-per-token API prices. The team pays for subscriptions instead, so they aren't money paid. "Caching saved" is what prompt caching took off that price in the last 7 days. The page hides it when writing to the cache cost more than reading from it saved.
+### Going back in time
 
-Under the totals, admins see the last 7 days split by person and by model. "Keys not on the list" are requests by keys that aren't on the people list and by people you removed. The team totals leave them out and give them a line of their own. One person's view shows the split by model only.
+The buttons at the top pick how much time shows: 4 hours, 5 hours, a day, a week or a month. The arrows beside them go back and forward by that much, or by one day with Shift held. Shift with the left or right arrow key does the same anywhere on the page. Click the name of the time to pick a date, which becomes the last day shown. "Back to now" returns to the present. The page can go back to the first recorded request. Days, weeks and months are whole days in your time zone. The page always opens at now. It remembers the length you picked, the person, the limit and the unit in the browser's `localStorage`, also after the tab is closed. Signing out removes the person's name.
+
+A time in the past fills the whole page:
+
+- The total, how it compares with the same length of time before it, and what caching saved. The comparison is missing when that earlier time wasn't recorded in full.
+- The chart, and the split by person and by model. People you removed keep their names.
+- The burn-up, with what the 5-hour or 7-day limit counted at each moment, against today's limits. The cards give each person's highest use and when it was. They say who reached which limit and when, in the view of either limit, and those people come first. In the table each row has the highest use since the row above, for the 7-day limit by the full hour.
+- For a month that was recorded in full, admins see how many times over it would have paid for the subscriptions.
+
+The people list and the model prices are about now, so they don't show in the past. Time before the first record is hatched. Teammates have the same control over their own history, and never see anyone else's.
+
+Dollars on the page are what the use would cost at the providers' pay-per-token API prices. The team pays for subscriptions instead, so they aren't money paid. "Caching saved" is what prompt caching took off that price. The page hides it when writing to the cache cost more than reading from it saved.
+
+Under the chart, admins see the same time split by person and by model. "Keys not on the list" are requests by keys that aren't on the people list. People you removed keep their names there. What counts toward the limits leaves both out and names them apart on a line of their own. One person's view shows the split by model only.
+
+"Toward the 7-day limit" and "Last 7 days" are different sums. The limit counts the last 168 hours. "Last 7 days" is today and the 6 days before it by the calendar.
 
 To compare what the team pays with what it uses, set `subscriptions_per_month`, or fill in "Subscriptions ($ a month)" under "Defaults". The page shows how many times over the last 30 days of use would have paid for the subscriptions. That number needs 30 days in which the plugin recorded every key, so until then the panel shows the use so far and the date it counts from.
 
-Current pace is the dollar cost of requests completed in the last 60 minutes, or $0/hr after 15 minutes without spend. The page estimates when each person will reach their 5-hour limit in local time if they keep spending at that rate. The estimate accounts for older requests leaving the rolling window. The status next to a name gives the first limit that person will reach, 5-hour or 7-day, with the time, such as "5h limit at 13:12". It says "OK" when they are on pace to reach neither and are below 80% of both. One hour of activity tells little about nights and days off, so the 7-day projection in the burn-up chart uses the last 24 hours instead.
+Current pace is the dollar cost of requests completed in the last 60 minutes, or $0/hr after 15 minutes without spend. The page estimates when each person will reach their 5-hour limit in local time if they keep spending at that rate. The estimate accounts for older requests leaving the rolling window. The status next to a name gives the first limit that person will reach, 5-hour or 7-day, with the time, such as "5h limit around 13:12". It says "OK" when they are on pace to reach neither and are below 80% of both. One hour of activity tells little about nights and days off, so the 7-day projection in the burn-up chart uses the last 24 hours instead.
 
-Choose "5h" to see spend and completed requests per 10 minutes over the rolling 5-hour limit window. "4h" gives a closer look at recent requests. Admins can switch "Whole team" to a name to inspect that person's usage. The charts in the people list stay on 24 hours.
+"4h" and "5h" have a bar for every 10 minutes. Admins can switch "Whole team" to a name, and the whole page shows that person's usage, also in the past. The charts in the people list stay on 24 hours.
 
 The burn-up chart draws one line per person against their own limit, like Best Before's weekly chart. Amber starts at 80% and red at the limit. Fair Share's limits roll, so no line ends at a reset:
 
 - "7d" adds up the spend that the 7-day limit counts now, from zero 7 days ago. The dotted line is an even pace that would spend exactly the limit. After "Now", the dashed line is the rolling 7-day total at the pace of the last 24 hours, with old spend dropping out as it passes 7 days.
 - "5h" shows what the 5-hour limit counted at each moment of the last 24 hours, then the next 5 hours at the pace of the last hour.
 
-A dashed line that reaches the limit stops there with a red dot, and the person's card gives the time. Someone already at a limit has no projection. Past percentages use today's limit, even if the limit was different then. "%" compares people with different limits and leaves out anyone without one. "$" shows everyone, and is the only view when nobody has a limit. The first four people in the config get colors and the rest are gray, all with their names on the lines.
+A dashed line that reaches the limit stops there with a red dot, and the person's card gives the time. For someone already at a limit, the dashed line shows what comes back while they use nothing, and their card says how much is free soon. Past percentages use today's limit, even if the limit was different then. "%" compares people with different limits and leaves out anyone without one. "$" shows everyone, and is the only view when nobody has a limit. Eight people have a color of their own, in the order of the config. After that the colors start again, lighter and with square markers. The lines have names, or initials on phones.
 
 Hover, tap or use the arrow keys to read every line at one moment. Click or press Enter to pin it. Drag across the chart to zoom in, and double-click or press "Reset zoom" to go back. The cards under the chart start with whoever reaches a limit first. On phones they scroll sideways. Click one to bring that person's line forward. "Table" shows the same numbers as text. Teammates see their own line only.
 
@@ -88,10 +103,12 @@ Each person's spending bars are green below 80% of a limit, amber from 80%, and 
 The page reads usage by itself every 10 minutes. The timer at the top counts down to the next read, and "Updated 14:32" says when the numbers were read. Signing in, "Refresh" and saving a change read at once and start the 10 minutes again. A read that fails is tried again after a minute, and the last numbers stay on the page. The timer says "Refresh due" while a read has to wait:
 
 - The dialog is open.
-- Someone uses a chart, an explanation or the person picker. They are done when they point somewhere else, or after a minute without moving the mouse or pressing a key there.
+- Someone uses a chart or an explanation. They are done when they point somewhere else, or after a minute without moving the mouse or pressing a key there.
 - The tab is hidden. The page reads when you show it again.
 
-If the page got the management key from the app or the panel, it keeps the last answer in the browser's local storage, next to that key. Switch to another page and come back within the 10 minutes, and it shows those numbers without reading them again. Older numbers show until the new ones arrive. The stored answer has names, account IDs, limits and use, but no keys. The plugin's config does have keys, so the page never stores it and reads it again each time it opens. "Sign out" on the page removes the stored answer. Logging out of the Management Center doesn't: the page removes it when it next opens and finds no key. With a key you typed, the page stores neither the key nor the numbers.
+A time in the past is read once, when you go there. The page keeps the last 24 of them until you leave it or save a change.
+
+If the page got the management key from the app or the panel, it keeps the last answer in the browser's local storage, next to that key. Switch to another page and come back within the 10 minutes, and it shows those numbers without reading them again. Older numbers show until the new ones arrive. The stored answer has names, account IDs, limits and use, but no keys. The plugin's config does have keys, so the page never stores it and reads it again each time it opens. "Sign out" on the page removes the stored answer. Logging out of the Management Center doesn't: the page removes it when it next opens and finds no key. A key you typed stays in the tab's session storage until you close the tab or sign out, and its numbers are never stored.
 
 Set `public_url` to the address teammates use to reach the proxy. The usage page doesn't show it. A team installer can read it with a person's key, as described under [Setting up a teammate's agents](#setting-up-a-teammates-agents).
 
@@ -227,6 +244,10 @@ Limits count dollars at API list prices, in US dollars per million tokens of inp
 
 Only the model makers' own prices count from models.dev: Anthropic, OpenAI, Google, xAI, DeepSeek, MiniMax, Moonshot AI, Z.ai and Mistral. Resellers listed there charge their own prices. Names match without case. A name also matches without a `provider/` prefix, and without effort suffixes such as `-high` or `-thinking`, so `gemini-4-hydrogen-high` takes the price of `gemini-4-hydrogen`. models.dev's long-context tiers are not used. A missing cache price counts as the input price.
 
+Thinking tokens count at the output price. Claude's cache writes that last an hour cost twice the input price, and those that last 5 minutes take the `cache_write` price. A price with `cache_write: 0` makes both kinds free.
+
+**Since version 0.20.0, Gemini's thinking tokens and Claude's one-hour cache writes count at what they really cost.** Gemini reports thinking apart from the output, and earlier versions didn't count it. They also charged one-hour cache writes at the 5-minute price. So people who use Gemini, or Claude with one-hour caching, reach the same dollar limits sooner than before. Raise their limits if you want them to have as much use as they had. Requests from before the update keep their cost.
+
 EasyCLIProxyAPI keeps `usage.db` in `~/Library/Application Support/com.cpa.gui/usage-records/` on a Mac, `%APPDATA%\com.cpa.gui\usage-records\` on Windows and `~/.local/share/com.cpa.gui/usage-records/` on Linux. To read it the plugin loads the SQLite library that comes with the system: `/usr/lib/libsqlite3.dylib`, `libsqlite3.so.0` or `winsqlite3.dll`. Without the app or the library, prices come from the other sources.
 
 A price applies to requests from then on. Past requests keep the cost they were charged. The admin page lists the models used in the last 7 days, by any key, with their prices and sources, and flags any model on the catch-all price. The list starts closed. Click "Model prices" to open it, and the page remembers your choice in that browser. While it's closed, the heading still names any problem: a model without a price, a failed download or an unreadable app table.
@@ -237,6 +258,8 @@ A price applies to requests from then on. Past requests keep the cost they were 
 | --- | --- | --- |
 | `/v0/resource/plugins/fairshare/usage` | none, the page asks for a key | The usage page, the same bytes for every request |
 | `GET /v1/models` with `X-Fairshare-Usage: 1` | the person's key, checked by the core | That person's usage as JSON, plus `setup`: `public_url`, `agy_model` and `agy_models` for a team installer. The response has `X-Fairshare-Usage: 1`. Without the request header, or for a key that isn't a Fair Share key, the core's own model list. |
+| `GET /v1/models` with `X-Fairshare-Usage: from=<s>&to=<s>` | the person's key, checked by the core | That person's [history](#history) for a window of time |
+| `/v0/management/fairshare/history?from=<s>&to=<s>` | management key | Everyone's [history](#history) for a window of time |
 | `/v0/management/fairshare/usage` | management key | Everyone's usage, `prices` (the price sources' state and each model used in the last 7 days with its price and source) and the [team-wide fields](#team-wide-fields) |
 
 The usage page is the plugin's only route under `/v0/resource/plugins/`. The core serves those routes without a key, so the CLIProxyAPI plugin store allows only static pages there.
@@ -253,7 +276,27 @@ Each report includes `fable`, whether the person may use Fable, with `fable_spen
 
 In the management response, `order` is the person's place in the config, starting at 0. The page picks each person's color by it.
 
-Each report includes `by_model`, the person's `cost_7d` and `requests_7d` for each `model` they used in the last 7 days, highest cost first. `caching_saved_7d` is what prompt caching saved them in those 7 days, in dollars at today's prices. It is cache-read tokens times the input price minus the cache-read price, less cache-write tokens times the cache-write price minus the input price. It is negative when writing to the cache cost more than reading from it saved. Neither field is rounded.
+Each report includes `by_model`, the person's `cost_7d` and `requests_7d` for each `model` they used in the last 7 days, highest cost first. `caching_saved_7d` is what prompt caching saved them in those 7 days, in dollars at today's prices. It is cache-read tokens times the input price minus the cache-read price, less cache-write tokens times the cache-write price minus the input price. It is negative when writing to the cache cost more than reading from it saved. Neither field is rounded. Cache writes that last an hour count at twice the input price.
+
+`since_ms` is when the person's first request finished, 0 if there is none. It is absent while the plugin doesn't know. Someone whose name was removed and added again counts from the second time.
+
+### History
+
+`from` and `to` are Unix seconds, at most 32 days apart. A request counts from `from` up to but not including `to`. `to` may be in the future. Buckets after `now` have no cost and no requests, and their `used_5h`, `used_7d` and `most_5h` repeat what the limits count at `now`.
+
+The answer repeats `from` and `to`, and has `now`, `since` (the first request) and `step`, the length of a bucket in seconds: 600 for up to 6 hours, 900 for up to 2 days and 3600 beyond that. Buckets start at `from`. `people` has an entry for each person with a request in the window or in the 7 days before it, with:
+
+- `cost`, `requests`, `caching_saved` and `by_model` for the window.
+- `costs_by_step` and `requests_by_step`, one value for each bucket.
+- `used_5h` and `used_7d`, what each limit counted at the end of each bucket. `used_7d` is absent without a SQLite library.
+- `most_5h`, the most the 5-hour limit counted at any moment inside each bucket.
+- `peak_5h` and `peak_7d`, the most each limit counted at any moment of the window, as `[unix seconds, dollars]`. The time is that of the request that brought it there, or `from` if it was highest when the window began. `peak_7d` is absent without a SQLite library.
+- `limit_5h` and `limit_7d`, the limits of today. Someone who isn't on the list has `listed: false` and no limits. Requests by keys that aren't on the list have an empty `name`.
+- `before`, the cost and requests of the same length of time just before the window. It is absent if that time wasn't recorded in full.
+
+Admins also get `order` for each person, and `before` and `complete_since` for the team. A teammate gets one entry, their own. Without a SQLite library, a window can't start more than 7 days ago.
+
+Errors are JSON with an `error` sentence: HTTP 400 for a bad window, which includes one that starts in the future, and 503 when the database can't be read, while the plugin stops, or when 8 reads by the same person are waiting already. All admins count as one person there. A teammate's error comes with HTTP 200, because the core sets the status of a model list.
 
 ### Team-wide fields
 
@@ -263,12 +306,14 @@ The management response has these fields next to `users`. They count requests by
 | --- | --- |
 | `by_model`, `caching_saved_7d` | The same as in a person's report, for every key together |
 | `unlisted` | `cost_5h`, `cost_7d`, `requests_7d` and `caching_saved_7d` for requests that belong to nobody in `users`: those by keys that aren't on the people list, and those by people you removed |
+| `since_ms` | When the first request by any key finished |
+| `former` | Names in the usage database that aren't on the people list any more |
 | `rates` | Average token prices over the last 7 days: `from_ms`, `requests`, `new_per_m`, `reread_per_m` and `rereads` |
 | `cost_30d`, `cost_30d_from_ms` | The cost of the last 30 days, and when the first request it counts finished |
 | `subscriptions_per_month` | The setting, 0 when it isn't set |
 | `accounts` | Cost per hour for each account: `complete_since_ms`, `hours_from_ms` and `list` |
 
-`rates` averages today's list prices over the tokens the team used. New tokens are input and cache writes. `new_per_m` is dollars per million new tokens, with the input price for input and the cache-write price for cache writes. `reread_per_m` is dollars per million cache-read tokens. `rereads` is the number of cache-read tokens for each new token. `requests` is how many requests the averages cover, and `from_ms` is when the first of them finished. A model is left out if its input, cache-read or cache-write price is the catch-all's guess. The response omits `rates` when there are no new tokens.
+`rates` averages today's list prices over the tokens the team used. New tokens are input and cache writes. `new_per_m` is dollars per million new tokens, with the input price for input, the cache-write price for cache writes and twice the input price for those that last an hour. `reread_per_m` is dollars per million cache-read tokens. `rereads` is the number of cache-read tokens for each new token. `requests` is how many requests the averages cover, and `from_ms` is when the first of them finished. A model is left out if its input, cache-read or cache-write price is the catch-all's guess. The response omits `rates` when there are no new tokens.
 
 The plugin reads `cost_30d` from the database at most once a minute. The response omits both 30-day fields if the system has no SQLite library or nobody sent a request in 30 days.
 
@@ -294,7 +339,7 @@ The plugin uses the Go standard library plus `gopkg.in/yaml.v3`, and the system'
 
 ### Usage history
 
-Fair Share keeps every request in a SQLite database, `usage.db`, and never deletes any. That includes requests by people you later remove and by keys that aren't on the people list. The limits and the page use the last 7 days, which the plugin also holds in memory. Only `cost_30d` reads further back. The `requests` table has one row per request:
+Fair Share keeps every request in a SQLite database, `usage.db`, and never deletes any. That includes requests by people you later remove and by keys that aren't on the people list. The limits and the page use the last 7 days, which the plugin also holds in memory. `cost_30d` and the history read further back, over a connection of their own, so requests don't wait for them. The `requests` table has one row per request:
 
 | Column | Holds |
 |---|---|
@@ -302,9 +347,10 @@ Fair Share keeps every request in a SQLite database, `usage.db`, and never delet
 | `person`, `model` | Who sent it and the model that answered. `person` is empty for a key that isn't on the people list. Fair Share never stores the key or a hash of it. |
 | `cost` | US dollars, at the price when it finished |
 | `input`, `output`, `cache_read`, `cache_write` | Tokens. `input` leaves out both kinds of cache tokens. |
+| `cache_write_1h` | The part of `cache_write` that lasts an hour. Null for requests from before 0.20.0. |
 | `provider`, `account` | The provider and the core's ID for the account that answered. Both are empty for requests from before 0.17.0. |
 
-The `marks` table has one row, `every_key`. Its `at` is when this database started to get every key's requests, in Unix milliseconds.
+The `marks` table keeps moments in Unix milliseconds. `every_key` is when this database started to get every key's requests. `people` is when the list of people was first saved. `person:<name>` is when that name was last added, 0 for everyone who was on the list then.
 
 You can read the database while the core runs. This lists each account's dollars per week, with weeks starting on Monday in UTC:
 

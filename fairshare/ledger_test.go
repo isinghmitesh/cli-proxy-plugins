@@ -2,8 +2,10 @@ package main
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -16,7 +18,7 @@ func stored(t *testing.T, l *ledger) []event {
 		t.Skip("this system has no SQLite library")
 	}
 	var out []event
-	if err := l.db.query("SELECT "+requestColumns+" FROM requests ORDER BY at, id", func(r sqliteRow) { out = append(out, eventOf(r)) }); err != nil {
+	if err := l.db.query("SELECT "+requestColumns+", "+hourColumn+" FROM requests ORDER BY at, id", func(r sqliteRow) { out = append(out, eventOf(r)) }); err != nil {
 		t.Fatal(err)
 	}
 	return out
@@ -135,6 +137,141 @@ func TestLedgerWriteFails(t *testing.T) {
 	}
 }
 
+// The statements of 0.19.0, which people go back to if an update fails.
+const (
+	schema019 = `
+CREATE TABLE IF NOT EXISTS requests (
+	id INTEGER PRIMARY KEY,
+	at INTEGER NOT NULL, -- unix milliseconds
+	person TEXT NOT NULL,
+	model TEXT NOT NULL,
+	cost REAL NOT NULL, -- US dollars
+	input INTEGER NOT NULL, -- tokens, without cache reads and writes
+	output INTEGER NOT NULL,
+	cache_read INTEGER NOT NULL,
+	cache_write INTEGER NOT NULL,
+	provider TEXT NOT NULL, -- empty for requests before 0.17.0
+	account TEXT NOT NULL -- the same
+);
+CREATE INDEX IF NOT EXISTS requests_at ON requests (at);`
+	columns019 = "at, person, model, cost, input, output, cache_read, cache_write, provider, account"
+	insert019  = "INSERT INTO requests (" + columns019 + ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+)
+
+// open019 opens a database as 0.19.0 does and returns its statement for a new
+// request.
+func open019(t *testing.T, path string) (*sqliteDB, *sqliteStmt) {
+	t.Helper()
+	if !hasSQLite() {
+		t.Skip("this system has no SQLite library")
+	}
+	db, err := sqliteStore(path, schema019, func(db *sqliteDB) error {
+		return db.query("SELECT "+columns019+" FROM requests WHERE at >= ? ORDER BY at, id", func(sqliteRow) {}, int64(0))
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	insert, err := db.prepare(insert019)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return db, insert
+}
+
+// An update adds a column to the table. Version 0.19.0 can still use it, also
+// when it has the database open during the update.
+func TestLedgerUpgradeAndBack(t *testing.T) {
+	now := time.Now()
+	path := filepath.Join(t.TempDir(), "usage.db")
+	at := func(minute int64) event {
+		return event{T: now.UnixMilli() - 3600_000 + minute*60_000, User: "alice", Model: "claude-opus-5-5", Cost: float64(minute), CW: 100}
+	}
+	run019 := func(insert *sqliteStmt, e event) {
+		t.Helper()
+		if err := insert.run(e.row()[:10]...); err != nil {
+			t.Fatalf("0.19.0 can't write: %v", err)
+		}
+	}
+	old, insert := open019(t, path)
+	run019(insert, at(1))
+	l := openLedger(t, path, now)
+	run019(insert, at(2))
+	insert.close()
+	old.close()
+	hour := at(3)
+	hour.CW1h = 60
+	if err := l.add(hour, now); err != nil {
+		t.Fatal(err)
+	}
+	l.close()
+
+	old, insert = open019(t, path)
+	run019(insert, at(4))
+	// A line that 0.20.0 wrote while its database was locked. 0.19.0 copies it
+	// without the part it doesn't know, and that must not make it a new request.
+	line := at(5)
+	line.CW1h = 7
+	run019(insert, line)
+	insert.close()
+	old.close()
+	raw, _ := json.Marshal(line)
+	if err := os.WriteFile(filepath.Join(filepath.Dir(path), "usage.jsonl"), append(raw, '\n'), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	want := []event{at(1), at(2), hour, at(4), at(5)}
+	for start := 1; start <= 2; start++ {
+		l = openLedger(t, path, now)
+		if got := stored(t, l); !slices.Equal(got, want) || !slices.Equal(l.events["alice"], want) {
+			t.Errorf("start %d: the database holds %+v and memory %+v, want %+v", start, got, l.events["alice"], want)
+		}
+		l.close()
+	}
+}
+
+// Without room for the new column, the limits still count what is there. New
+// requests wait in the lines file for the next start.
+func TestLedgerWithoutHourColumn(t *testing.T) {
+	now := time.Now()
+	path := filepath.Join(t.TempDir(), "usage.db")
+	old, insert := open019(t, path)
+	first := event{T: now.UnixMilli() - 1, User: "alice", Model: "m", Cost: 1}
+	if err := insert.run(first.row()[:10]...); err != nil {
+		t.Fatal(err)
+	}
+	insert.close()
+	// SQLite doesn't tell these names apart, so the column can't be added.
+	if err := old.exec("ALTER TABLE requests ADD COLUMN CACHE_WRITE_1H INTEGER"); err != nil {
+		t.Fatal(err)
+	}
+	old.close()
+	// Every start reads the file of versions before 0.17.0, which has nothing new.
+	raw, _ := json.Marshal(first)
+	if err := os.WriteFile(filepath.Join(filepath.Dir(path), "usage.jsonl"), append(raw, '\n'), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	l := openLedger(t, path, now)
+	second := event{T: now.UnixMilli(), User: "alice", Model: "m", Cost: 2, CW: 9, CW1h: 5}
+	if err := l.add(second, now); err != nil {
+		t.Fatal(err)
+	}
+	if cost, n := l.spend("alice", window7d, now); cost != 3 || n != 2 {
+		t.Errorf("the limits count %d requests and $%v, want 2 and $3", n, cost)
+	}
+	h := historyRead{window: window{first.T, first.T + 1}, end: first.T + 1, width: 600_000, steps: 1, everyone: true, file: l.file, hour: l.hour,
+		costs: map[string]*personCosts{}, models: map[string]map[string]modelUse{}, previous: map[string]bucket{}}
+	h.start = first.T - window7d.Milliseconds()
+	if failed := h.read(); failed != nil || h.models["alice"]["m"].cost != 1 {
+		t.Errorf("history: %+v from %+v", failed, h.models)
+	}
+	if err := l.db.exec("ALTER TABLE requests RENAME COLUMN CACHE_WRITE_1H TO other"); err != nil {
+		t.Fatal(err)
+	}
+	l.close()
+	if got := stored(t, openLedger(t, path, now)); !slices.Equal(got, []event{first, second}) {
+		t.Errorf("the next start has %+v", got)
+	}
+}
+
 // A damaged database is renamed, never deleted, and usage starts again.
 func TestLedgerDamagedDatabase(t *testing.T) {
 	now := time.Now()
@@ -207,6 +344,19 @@ func TestUsageStored(t *testing.T) {
 	}
 }
 
+// Switching the plugin off calls only the C function, and the core loads
+// another copy when it is switched on. The first copy must let go of the files.
+func TestCoreShutdownClosesTheDatabase(t *testing.T) {
+	setup(t, "")
+	if st.led.db == nil {
+		t.Skip("this system has no SQLite library")
+	}
+	cliproxyPluginShutdown()
+	if !st.led.closed || st.led.db != nil {
+		t.Error("the database is still open")
+	}
+}
+
 // The database keeps the time it started to get every key's requests, so a
 // restart doesn't move it.
 func TestLedgerSince(t *testing.T) {
@@ -233,6 +383,71 @@ func TestLedgerSince(t *testing.T) {
 	}
 }
 
+// The times of the people list: 0 for those who are on it when this version
+// first runs, then the moment for each name that is added. A removed name loses
+// its time, also when it was removed while the plugin didn't run.
+func TestLedgerPeople(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "usage.db")
+	list := func(names ...string) (users []*user) {
+		for _, name := range names {
+			users = append(users, &user{Name: name})
+		}
+		return users
+	}
+	check := func(l *ledger, want map[string]int64) {
+		t.Helper()
+		if !maps.Equal(l.added, want) {
+			t.Errorf("got %v, want %v", l.added, want)
+		}
+	}
+	at := func(ms int64) time.Time { return time.UnixMilli(ms) }
+	l := openLedger(t, path, at(1))
+	stored(t, l)
+	if l.setPeople(nil, at(1)); l.added == nil {
+		t.Error("an empty list isn't remembered")
+	}
+	l.close()
+	l = openLedger(t, path, at(2))
+	l.setPeople(list("ann", "bob", "people"), at(2))
+	check(l, map[string]int64{"ann": 2, "bob": 2, "people": 2})
+	l.setPeople(list("bob", "people"), at(3))
+	l.setPeople(list("bob", "ann", "people"), at(4))
+	check(l, map[string]int64{"ann": 4, "bob": 2, "people": 2})
+	l.close()
+	l = openLedger(t, path, at(5))
+	check(l, map[string]int64{"ann": 4, "bob": 2, "people": 2})
+	l.setPeople(list("bob"), at(5))
+	l.close()
+	l = openLedger(t, path, at(6))
+	l.setPeople(list("ann", "bob"), at(6))
+	check(l, map[string]int64{"ann": 6, "bob": 2})
+
+	// The clock was ahead when the old ann sent her last request.
+	if err := l.add(event{T: 100, User: "ann", Model: "m"}, at(100)); err != nil {
+		t.Fatal(err)
+	}
+	l.setPeople(list("bob"), at(7))
+	l.setPeople(list("ann", "bob"), at(7))
+	check(l, map[string]int64{"ann": 100, "bob": 2})
+	if len(l.events["ann"]) != 0 || len(l.events[earlier("ann")]) != 1 {
+		t.Errorf("the new ann has %+v", l.events)
+	}
+
+	// Without a place to save them, everyone keeps their requests.
+	if err := l.db.exec("DROP TABLE marks; CREATE VIEW marks AS SELECT 'every_key' AS name, 1 AS at"); err != nil {
+		t.Fatal(err)
+	}
+	l.setPeople(list("ann", "bob", "cid"), at(107))
+	check(l, map[string]int64{"ann": 100, "bob": 2, "cid": 107})
+	if !l.unsaved {
+		t.Error("a failed save isn't tried again")
+	}
+	l.close()
+	l = openLedger(t, path, at(108))
+	l.setPeople(list("ann", "bob"), at(108))
+	check(l, map[string]int64{"ann": 0, "bob": 0})
+}
+
 // Requests without a person survive the lines file too.
 func TestLinesFileKeepsUnlisted(t *testing.T) {
 	if !hasSQLite() {
@@ -246,7 +461,7 @@ func TestLinesFileKeepsUnlisted(t *testing.T) {
 	if err := openLedger(t, path, now).add(e, now); err != nil {
 		t.Fatal(err)
 	}
-	if l := openLedger(t, path, now); len(l.events[""]) != 1 || l.events[""][0] != e || l.last30d(now).from != 0 {
+	if l := openLedger(t, path, now); len(l.events[""]) != 1 || l.events[""][0] != e || month30(l, now).from != 0 {
 		t.Errorf("without SQLite: %+v", l.events)
 	}
 	sqliteAvailable = true
@@ -259,11 +474,21 @@ func TestLinesFileKeepsUnlisted(t *testing.T) {
 	}
 }
 
+type sum30 struct {
+	cost float64
+	from int64
+}
+
+func month30(l *ledger, now time.Time) (m sum30) {
+	m.cost, m.from = l.last30d(now)
+	return m
+}
+
 func TestLast30Days(t *testing.T) {
 	now := time.Now()
 	l := openLedger(t, filepath.Join(t.TempDir(), "usage.db"), now)
 	stored(t, l)
-	if m := l.last30d(now); m.from != 0 {
+	if m := month30(l, now); m.from != 0 {
 		t.Errorf("without requests: %+v", m)
 	}
 	add := func(ago time.Duration, person string, cost float64) int64 {
@@ -277,10 +502,10 @@ func TestLast30Days(t *testing.T) {
 	add(31*window24h, "alice", 100)
 	first := add(29*window24h, "", 2)
 	add(time.Hour, "alice", 3)
-	if m := l.last30d(now.Add(59 * time.Second)); m.from != 0 {
+	if m := month30(l, now.Add(59*time.Second)); m.from != 0 {
 		t.Errorf("the database was asked twice within a minute: %+v", m)
 	}
-	if m := l.last30d(now.Add(time.Minute)); m.cost != 5 || m.from != first {
+	if m := month30(l, now.Add(time.Minute)); m.cost != 5 || m.from != first {
 		t.Errorf("got %+v, want 5 dollars from %d", m, first)
 	}
 	plan := ""

@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -143,8 +144,10 @@ func configure(body []byte) ([]byte, error) {
 	if err := use(cfg, schema); err != nil {
 		return nil, err
 	}
-	// Without the lock: after a failed update this version still checks keys, and
-	// reading the app's prices takes 2 seconds while its database is locked.
+	// Without the lock: after a failed update this version still checks keys,
+	// going through the whole database takes a while, and reading the app's
+	// prices takes 2 seconds while its database is locked.
+	learnNames()
 	startPriceSync(cfg.pricing)
 	return okEnvelope(registration(schema))
 }
@@ -160,6 +163,13 @@ func use(cfg *parsedConfig, schema uint32) error {
 		}
 		st.led.close()
 		st.led = led
+	}
+	st.led.setPeople(cfg.users, time.Now())
+	// A request still runs for the person who had the name when it started.
+	for id, a := range st.active {
+		if a.start.UnixMilli() <= st.led.added[a.user] {
+			st.active[id] = activeRequest{earlier(a.user), a.start}
+		}
 	}
 	st.cfg = cfg
 	st.byScope = map[string]*user{}
@@ -367,8 +377,8 @@ func interceptBefore(body []byte) ([]byte, error) {
 					what, other = " Fable", " Other models still work."
 				}
 				return reject(req.SourceFormat, http.StatusTooManyRequests, "rate_limit_error", w.code,
-					fmt.Sprintf("fairshare: %s has used $%.2f of the $%s%s limit for the last %s. Usage frees up from %s.%s",
-						u.Name, used, money(w.limit), what, w.label, at.Local().Format("Mon 15:04 MST"), other), max(wait, 1), false)
+					fmt.Sprintf("fairshare: %s has used $%.2f of the $%s%s limit for the last %s. Usage frees up in %s.%s",
+						u.Name, used, money(w.limit), what, w.label, waitUntil(at.Local(), now), other), max(wait, 1), false)
 			}
 		}
 	}
@@ -410,6 +420,9 @@ func interceptBefore(body []byte) ([]byte, error) {
 // checks the person's key before it builds that response, so a teammate's usage
 // is served on a key-checked API route. Plugin resource routes are public, and
 // management routes need the management key, which teammates don't have.
+//
+// from=<unix s>&to=<unix s> asks for that window, any other value for the
+// usage now. The core passes on no query string.
 const usageHeader = "X-Fairshare-Usage"
 
 // modelListPrefix starts every model-list response the core hands to
@@ -442,26 +455,27 @@ func interceptResponse(body []byte) ([]byte, error) {
 	if err := json.Unmarshal(body, &req); err != nil {
 		return nil, err
 	}
-	if req.RequestHeaders.Get(usageHeader) == "" {
+	asked := req.RequestHeaders.Get(usageHeader)
+	if asked == "" {
 		return pass()
 	}
 	scope, _ := req.Metadata["caller_scope"].(string)
-	now := time.Now()
-	st.Lock()
-	var u *user
-	var r teammateReport
-	if st.cfg != nil {
-		u = st.byScope[scope]
+	var answer any
+	if q, _ := url.ParseQuery(asked); q.Has("from") || q.Has("to") {
+		h, failed := ownHistory(scope, q)
+		switch {
+		case failed != nil: // an interceptor can't set the status
+			answer = map[string]string{"error": failed.text}
+		case h != nil:
+			answer = h
+		}
+	} else if r := ownUsage(scope); r != nil {
+		answer = r
 	}
-	if u != nil {
-		c := st.cfg.cfg
-		r = teammateReport{reportFor(u, now), setupSettings{strings.TrimRight(strings.TrimSpace(c.PublicURL), "/"), c.AgyModel, c.AgyModels}}
-	}
-	st.Unlock()
-	if u == nil {
+	if answer == nil {
 		return pass()
 	}
-	raw, err := json.Marshal(r)
+	raw, err := json.Marshal(answer)
 	if err != nil {
 		return nil, err
 	}
@@ -471,7 +485,34 @@ func interceptResponse(body []byte) ([]byte, error) {
 	return okEnvelope(map[string]any{"Headers": h, "Body": raw})
 }
 
+// ownUsage is a teammate's usage now, nil for a key that isn't a teammate's.
+func ownUsage(scope string) *teammateReport {
+	st.Lock()
+	defer st.Unlock()
+	u := st.byScope[scope]
+	if u == nil || st.cfg == nil {
+		return nil
+	}
+	c := st.cfg.cfg
+	return &teammateReport{reportFor(u, time.Now()), setupSettings{strings.TrimRight(strings.TrimSpace(c.PublicURL), "/"), c.AgyModel, c.AgyModels}}
+}
+
 func money(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) }
+
+// waitUntil says how long it is until at, and its date: "4h 10m, Fri 25 Dec
+// 02:42 IST". People read it in other time zones than this computer's, where
+// only the first half is right. Both are rounded up, so nobody tries too early.
+func waitUntil(at, now time.Time) string {
+	m := max(int(math.Ceil(at.Sub(now).Minutes())), 1)
+	wait := fmt.Sprintf("%dm", m)
+	if h := m / 60; h >= 24 {
+		h = (m + 59) / 60
+		wait = strings.TrimSuffix(fmt.Sprintf("%dd %dh", h/24, h%24), " 0h")
+	} else if h > 0 {
+		wait = strings.TrimSuffix(fmt.Sprintf("%dh %dm", h, m%60), " 0m")
+	}
+	return wait + ", " + at.Add(time.Minute-1).Truncate(time.Minute).Format("Mon 2 Jan 15:04 MST")
+}
 
 // reject ends the request with an error in the client's own API format.
 func reject(format string, status int, typ, code, msg string, retryAfter int, shouldRetry bool) ([]byte, error) {
@@ -525,14 +566,22 @@ type usageRecord struct {
 	APIKey        string
 	AuthID        string
 	RequestedAt   time.Time
-	Detail        struct {
-		InputTokens         int64
-		OutputTokens        int64
-		CachedTokens        int64
-		CacheReadTokens     int64
-		CacheCreationTokens int64
-		TotalTokens         int64
-	}
+	Detail        tokenCounts
+}
+
+// tokenCounts are what the core read from the provider's answer.
+type tokenCounts struct {
+	InputTokens         int64
+	OutputTokens        int64
+	ReasoningTokens     int64
+	CachedTokens        int64
+	CacheReadTokens     int64
+	CacheCreationTokens int64
+	TotalTokens         int64
+
+	// CacheCreation1hTokens is the part of CacheCreationTokens that lasts an
+	// hour. The core sends null when the provider didn't say.
+	CacheCreation1hTokens int64
 }
 
 func handleUsage(body []byte) ([]byte, error) {
@@ -547,9 +596,10 @@ func handleUsage(body []byte) ([]byte, error) {
 		return okEnvelope(struct{}{})
 	}
 	// A key that isn't on the people list is recorded without a person. The
-	// event must never hold the key or anything made from it.
+	// event must never hold the key or anything made from it. A request that
+	// started before its name was last added isn't by the person who has it now.
 	person := ""
-	if u := st.byPrincipl[r.APIKey]; u != nil {
+	if u := st.byPrincipl[r.APIKey]; u != nil && (r.RequestedAt.IsZero() || r.RequestedAt.UnixMilli() >= st.led.added[u.Name]) {
 		person = u.Name
 	}
 	if r.RequestID != "" {
@@ -564,14 +614,15 @@ func handleUsage(body []byte) ([]byte, error) {
 		st.seenUsage[r.RequestID] = now
 	}
 	model := firstNonEmpty(r.Model, r.ResponseModel, r.Alias)
-	in, out, cr, cw := splitTokens(r.Provider, r.Detail.InputTokens, r.Detail.OutputTokens,
-		r.Detail.CachedTokens, r.Detail.CacheReadTokens, r.Detail.CacheCreationTokens, r.Detail.TotalTokens)
+	in, out, cr, cw := splitTokens(r.Provider, r.Detail)
 	if in+out+cr+cw == 0 {
 		return okEnvelope(struct{}{})
 	}
+	hour := min(max(r.Detail.CacheCreation1hTokens, 0), cw)
 	p, _ := priceFor(st.cfg, model)
-	cost := (float64(in)*p.Input + float64(out)*p.Output + float64(cr)*p.CacheRead + float64(cw)*p.CacheWrite) / 1e6
-	e := event{T: now.UnixMilli(), User: person, Model: model, Cost: cost, In: in, Out: out, CR: cr, CW: cw,
+	cost := (float64(in)*p.Input + float64(out)*p.Output + float64(cr)*p.CacheRead +
+		float64(cw-hour)*p.CacheWrite + float64(hour)*p.hourWrite(model)) / 1e6
+	e := event{T: now.UnixMilli(), User: person, Model: model, Cost: cost, In: in, Out: out, CR: cr, CW: cw, CW1h: hour,
 		Provider: r.Provider, Account: r.AuthID}
 	if err := st.led.add(e, now); err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -579,20 +630,28 @@ func handleUsage(body []byte) ([]byte, error) {
 	return okEnvelope(struct{}{})
 }
 
-// splitTokens returns uncached input, output, cache reads and cache writes.
-// Anthropic reports input without cache tokens and a total that adds them;
-// OpenAI-style APIs count cached tokens inside input.
-func splitTokens(provider string, input, output, cached, cacheRead, cacheWrite, total int64) (int64, int64, int64, int64) {
-	if cacheRead == 0 && cacheWrite == 0 && cached > 0 {
-		cacheRead = cached
+// splitTokens returns uncached input, output with thinking, cache reads and
+// cache writes. The core passes on what each provider counts
+// (parseClaudeUsageNode, parseOpenAIStyleUsageNode and
+// parseGeminiFamilyUsageDetail in its usage_helpers.go):
+//   - Anthropic's input leaves out cache tokens, and its total adds them.
+//   - OpenAI-style APIs count cached tokens inside input.
+//   - Gemini does too, and leaves thinking out of output. Its total adds it.
+func splitTokens(provider string, d tokenCounts) (input, output, cacheRead, cacheWrite int64) {
+	input, output, cacheRead, cacheWrite = d.InputTokens, d.OutputTokens, d.CacheReadTokens, d.CacheCreationTokens
+	if cacheRead == 0 && cacheWrite == 0 && d.CachedTokens > 0 {
+		cacheRead = d.CachedTokens
 	}
 	cache := cacheRead + cacheWrite
+	if thinkingApart(provider, d, cache) {
+		output += d.ReasoningTokens
+	}
 	separate := false
 	switch {
 	case cache == 0:
 		separate = true
-	case total > 0:
-		separate = total >= input+output+cache
+	case d.TotalTokens > 0:
+		separate = d.TotalTokens >= input+output+cache
 	default:
 		p := strings.ToLower(provider)
 		separate = strings.Contains(p, "claude") || strings.Contains(p, "anthropic")
@@ -601,6 +660,24 @@ func splitTokens(provider string, input, output, cached, cacheRead, cacheWrite, 
 		input = max(input-cache, 0)
 	}
 	return input, output, cacheRead, cacheWrite
+}
+
+// geminiCounts are in the names of the providers whose answers the core reads
+// the way it reads Gemini's.
+var geminiCounts = []string{"gemini", "vertex", "aistudio", "antigravity", "interactions", "google", "devin"}
+
+// thinkingApart says whether the output leaves thinking out. The total tells.
+// If it fits both ways, as when Anthropic's cache tokens are as many as its
+// thinking, or neither way, the provider's name does.
+func thinkingApart(provider string, d tokenCounts, cache int64) bool {
+	sum := d.InputTokens + d.OutputTokens
+	apart := d.TotalTokens == sum+d.ReasoningTokens
+	inside := d.TotalTokens == sum || d.TotalTokens == sum+cache
+	if apart != inside {
+		return apart
+	}
+	p := strings.ToLower(provider)
+	return slices.ContainsFunc(geminiCounts, func(name string) bool { return strings.Contains(p, name) })
 }
 
 func firstNonEmpty(vs ...string) string {
@@ -653,6 +730,10 @@ type report struct {
 
 	CachingSaved7d float64     `json:"caching_saved_7d"`
 	ByModel        []modelCost `json:"by_model"`
+
+	// SinceMS is when their first request ever finished, 0 without any. A
+	// teammate's own report leaves out what someone else did under the name.
+	SinceMS *int64 `json:"since_ms,omitempty"`
 }
 
 // modelCost is one model's cost and requests over the last 7 days.
@@ -691,6 +772,7 @@ func reportFor(u *user, now time.Time) report {
 	if st.led != nil {
 		used := st.led.perModel(window7d, now, func(person string) bool { return person == u.Name })
 		r.ByModel, r.CachingSaved7d = costsByModel(used), cachingSaved(st.cfg, used)
+		r.SinceMS = st.led.firstRequest(u.Name)
 		r.AsOfMS = now.UnixMilli()
 		r.Costs15m, r.Requests15m = st.led.quarters(u.Name, now)
 		r.Costs1h, _ = st.led.split(u.Name, window7d, time.Hour, now)
@@ -748,11 +830,47 @@ type teamReport struct {
 		HoursFromMS     int64          `json:"hours_from_ms"`
 		List            []accountCosts `json:"list"`
 	} `json:"accounts"`
+	SinceMS *int64   `json:"since_ms,omitempty"` // the first request ever, 0 without any
+	Former  []string `json:"former"`             // names with requests that aren't on the list any more
+}
+
+// usageReport is the management response.
+type usageReport struct {
+	Users  []memberReport `json:"users"`
+	Prices priceStatus    `json:"prices"`
+	teamReport
+}
+
+// teamUsage is everyone's usage now. It starts with the 30-day sum, because
+// that reads the database and must not hold st.
+func teamUsage(now time.Time) usageReport {
+	st.Lock()
+	led := st.led
+	st.Unlock()
+	cost30d, from := led.last30d(now)
+	st.Lock()
+	defer st.Unlock()
+	out := usageReport{Users: []memberReport{}, teamReport: teamReportFor(now)}
+	if from > 0 {
+		out.Cost30d, out.Cost30dFromMS = &cost30d, from
+	}
+	if st.cfg != nil {
+		for i, u := range st.cfg.users {
+			m := memberReport{reportFor(u, now), i}
+			if st.led != nil {
+				m.SinceMS = st.led.firstRequest(u.Name, earlier(u.Name))
+			}
+			out.Users = append(out.Users, m)
+		}
+	}
+	out.Prices = priceReport(now)
+	sort.Slice(out.Users, func(i, j int) bool { return out.Users[i].Spend7d > out.Users[j].Spend7d })
+	return out
 }
 
 // teamReportFor needs st locked.
 func teamReportFor(now time.Time) teamReport {
-	r := teamReport{ByModel: []modelCost{}}
+	r := teamReport{ByModel: []modelCost{}, Former: []string{}}
 	r.Accounts.List = []accountCosts{}
 	if st.cfg == nil || st.led == nil {
 		return r
@@ -777,9 +895,14 @@ func teamReportFor(now time.Time) teamReport {
 	}
 	r.Unlisted.CachingSaved7d = cachingSaved(st.cfg, used)
 
-	if m := st.led.last30d(now); m.from > 0 {
-		r.Cost30d, r.Cost30dFromMS = &m.cost, m.from
+	names := st.led.names()
+	r.SinceMS = st.led.firstRequest(names...)
+	for _, name := range names {
+		if name = currentName(name); name != "" && !listed[name] && !slices.Contains(r.Former, name) {
+			r.Former = append(r.Former, name)
+		}
 	}
+	slices.Sort(r.Former)
 	r.SubscriptionsPerMonth = st.cfg.cfg.SubscriptionsPerMonth
 	r.Accounts.CompleteSinceMS = st.led.since
 	r.Accounts.HoursFromMS, r.Accounts.List = st.led.perAccount(now)
@@ -805,10 +928,11 @@ func registerManagement() ([]byte, error) {
 	return okEnvelope(map[string]any{
 		"routes": []map[string]string{
 			{"Method": "GET", "Path": "fairshare/usage", "Description": "Every team member's usage and limits."},
+			{"Method": "GET", "Path": "fairshare/history", "Description": "Every team member's usage from one unix time to another, 32 days at most."},
 		},
 		// Resource routes are public, so the only one is the page itself, the
 		// same bytes for every request. The data it shows comes from key-checked
-		// routes: /v0/management/fairshare/usage and GET /v1/models.
+		// routes: /v0/management/fairshare/usage and history, and GET /v1/models.
 		"resources": []map[string]string{
 			{"Path": "usage", "Menu": "Fair Share", "Description": "Usage page. Teammates sign in with their key, admins with the management key."},
 		},
@@ -827,25 +951,16 @@ func handleManagement(body []byte) ([]byte, error) {
 	if err := json.Unmarshal(body, &req); err != nil {
 		return nil, err
 	}
-	now := time.Now()
 	path := strings.TrimRight(req.Path, "/")
 	switch {
+	// The core checked the management key before calling us.
 	case strings.HasPrefix(path, "/v0/management/") && strings.HasSuffix(path, "/fairshare/usage"):
-		// The core checked the management key before calling us.
-		st.Lock()
-		out := struct {
-			Users  []memberReport `json:"users"`
-			Prices priceStatus    `json:"prices"`
-			teamReport
-		}{Users: []memberReport{}, teamReport: teamReportFor(now)}
-		if st.cfg != nil {
-			for i, u := range st.cfg.users {
-				out.Users = append(out.Users, memberReport{reportFor(u, now), i})
-			}
+		return jsonResponse(http.StatusOK, teamUsage(time.Now()))
+	case strings.HasPrefix(path, "/v0/management/") && strings.HasSuffix(path, "/fairshare/history"):
+		out, failed := teamHistory(req.Query)
+		if failed != nil {
+			return jsonResponse(failed.status, map[string]string{"error": failed.text})
 		}
-		out.Prices = priceReport(now)
-		st.Unlock()
-		sort.Slice(out.Users, func(i, j int) bool { return out.Users[i].Spend7d > out.Users[j].Spend7d })
 		return jsonResponse(http.StatusOK, out)
 	case strings.HasSuffix(path, "/plugins/"+pluginID+"/usage"):
 		h := http.Header{}

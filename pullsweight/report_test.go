@@ -365,9 +365,9 @@ func TestDeadWeightList(t *testing.T) {
 		r := buildReport(lastDay(now), now)
 		at := func(back time.Duration) int64 { return now.Add(-back).Unix() }
 		want := []deadTool{
-			{"mcp:notion", "notion", search, "search", defSize(search), 2 * defSize(search), 2 * defSize(search), 2, 0, at(20 * day)},
-			{"mcp:notion", "notion", page, "create-page", defSize(page), defSize(page), 2 * defSize(page), 1, 0, at(20 * day)},
-			{"mcp:linear", "linear", find, "find", defSize(find), defSize(find), 2 * defSize(find), 1, at(50*day) / 3600 * 3600, at(50 * day)},
+			{"mcp:notion", "notion", search, "search", defSize(search), 2 * defSize(search), 2 * defSize(search), 2, 0, at(20 * day), ""},
+			{"mcp:notion", "notion", page, "create-page", defSize(page), defSize(page), 2 * defSize(page), 1, 0, at(20 * day), ""},
+			{"mcp:linear", "linear", find, "find", defSize(find), defSize(find), 2 * defSize(find), 1, at(50*day) / 3600 * 3600, at(50 * day), ""},
 		}
 		if got := r.DeadWeight.List; fmt.Sprint(got) != fmt.Sprint(want) {
 			t.Errorf("%s: list %+v\nwant %+v", what, got, want)
@@ -678,7 +678,7 @@ func TestUnseenTools(t *testing.T) {
 	if d.Tools != 1 || len(d.List) != 1 || d.List[0].Key != "NotebookEdit" || d.First != defSize("NotebookEdit") {
 		t.Errorf("dead weight: %+v", d)
 	}
-	if want := (unseen{3, defSize(code, find, "web_search"), defSize(code, find)}); d.Unseen == nil || *d.Unseen != want {
+	if want := (unseen{Tools: 3, First: defSize(code, find, "web_search"), Resent: defSize(code, find)}); d.Unseen == nil || *d.Unseen != want {
 		t.Errorf("unseen %+v, want %+v", d.Unseen, want)
 	}
 	// They have rows, although nobody was offered them today.

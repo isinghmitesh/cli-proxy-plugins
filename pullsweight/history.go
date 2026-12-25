@@ -24,6 +24,7 @@ type history struct {
 	groups  times            // when a plugin or server was, by plainName of its ID
 	offered times            // when an agent first sent a tool's definition, by the tool's name
 	reports map[string]int64 // the first hour that a person's computer reported on
+	apart   map[string]bool  // MCP names without their mcp__ that some agent sent beside the one with it
 }
 
 // times are Unix times by name and person.
@@ -69,7 +70,7 @@ func readHistory(path string, now time.Time) (*history, error) {
 		return nil, err
 	}
 	defer s.close()
-	h := &history{at: now, tools: times{}, groups: times{}, offered: times{}, reports: map[string]int64{}}
+	h := &history{at: now, tools: times{}, groups: times{}, offered: times{}, reports: map[string]int64{}, apart: map[string]bool{}}
 	// Memory has the rest, until the next history is read.
 	old := now.Add(historyAge - memorySpan).Unix()
 	for _, x := range []struct {
@@ -88,6 +89,9 @@ func readHistory(path string, now time.Time) (*history, error) {
 		}, []any{old}},
 		{"SELECT person, min(hour) FROM (SELECT person, hour FROM rtk_commands UNION ALL SELECT person, hour FROM rtk_savings UNION ALL SELECT person, hour FROM ctx_savings) GROUP BY person", func(r sqliteRow) {
 			h.reports[r.text(0)] = r.int(1)
+		}, nil},
+		{"SELECT DISTINCT a.tool FROM toolsets a WHERE a.tool LIKE '%!_!_%' ESCAPE '!' AND a.tool NOT LIKE 'mcp!_!_%' ESCAPE '!' AND EXISTS (SELECT 1 FROM toolsets b WHERE b.id = a.id AND b.tool = 'mcp__' || a.tool)", func(r sqliteRow) {
+			h.apart[r.text(0)] = true
 		}, nil},
 	} {
 		if err := s.query(x.q, x.row, x.args...); err != nil {

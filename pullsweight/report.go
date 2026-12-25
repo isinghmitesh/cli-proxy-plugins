@@ -3,9 +3,7 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"maps"
 	"math"
-	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -107,6 +105,10 @@ type deadWeight struct {
 	// List has these tools, the most bytes first. Tools offered for less than
 	// newFor are neither in it nor in the numbers above.
 	List []deadTool `json:"list,omitzero"`
+	// Part has the definitions that some agents sent for nothing while others
+	// called the tool by its other name. Their bytes are in the numbers above, and
+	// Tools doesn't count them.
+	Part []deadTool `json:"part,omitempty"`
 	// Unseen adds up the tools without a call that aren't in the numbers above,
 	// because the plugin can't be sure that nobody called them.
 	Unseen *unseen `json:"unseen,omitempty"`
@@ -114,6 +116,7 @@ type deadWeight struct {
 
 type unseen struct {
 	Tools  int64 `json:"tools"`
+	Part   int64 `json:"part,omitempty"` // as in deadWeight, and not among Tools
 	First  int64 `json:"first_bytes"`
 	Resent int64 `json:"resent_bytes"`
 }
@@ -127,9 +130,20 @@ type deadTool struct {
 	Defs     int64  `json:"def_bytes"`
 	First    int64  `json:"first_bytes"` // as in Recent
 	Resent   int64  `json:"resent_bytes"`
-	Chats    int64  `json:"chats"`         // chats of these 30 days that carried it
-	LastUsed int64  `json:"last_used"`     // before them, in Unix seconds. 0 for never
-	Offered  int64  `json:"first_offered"` // Unix seconds
+	Chats    int64  `json:"chats"`               // chats of these 30 days that carried it
+	LastUsed int64  `json:"last_used"`           // before them, in Unix seconds. 0 for never
+	Offered  int64  `json:"first_offered"`       // Unix seconds
+	UnusedIn string `json:"unused_in,omitempty"` // as in Recent
+}
+
+// add joins the entry of a tool's other name. The key is the longer one, as in
+// the groups.
+func (x *deadTool) add(o deadTool) {
+	if len(o.Key) > len(x.Key) {
+		x.Key = o.Key
+	}
+	x.Defs, x.LastUsed, x.Offered = max(x.Defs, o.Defs), max(x.LastUsed, o.LastUsed), min(x.Offered, o.Offered)
+	x.First, x.Resent, x.Chats = x.First+o.First, x.Resent+o.Resent, x.Chats+o.Chats
 }
 
 // Recent is what the last 30 days say about a tool, or about a plugin or
@@ -154,6 +168,9 @@ type Recent struct {
 	// Unseen is true without a call that the plugin saw, when an agent whose calls
 	// it can't follow for certain was offered the row. So it isn't idle.
 	Unseen bool `json:"unseen,omitempty"`
+	// UnusedIn has the agents that sent the definition and didn't call the tool,
+	// while others called it by its other name.
+	UnusedIn string `json:"unused_in,omitempty"`
 }
 
 // deniedRow is one tool's calls that one agent didn't run, by reason.
@@ -259,8 +276,11 @@ type toolRow struct {
 	Offered int64  `json:"offered"`
 	Defs    int64  `json:"def_bytes"`
 	// Agent says whose built-in tool this is if another one has the same name
-	// but for upper and lower case, such as Read and read.
+	// but for upper and lower case, such as Read and read. In Names it says who
+	// uses that name.
 	Agent string `json:"agent,omitempty"`
+	// Names has a row for each name of an MCP tool that agents write in two ways.
+	Names []*toolRow `json:"names,omitempty"`
 	maxChats
 	*Recent
 }
@@ -329,10 +349,16 @@ type sheet struct {
 	groups  map[string]*groupRow
 	details map[string]map[string]*detailRow // by table: shell, skills, agents and commands
 	chats   map[string][]chatCount           // what chatsOf found
+	same    func(tool string) string         // a tool's other name, as sameTool gives it
+	both    map[string]*maxCount             // chats that called a tool by either name, by its short one
 }
 
-func newSheet() *sheet {
-	return &sheet{groups: map[string]*groupRow{}, details: map[string]map[string]*detailRow{"shell": {}, "skills": {}, "agents": {}, "commands": {}}, chats: map[string][]chatCount{}}
+// maxCount is a number of chats as a chatCount points to it.
+type maxCount struct{ n, max int64 }
+
+func newSheet(same func(string) string) *sheet {
+	return &sheet{groups: map[string]*groupRow{}, details: map[string]map[string]*detailRow{"shell": {}, "skills": {}, "agents": {}, "commands": {}}, chats: map[string][]chatCount{},
+		same: same, both: map[string]*maxCount{}}
 }
 
 // tool returns the rows of a tool and its group, which it adds if they are new.
@@ -349,6 +375,12 @@ func (s *sheet) tool(r row) (*groupRow, *toolRow) {
 		g.rows[r.Key] = t
 	}
 	return g, t
+}
+
+// has says whether a tool has a row.
+func (s *sheet) has(tool string) bool {
+	r := place(tool, "")
+	return s.groups[r.Group] != nil && s.groups[r.Group].rows[r.Key] != nil
 }
 
 // addCalls adds an hour of calls to one tool to its rows.
@@ -388,6 +420,13 @@ func (s *sheet) chatsOf(key string, total chatCount) []chatCount {
 		out = append(out, total, chatCount{&g.Chats, &g.ChatsMax})
 		if t := g.rows[r.Key]; t != nil {
 			out = append(out, chatCount{&t.Chats, &t.ChatsMax})
+			if g.rows[s.same(tool)] != nil {
+				short := shortName(tool)
+				if s.both[short] == nil {
+					s.both[short] = &maxCount{}
+				}
+				out = append(out, chatCount{&s.both[short].n, &s.both[short].max})
+			}
 		}
 		if table, name := detailKey(tool, detail); table != "" {
 			if x := s.details[table][name]; x != nil {
@@ -431,7 +470,12 @@ func (d *db) report(a *asked) report {
 		return p
 	}
 
-	rows, lastCall := newSheet(), map[string]int64{}
+	// A page older than 0.5.0 gets a row for each name.
+	same := func(string) string { return "" }
+	if w.rng == "" {
+		same = d.sameTool(a.history.apart)
+	}
+	rows, lastCall := newSheet(same), map[string]int64{}
 	perHour, sentPerHour, sent := map[int64]map[string]int64{}, map[int64]map[string]int64{}, map[string]int64{}
 	for k, a := range d.hours {
 		if !w.has(k.Hour) {
@@ -478,6 +522,7 @@ func (d *db) report(a *asked) report {
 	}
 	if w.rng == "" {
 		nameAgents(d, a, rows)
+		joinNames(d, a, rows, out.DeadWeight)
 	}
 	for _, g := range rows.groups {
 		for _, t := range g.rows {
@@ -998,6 +1043,7 @@ func fillRecent(d *db, a *asked, rows *sheet) *deadWeight {
 		}
 	}
 	lastTool, lastGroup := map[string]int64{}, map[string]int64{}
+	lastName := map[string]int64{} // as lastTool, but by the name as the agent writes it
 	requests := int64(0)
 	for _, c := range d.chats {
 		if c.Last < from || (a.person != "" && c.Person != a.person) {
@@ -1012,6 +1058,7 @@ func fillRecent(d *db, a *asked, rows *sheet) *deadWeight {
 			tool, detail, _ := strings.Cut(k, "\x00")
 			t, g := plainName(tool), plainName(place(tool, detail).Group)
 			lastTool[t], lastGroup[g] = max(lastTool[t], u[1]), max(lastGroup[g], u[1])
+			lastName[tool] = max(lastName[tool], u[1])
 		}
 		if c.Toolset != "" {
 			k := sender{c.Toolset, callsByName(c.Client)}
@@ -1066,11 +1113,35 @@ func fillRecent(d *db, a *asked, rows *sheet) *deadWeight {
 		dead.From, dead.List, dead.Unseen = max(from, d.since), []deadTool{}, &unseen{}
 	}
 	added := map[*groupRow]bool{}
-	for name, x := range defs {
+	addRow := func(name string) (*groupRow, *toolRow) {
+		r := place(name, "")
+		isNew := rows.groups[r.Group] == nil
+		g, t := rows.tool(r)
+		if isNew {
+			added[g] = true
+		}
+		return g, t
+	}
+	for name := range defs {
 		if t := a.history.offered.of(name, a.person, earlier); t != 0 {
 			offered(name, t)
 		}
-		r := place(name, "")
+		// A tool that was called by its other name needs the row of that name too,
+		// so that its own can't look unused.
+		other := rows.same(name)
+		if lastName[other] == 0 || lastTool[plainName(name)] != 0 && !rows.has(name) {
+			continue
+		}
+		had, sent := rows.has(other), defs[other]
+		if _, t := addRow(other); sent == nil {
+			t.Recent = &Recent{LastUsed: lastName[other]}
+		} else if !had {
+			t.Defs = sent.bytes
+		}
+	}
+	listed, unseenTools := map[string]int{}, map[string]bool{} // by shortName, because a tool counts once
+	for name, x := range defs {
+		r, other := place(name, ""), rows.same(name)
 		recent := &Recent{LastUsed: lastTool[plainName(name)]}
 		if !forRange {
 			recent.DefFirst, recent.DefResent, recent.Offered = x.first, x.resent, since[name]
@@ -1087,13 +1158,13 @@ func fillRecent(d *db, a *asked, rows *sheet) *deadWeight {
 		}
 		if !forRange {
 			recent.LastUsed = a.history.tools.of(plainName(name), a.person, later)
+			if other != "" && defs[other] == nil && lastName[other] == 0 {
+				// Nobody sends the other name anymore, so it has no row to say this.
+				recent.LastUsed = max(recent.LastUsed, a.history.tools.of(plainName(other), a.person, later))
+			}
 			recent.New = since[name] > a.now.Unix()-newFor
 		}
-		isNew := rows.groups[r.Group] == nil
-		g, t := rows.tool(r)
-		if isNew {
-			added[g] = true
-		}
+		g, t := addRow(name)
 		if t.Defs == 0 {
 			t.Defs = x.bytes
 		}
@@ -1101,31 +1172,55 @@ func fillRecent(d *db, a *asked, rows *sheet) *deadWeight {
 		if recent.New {
 			continue
 		}
+		id := name
+		if other != "" {
+			id = shortName(name)
+		}
 		if !sure {
-			dead.Unseen.Tools++
 			dead.Unseen.First += x.first
 			dead.Unseen.Resent += x.resent
+			if lastName[other] != 0 {
+				dead.Unseen.Part++
+			} else if !unseenTools[id] {
+				unseenTools[id] = true
+				dead.Unseen.Tools++
+			}
 			continue
 		}
-		dead.Tools++
 		dead.Request += x.bytes
 		dead.First += x.first
 		dead.Resent += x.resent
-		if !forRange {
-			dead.List = append(dead.List, deadTool{Group: g.ID, Server: g.Name, Key: t.Key, Name: t.Name, Defs: x.bytes, First: x.first, Resent: x.resent,
-				Chats: x.chats, LastUsed: recent.LastUsed, Offered: recent.Offered})
+		if forRange {
+			dead.Tools++
+			continue
 		}
+		tool := deadTool{Group: g.ID, Server: g.Name, Key: t.Key, Name: t.Name, Defs: x.bytes, First: x.first, Resent: x.resent,
+			Chats: x.chats, LastUsed: recent.LastUsed, Offered: recent.Offered}
+		if lastName[other] != 0 {
+			tool.LastUsed = lastName[other]
+			dead.Part = append(dead.Part, tool)
+			continue
+		}
+		if i, ok := listed[id]; ok {
+			dead.List[i].add(tool)
+			continue
+		}
+		listed[id] = len(dead.List)
+		dead.List = append(dead.List, tool)
 	}
 	if !forRange {
 		// No request carries the unused tools of everyone.
 		dead.Request = (dead.First + dead.Resent + requests/2) / max(requests, 1)
-		sort.Slice(dead.List, func(i, j int) bool {
-			a, b := &dead.List[i], &dead.List[j]
-			if a.First+a.Resent != b.First+b.Resent {
-				return a.First+a.Resent > b.First+b.Resent
-			}
-			return a.Key < b.Key
-		})
+		dead.Tools = int64(len(dead.List))
+		for _, list := range [][]deadTool{dead.List, dead.Part} {
+			sort.Slice(list, func(i, j int) bool {
+				a, b := &list[i], &list[j]
+				if a.First+a.Resent != b.First+b.Resent {
+					return a.First+a.Resent > b.First+b.Resent
+				}
+				return a.Key < b.Key
+			})
+		}
 	}
 
 	for name, x := range defs {
@@ -1167,19 +1262,25 @@ func fillRecent(d *db, a *asked, rows *sheet) *deadWeight {
 }
 
 // nameAgents puts the agent beside built-in tools whose names differ only in
-// case, such as Claude Code's Read and OpenCode's read.
+// case, such as Claude Code's Read and OpenCode's read, and beside both names of
+// an MCP tool.
 func nameAgents(d *db, a *asked, rows *sheet) {
-	g := rows.groups[groupBuiltin]
-	if g == nil {
-		return
-	}
 	same, agents := map[string]string{}, map[string]map[string]bool{} // the agents of each row that has a double
-	for key := range g.rows {
-		l := strings.ToLower(key)
-		if other, ok := same[l]; ok {
-			agents[key], agents[other] = map[string]bool{}, map[string]bool{}
+	double := map[string]*toolRow{}
+	add := func(t *toolRow) { double[t.Key], agents[t.Key] = t, map[string]bool{} }
+	if g := rows.groups[groupBuiltin]; g != nil {
+		for key, t := range g.rows {
+			l := strings.ToLower(key)
+			if other, ok := same[l]; ok {
+				add(t)
+				add(g.rows[other])
+			}
+			same[l] = key
 		}
-		same[l] = key
+	}
+	for _, p := range rows.pairs() {
+		add(p.long)
+		add(p.short)
 	}
 	if len(agents) == 0 {
 		return
@@ -1208,13 +1309,13 @@ func nameAgents(d *db, a *asked, rows *sheet) {
 	}
 	for by := range sets {
 		for _, t := range d.toolsets[by[1]] {
-			if agents[t.Name] != nil && g.rows[t.Name].Calls == 0 {
+			if agents[t.Name] != nil && double[t.Name].Calls == 0 {
 				note(t.Name, by[0])
 			}
 		}
 	}
 	for tool, by := range agents {
-		g.rows[tool].Agent = strings.Join(slices.Sorted(maps.Keys(by)), ", ")
+		double[tool].Agent = agentList(by)
 	}
 }
 

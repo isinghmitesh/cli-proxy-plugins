@@ -5,17 +5,50 @@ import assert from "node:assert/strict";
 const src = fs.readFileSync(process.argv[2], "utf8");
 const js = src.slice(src.indexOf("<script>") + 8, src.indexOf("</script>"));
 
+// Selectors: groups of descendant chains of tags, ids, classes and attributes.
+function matchOne(n, part) {
+  for (const [, mark, name, attr, value] of part.matchAll(/([#.]?)([\w-]+)|\[([\w-]+)(?:="?([^"\]]*)"?)?\]/g)) {
+    if (attr) { const v = n.getAttribute(attr); if (v === null || (value !== undefined && v !== value)) return false; }
+    else if (mark === "#" ? n.id !== name : mark === "." ? !n.has(name) : n.tagName.toLowerCase() !== name) return false;
+  }
+  return true;
+}
+function matches(n, sel) {
+  return sel.split(",").some(group => {
+    const chain = group.trim().split(/\s+/);
+    if (!matchOne(n, chain.pop())) return false;
+    for (let p = n.parent; chain.length && p; p = p.parent) if (matchOne(p, chain.at(-1))) chain.pop();
+    return !chain.length;
+  });
+}
+let doc = null;
 class Node_ {
-  constructor(tag) { this.tagName = tag; this.children = []; this.attrs = {}; this.className = ""; this.hidden = false; this.ownText = ""; this.listeners = {}; this.value = ""; this.style = {}; this.dataset = {}; this.open = false; this.clientWidth = 240; this.offsetWidth = 100; }
-  focus() {}
-  blur() {}
-  append(...kids) { for (const k of kids) this.children.push(typeof k === "string" ? { text: k } : k); }
-  replaceChildren(...kids) { this.children = []; this.append(...kids); }
-  setAttribute(k, v) { this.attrs[k] = String(v); }
-  addEventListener(type, fn) { this.listeners[type] = fn; }
-  getBoundingClientRect() { return { left: 0, width: 240 }; }
+  constructor(tag) { this.tagName = tag; this.children = []; this.attrs = {}; this.className = ""; this.hidden = false; this.ownText = ""; this.listeners = {}; this.value = ""; this.style = {}; this.dataset = {}; this.open = false; this.clientWidth = 240; this.offsetWidth = 100; this.offsetHeight = 40; this.parent = null; }
+  focus() { if (doc.activeElement === this) return; doc.activeElement?.blur(); doc.activeElement = this; this.listeners.focus?.({ target: this }); doc.fire("focusin", { target: this }); }
+  blur() { if (doc.activeElement !== this) return; doc.activeElement = null; this.listeners.blur?.({ target: this }); doc.fire("focusout", { target: this }); }
+  append(...kids) { for (const k of kids) { const n = k instanceof Node_ ? k : { text: String(k) }; if (n.parent) n.parent.children = n.parent.children.filter(c => c !== n); n.parent = this; this.children.push(n); } }
+  replaceChildren(...kids) { for (const c of this.children) c.parent = null; this.children = []; this.ownText = ""; this.append(...kids); }
+  setAttribute(k, v) { this.attrs[k] = String(v); if (k === "class") this.className = String(v); }
+  getAttribute(k) { return k.startsWith("data-") ? this.dataset[k.slice(5)] ?? this.attrs[k] ?? null : this.attrs[k] ?? null; }
+  removeAttribute(k) { delete this.attrs[k]; }
+  addEventListener(type, fn) { const had = this.listeners[type]; this.listeners[type] = had ? e => { had(e); fn(e); } : fn; }
+  getBoundingClientRect() { return { left: 0, right: 240, top: 100, bottom: 120, width: 240 }; }
+  contains(n) { for (; n; n = n.parent) if (n === this) return true; return false; }
+  closest(sel) { for (let n = this; n; n = n.parent) if (matches(n, sel)) return n; return null; }
+  querySelectorAll(sel) { return this.findAll(n => matches(n, sel)); }
+  querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
+  get isConnected() { let n = this; while (n.parent) n = n.parent; return !!n.root; }
   set textContent(v) { this.ownText = String(v); this.children = []; }
-  get textContent() { return [this.ownText, ...this.children.map(c => c.text !== undefined ? c.text : c.textContent)].filter(Boolean).join(" "); }
+  // Elements are a space apart, as they look on the page. A time stands inside its sentence.
+  get textContent() {
+    let out = this.ownText, inline = true;
+    for (const c of this.children) {
+      const s = c.text !== undefined ? c.text : c.textContent, now = c.text !== undefined || c.has("when");
+      if (s) out += (out && !(inline && now) ? " " : "") + s;
+      inline = now;
+    }
+    return out;
+  }
   has(cls) { return this.className.split(" ").includes(cls); }
   findAll(pred, out = []) { for (const c of this.children) { if (c.tagName) { if (pred(c)) out.push(c); c.findAll(pred, out); } } return out; }
   find(cls) { return this.findAll(n => n.has(cls))[0]; }
@@ -25,8 +58,8 @@ class Node_ {
 // page runs the script. at is the browser's clock, and storage replaces both storages.
 function page({ session = {}, local = {}, responses, at = Date.parse(now), storage }) {
   const els = {}, on = {};
-  for (const [id, tag] of [["#signin", "form"], ["#key", "input"], ["#msg", "p"], ["#out", "main"], ["#updated", "span"], ["#refresh", "button"], ["#next", "span"], ["#words", "span"], ["#left", "span"], ["#ring", "circle"]]) els[id] = new Node_(tag);
-  els["#signin"].hidden = els["#refresh"].hidden = els["#next"].hidden = true;
+  for (const [id, tag] of [["#signin", "form"], ["#key", "input"], ["#msg", "p"], ["#out", "main"], ["#updated", "span"], ["#refresh", "button"], ["#next", "span"], ["#words", "span"], ["#left", "span"], ["#ring", "circle"], ["#hint", "div"]]) els[id] = Object.assign(new Node_(tag), { id: id.slice(1), root: true });
+  els["#signin"].hidden = els["#refresh"].hidden = els["#next"].hidden = els["#hint"].hidden = true;
   els["#words"].textContent = src.match(/<span id="words">([^<]*)<\/span>/)[1];
   const calls = [];
   const store = m => storage || { getItem: k => (k in m ? m[k] : null), setItem: (k, v) => { m[k] = String(v); }, removeItem: k => { delete m[k]; } };
@@ -35,8 +68,12 @@ function page({ session = {}, local = {}, responses, at = Date.parse(now), stora
     static now() { return at; }
   }
   let timer, every;
+  const listen = (type, fn) => { const had = on[type]; on[type] = had ? e => { had(e); fn(e); } : fn; };
   const env = {
-    document: { querySelector: s => els[s], createElement: t => new Node_(t), createElementNS: (ns, t) => new Node_(t), documentElement: new Node_("html"), hidden: false, querySelectorAll: () => [], addEventListener: (type, fn) => { on[type] = fn; } },
+    document: doc = { createElement: t => new Node_(t), createElementNS: (ns, t) => new Node_(t), documentElement: new Node_("html"), body: Object.assign(new Node_("body"), { root: true }), hidden: false, activeElement: null,
+      querySelectorAll: s => Object.values(els).flatMap(e => [...(matches(e, s) ? [e] : []), ...e.querySelectorAll(s)]), querySelector: s => els[s] || doc.querySelectorAll(s)[0] || null,
+      addEventListener: listen, fire: (type, e) => on[type]?.(e) },
+    window: { addEventListener: listen, scrollY: 0, scrollTo() {}, scrollBy() {} },
     sessionStorage: store(session), localStorage: store(local), location: { host: "proxy.example:8317" }, navigator: { userAgent: "test-agent" }, Date: Clock,
     setInterval: (fn, ms) => { timer = fn; every = ms; },
     fetch: async (url, opts) => {
@@ -45,12 +82,14 @@ function page({ session = {}, local = {}, responses, at = Date.parse(now), stora
       if (!r) throw new Error("no response queued for " + url);
       if (r.wait) await r.wait;
       if (r.throws) throw new Error(r.throws);
-      return { ok: r.status === 200, status: r.status, json: async () => r.body };
+      // A report read later than the sample's moment is of the moment it was read.
+      const body = r.body && r.body.now === now && at !== Date.parse(now) ? { ...r.body, now: new Date(at).toISOString() } : r.body;
+      return { ok: r.status === 200, status: r.status, json: async () => body };
     },
   };
   new Function(...Object.keys(env), js)(...Object.values(env));
   return {
-    els, calls, out: els["#out"], session, local, every,
+    els, calls, on, out: els["#out"], session, local, every,
     // pass moves the clock on and lets the page's timer run once.
     pass: async s => { at += s * 1000; timer(); await tick(); },
     tab: async hidden => { env.document.hidden = hidden; on.visibilitychange(); await tick(); },
@@ -61,6 +100,8 @@ function page({ session = {}, local = {}, responses, at = Date.parse(now), stora
     asked: () => calls.splice(0).map(c => c.url.includes("/fairshare/") ? "fairshare" : c.url.match(/range=(\w+)/)[1] + (c.url.includes("person=") ? " person" : "")),
     pick: async name => { els["#out"].find("seg").tag("button").find(b => b.textContent === name).listeners.click(); await tick(); },
     person: async id => { const sel = els["#out"].tag("select")[0]; sel.value = id; sel.listeners.change(); await tick(); },
+    // hint is what the tooltip of an element says, by pointing at it.
+    hint: e => { on.pointerover({ target: e, pointerType: "mouse", clientX: 1, clientY: 1 }); const h = els["#hint"], said = h.hidden ? [] : h.children.map(c => c.textContent); on.scroll(); return said; },
     refresh: async () => { els["#refresh"].listeners.click(); await tick(); },
   };
 }
@@ -70,7 +111,12 @@ const tick = () => new Promise(r => setTimeout(r, 0));
 async function test(name, f) {
   for (const zone of ["UTC", "America/New_York", "Asia/Kolkata"]) {
     process.env.TZ = zone;
-    try { await f(); } catch (e) { console.error("FAIL " + name + " (" + zone + ")"); throw e; }
+    try { await f(); } catch (e) {
+      // The others still run, so one run shows all that is wrong.
+      console.error("FAIL " + name + " (" + zone + ")\n" + (e.stack || e).split("\n").filter(l => !l.includes("node:")).slice(0, 14).join("\n"));
+      process.exitCode = 1;
+      return;
+    }
   }
   console.log("PASS " + name);
 }
@@ -119,7 +165,7 @@ await test("signs in with the saved key, sends Fair Share names and the time zon
   assert.equal(p.els["#msg"].textContent, "");
   assert.equal(p.calls.length, 2);
   assert.deepEqual(p.calls[0], { url: "/v0/management/fairshare/usage", auth: "Bearer k1" });
-  assert.match(p.calls[1].url, /^\/v0\/management\/pullsweight\/report\?range=24h&tz=-?\d+&name=alice&name=carol$/);
+  assert.match(p.calls[1].url, /^\/v0\/management\/pullsweight\/report\?from=\d+&to=\d+&range=24h&tz=-?\d+&name=alice&name=carol$/);
   assert(p.els["#signin"].hidden && !p.els["#refresh"].hidden);
   const tiles = p.out.findAll(n => n.has("tile")).map(n => n.textContent);
   assert.deepEqual(tiles, [
@@ -201,7 +247,7 @@ await test("not approved lists each tool, agent and reason, and rtk says who rep
   const rtk = panel(p.out, "rtk");
   assert.match(rtk.find("lede").textContent, /rtk rewrote 30 of 40 shell commands \(75%\) in 2 chats and saved about 125K tokens/);
   assert.match(rtk.textContent, /git 20 0 100%/);
-  assert.match(rtk.find("pop").textContent, /Reports from alice\. No reports from carol\./);
+  assert.match(rtk.find("pop").textContent, /Last reports: alice 30m ago\. No reports from carol\./);
 });
 
 await test("a share under one percent says so instead of 0%", async () => {
@@ -274,7 +320,7 @@ await test("without Fair Share the report still loads, and an empty range says s
   const p = page({ session: { "pullsweight-key": "k1" }, responses: [{ status: 404, body: {} }, { status: 200, body: empty }] });
   await tick();
   assert.equal(p.els["#msg"].textContent, "");
-  assert.match(p.calls[1].url, /report\?range=24h&tz=-?\d+$/);
+  assert.match(p.calls[1].url, /report\?from=\d+&to=\d+&range=24h&tz=-?\d+$/);
   assert.match(p.out.textContent, /No chats yet in the last 24 hours/);
   assert.equal(p.out.tag("select").length, 0);
 });
@@ -297,7 +343,8 @@ await test("the key from EasyCLIProxyAPI signs in by itself, and a network error
   const p = page({ local: { "cli-proxy-auth": JSON.stringify({ state: { managementKey: "app-key" } }) }, responses: [{ throws: "offline" }, { throws: "offline" }] });
   await tick();
   assert.equal(p.calls[0].auth, "Bearer app-key");
-  assert.equal(p.els["#msg"].textContent, "Couldn't load the usage report: offline");
+  assert.match(p.els["#msg"].textContent, /^Couldn't load the usage report: offline\. Next try at \d/);
+  assert.match(p.hint(p.els["#msg"].tag("time")[0]).join(" / "), /^Sun, Dec 20, .+ \/ The page tries again, in 1m$/);
 });
 
 await test("with no key the sign-in form shows", async () => {
@@ -394,7 +441,7 @@ await test("People shows what each person saved, and how to set up the rest", as
   const p = await open(full), rows = panel(p.out, "People").findAll(n => n.has("grid"));
   assert.deepEqual(cells(rows[0]), ["Person", "Saved", "Calls", "Chats", "rtk"]);
   assert.deepEqual(cells(rows[1]), ["alice", "$99", "6", "2", "75%"]);
-  assert.equal(rows[1].children[1].title, "20.8M tokens, $99 to $157 at API prices");
+  assert.deepEqual(p.hint(rows[1].children[1]), ["20.8M tokens, $99 to $157 at API prices"]);
   assert.equal(rows[1].find("bar").children[0].style.width, "100%");
   assert.match(rows[3].children[1].textContent, /^not set up .*Install sqlite3.*Run the setup command of Fair Share 0\.12\.0 or newer/);
   assert.match(rows[2].children[1].textContent, /^not set up .*This key belongs to no Fair Share person/);
@@ -410,7 +457,7 @@ await test("dead weight comes from 30 days of use, with its cost", async () => {
   const g = panel(p.out, "Plugins and MCP servers"), row = g.tag("summary").find(x => x.textContent.startsWith("github"));
   assert.match(row.textContent, /^github MCP server never used in 30 days 0/);
   // 0.9M x 4.75 + 45M x 0.40 = 4.28 + 18.
-  assert.equal(row.children[4].title, "16 KB in each request, about $22 in 30 days");
+  assert.match(p.hint(row.children[4])[0], /^16 KB in each request, about \$22 in /);
   assert(row.children[4].find("bar").has("idle"));
   assert.match(panel(p.out, "Built-in tools").textContent, /Read last used 12 days ago 0/);
   assert(!p.out.textContent.includes("is dead weight: offered"));
@@ -497,7 +544,7 @@ await test("tables sort by what was sent, with bars, averages on hover and failu
   const sh = panel(p.out, "Shell commands").findAll(n => n.has("grid"));
   assert.deepEqual(cells(sh[0]), ["Program", "Sent to the model", "Calls", "Chats", "Failed"]);
   assert.deepEqual(cells(sh[1]), ["git", "20 KB", "3", "2", ""]);
-  assert.equal(sh[1].children[1].title, "6.7 KB per call on average");
+  assert.deepEqual(p.hint(sh[1].children[1]), ["6.7 KB per call on average"]);
   assert.equal(sh[2].find("bar").children[0].style.width, "40%");
   const bash = panel(p.out, "Built-in tools").findAll(n => n.has("grid"))[1];
   assert.equal(cells(bash)[5], "1 (25%)");
@@ -533,13 +580,94 @@ await test("nothing from the server is parsed as HTML", async () => {
   assert.equal(p.out.tag("img").length, 0);
 });
 
-// ---------- when the page reads ----------
+// ---------- exact times ----------
 
 const ok = body => ({ status: 200, body });
 const app = { "cli-proxy-auth": JSON.stringify({ state: { managementKey: "app-key" } }) };
 const later = minutes => Date.parse(now) + minutes * 60000;
 // visit opens the page with the Management Center's key and what the browser kept.
 const visit = async (local, minutes, responses = [], more = {}) => { const p = page({ local, responses, at: later(minutes), ...more }); await tick(); return p; };
+const unix = t => Date.parse(t) / 1000;
+// An answer to from and to, with the fields that are about now.
+const live = {
+  ...full, range: undefined, window: { from: unix("2026-12-19T13:00:00Z"), to: unix("2026-12-20T13:00:00Z") }, saved_since: unix("2026-12-05T10:00:00Z"),
+  saved: { rtk_tokens: 800000, ctx_tokens: 20000000, hours: [[hour - 7200, 0, 15800000], [hour, 800000, 4200000]] },
+  dead_weight: { ...full.dead_weight, from: unix("2026-11-21T00:00:00Z") },
+  health: { ...report.health, started_at: "2026-12-18T09:12:00Z", last_error_at: "2026-12-20T08:00:00Z", save_error: "disk full", save_error_at: "2026-12-20T12:10:00Z" },
+};
+const FULL = /^(Sun|Mon|Tue|Wed|Thu|Fri|Sat), \w{3} \d+, \d\d:\d\d(:\d\d)?\s?[AP]M .*(GMT|UTC)/;
+
+await test("every time shows its whole moment and what happened then, and every stretch both ends", async () => {
+  const p = await open(live), all = [...p.out.findAll(n => n.has("when")), p.els["#updated"].children[1], p.els["#next"]];
+  const said = all.map(e => [e.textContent, ...p.hint(e)]);
+  for (const [text, first, second] of said) {
+    assert.match(first, FULL, text);
+    assert(second, text + " says what it is");
+  }
+  const by = start => said.find(x => x[0].startsWith(start));
+  assert.match(by("last used 12 days ago").join(" | "), /The last call, 12d 12h ago$/);
+  assert.match(by("Updated")?.join(" | ") || said.at(-2).join(" | "), /The page read this report, just now$/);
+  assert.match(said.at(-1).slice(1).join(" | "), /The page reads the report again, in 10m \| Last read .*, just now$/);
+  assert.match(by("30 days")[1], / to .*, GMT|UTC/);
+  assert.match(p.out.find("foot").textContent, /requests since .* 1 couldn't be read, most recently at .*: unexpected end.* Saving the usage file has failed since .*: disk full\. .*starting Sun, Nov 1\./);
+  const seg = p.out.find("seg").tag("button").map(b => p.hint(b));
+  assert(seg.every(x => / to /.test(x[0])) && seg[2][1] === "The last 30 days");
+});
+
+await test("times move on between reads, by the plugin's clock", async () => {
+  // The browser's clock is an hour behind.
+  const p = page({ session: { "pullsweight-key": "k1" }, at: Date.parse(now) - 3600000, responses: [priced(rates), ok({ ...live, now: "2026-12-20T12:30:00.000Z" })] });
+  await tick();
+  const used = () => p.out.findAll(n => n.tagName === "time" && /^last used/.test(n.textContent))[0];
+  assert.equal(used().textContent, "last used 12 days ago");
+  assert.match(p.hint(p.els["#next"])[0], /, 12:40|, 07:40|, 06:10/, "the next read by the plugin's clock");
+  p.on.pointerover({ target: used(), pointerType: "mouse" });
+  await p.pass(120);
+  assert.match(p.els["#hint"].textContent, /12d 12h ago/);
+  await p.tab(true);
+  await p.pass(12 * 3600);
+  assert.equal(used().textContent, "last used 13 days ago");
+});
+
+await test("the tooltip opens by keyboard and tap, and Escape, scrolling and a tap elsewhere close it", async () => {
+  const p = await open(live), h = p.els["#hint"], t = p.els["#updated"].children[1];
+  t.focus();
+  assert(h.hidden, "only the keyboard's focus shows it");
+  t.blur();
+  p.on.keydown({ key: "Tab" });
+  t.focus();
+  assert(!h.hidden && t.attrs["aria-describedby"] === "hint");
+  p.on.scroll();
+  assert(!h.hidden, "Tab scrolls to what it reaches");
+  p.on.keydown({ key: "Escape" });
+  assert(h.hidden && !t.attrs["aria-describedby"]);
+  const tap = e => { p.on.pointerdown({ target: e, pointerType: "touch" }); p.on.pointerup({ target: e, pointerType: "touch" }); };
+  tap(t);
+  assert(!h.hidden);
+  tap(t);
+  assert(h.hidden, "a second tap closes it");
+  tap(t);
+  tap(p.out);
+  assert(h.hidden);
+});
+
+await test("the page asks for the exact time it shows, across a clock change and with a clock that is behind", async () => {
+  const asked = url => ["from", "to"].map(k => Number(url.match(new RegExp(k + "=(\\d+)"))[1]) * 1000);
+  const at = new Date(2026, 10, 3, 9, 20).getTime(), at0 = new Date(at).toISOString();
+  const p = page({ session: { "pullsweight-key": "k1" }, local: { "pullsweight-range": "7d" }, at, responses: [priced(rates), ok({ ...live, now: at0 })] });
+  await tick();
+  // New York's clocks went back on November 1.
+  assert.deepEqual(asked(p.calls[1].url), [new Date(2026, 9, 28).getTime(), new Date(2026, 10, 4).getTime()]);
+  const late = page({ session: { "pullsweight-key": "k1" }, at: Date.parse(now) - 7200000, responses: [priced(rates), ok({ ...live, now: "2026-12-20T12:30:00.000Z", window: { from: hour - 25 * 3600, to: hour - 3600 } }), ok({ ...live, now: "2026-12-20T12:30:00.000Z" })] });
+  await tick();
+  assert.equal(late.calls.length, 3, "that time was over, so it asks once more");
+  assert.deepEqual(asked(late.calls[2].url), [(hour + 3600) * 1000 - 864e5, (hour + 3600) * 1000]);
+  const bad = await visit({ ...app }, 0, [priced(rates), { status: 503, body: { error: "The usage file can't be read." } }]);
+  assert.match(bad.els["#msg"].textContent, /^Couldn't load the usage report: The usage file can't be read\. Next try at/);
+});
+
+// ---------- when the page reads ----------
+
 // kept is the browser's copy after one visit.
 const kept = async (body = full) => { const local = { ...app }; await visit(local, 0, [priced(rates), ok(body)]); return local; };
 
@@ -577,7 +705,7 @@ await test("a click on Refresh reads at once and starts the 10 minutes again", a
 await test("a failed read tries again after a minute and keeps the report on screen", async () => {
   const p = await open(full, rates, [priced(rates), { status: 502 }, priced(rates), ok(full)]);
   await p.pass(600);
-  assert.equal(p.els["#msg"].textContent, "Couldn't load the usage report: the proxy answered HTTP 502");
+  assert.match(p.els["#msg"].textContent, /^Couldn't load the usage report: the proxy answered HTTP 502\. Next try at /);
   assert(tileOf(p, "Tool calls"));
   assert.deepEqual([p.timer, p.ring], ["Next refresh in 1:00", 10]);
   p.asked();
@@ -627,7 +755,8 @@ await test("coming back within 10 minutes draws the copy, dollars and all, witho
   const local = { ...app }, first = await visit(local, 0, [priced(rates), ok(full)]);
   const p = await visit(local, 4);
   assert.deepEqual(p.asked(), []);
-  assert.equal(p.out.textContent, first.out.textContent);
+  const still = t => t.replace(/\d+m ago/g, "ago");
+  assert.equal(still(p.out.textContent), still(first.out.textContent));
   assert.match(value(tileOf(p, "Saved, at API prices")), /^\$99/);
   assert.equal(p.els["#updated"].textContent, first.els["#updated"].textContent, "the time of the read, not of the visit");
   assert(p.els["#signin"].hidden && !p.els["#refresh"].hidden);
@@ -648,10 +777,10 @@ await test("coming back after 10 minutes draws the old copy first and then reads
   await tick(); await tick();
   assert.deepEqual(p.asked(), ["fairshare", "24h"]);
   assert.equal(value(tileOf(p, "Tool calls")), "77");
-  assert.equal(p.els["#updated"].textContent, "Updated " + new Date(later(10)).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" }));
+  assert.equal(p.els["#updated"].textContent, "Updated " + new Date(later(10)).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" }).replace(/\s(?=\p{L})/u, "\u00a0"));
   const old = await visit(await kept(), 3 * 1440, [{ throws: "offline" }, { throws: "offline" }]);
   assert.match(old.els["#updated"].textContent, /^Updated .*20.*, \d/, "a copy from another day says which");
-  assert.equal(old.els["#msg"].textContent, "Couldn't load the usage report: offline");
+  assert.match(old.els["#msg"].textContent, /^Couldn't load the usage report: offline\. /);
 });
 
 await test("the copy lives where its key does, with the version, the time and no key", async () => {

@@ -65,6 +65,9 @@ main>*+*{margin-top:16px}
 table{border-collapse:collapse;font-size:12px;margin-top:8px;width:100%}th,td{text-align:right;padding:4px 8px;border-top:1px solid var(--line)}th:first-child,td:first-child{text-align:left}
 details.table{margin-top:10px;overflow-x:auto}details.table td,details.table th{white-space:nowrap}details.table summary{font-size:13px;color:var(--accent)}
 .foot{font-size:12px;color:var(--muted)}
+.when{border-radius:3px}.when:hover,.when:focus-visible,.hinted:hover{cursor:help;text-decoration:underline dotted 1px;text-underline-offset:3px}.when:focus-visible{outline-offset:1px}
+#hint{position:fixed;z-index:60;left:0;top:0;width:max-content;max-width:min(300px,calc(100vw - 16px));padding:8px 11px;border-radius:8px;background:var(--ink);color:var(--panel);font-size:12px;font-weight:400;line-height:1.5;letter-spacing:0;text-align:left;white-space:normal}
+#hint[hidden]{display:none}#hint b,#hint span{display:block}#hint b{font-weight:600}#hint b+span,#hint span+span{opacity:.75}
 .deny-list{--cols:minmax(0,2fr) minmax(0,1.1fr) repeat(5,minmax(0,.75fr))}.quad{--cols:minmax(0,2fr) repeat(3,minmax(0,.8fr))}.deny-list .kind{margin:0 0 0 7px}
 .sh{--cols:minmax(0,2fr) minmax(0,1.7fr) repeat(3,minmax(0,.8fr))}.saved{--cols:minmax(0,1.6fr) minmax(0,1.7fr) repeat(3,minmax(0,.7fr))}
 .lede{margin:2px 0 12px}
@@ -91,7 +94,7 @@ details.table{margin-top:10px;overflow-x:auto}details.table td,details.table th{
 <div class="wrap">
 <header>
 <div class="brand"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.2 11.5C5.6 7.5 7 3.8 12 3.8s6.4 3.7 4.8 7.7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M6.4 21a7 7 0 1 1 11.2 0z" fill="currentColor"/></svg>Pulls Weight <span class="version">v{{version}}</span></div>
-<div class="row"><span id="updated"></span><span id="next" role="timer" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6"/><circle id="ring" cx="8" cy="8" r="6" pathLength="100" stroke-dasharray="100 100"/></svg><span><span id="words">Next refresh in </span><span id="left"></span></span></span><button id="refresh" type="button" hidden>Refresh</button></div>
+<div class="row"><span id="updated"></span><span id="next" role="timer" tabindex="0" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6"/><circle id="ring" cx="8" cy="8" r="6" pathLength="100" stroke-dasharray="100 100"/></svg><span><span id="words">Next refresh in </span><span id="left"></span></span></span><button id="refresh" type="button" hidden>Refresh</button></div>
 </header>
 <form id="signin" class="signin" hidden>
 <h1>See which tools pull their weight</h1>
@@ -102,6 +105,7 @@ details.table{margin-top:10px;overflow-x:auto}details.table td,details.table th{
 <p id="msg" role="status"></p>
 <main id="out"></main>
 </div>
+<div id="hint" role="tooltip" hidden></div>
 <script>
 "use strict";
 const $ = s => document.querySelector(s);
@@ -155,13 +159,14 @@ function appKey() {
 function el(tag, cls, ...kids) {
   const e = document.createElement(tag);
   if (cls) e.className = cls;
-  for (const k of kids) if (k != null && k !== "") e.append(k);
+  // A moment becomes a <time>, see below.
+  for (const k of kids) if (k != null && k !== "") e.append(k.say ? timeOf(k) : k);
   return e;
 }
 const div = (cls, ...kids) => el("div", cls, ...kids);
 const cell = (cls, ...kids) => div("cell " + (cls || ""), ...kids);
 const line = (cls, ...cells) => div("grid " + (cls || ""), ...cells);
-const pill = (s, cls = "") => el("span", "pill " + cls, s);
+const pill = (s, cls = "") => el("span", "pill " + cls, ...listed(s));
 function svg(tag, attrs) {
   const e = document.createElementNS(SVG, tag);
   for (const k in attrs) e.setAttribute(k, attrs[k]);
@@ -172,14 +177,162 @@ function button(cls, fk, ...kids) {
   const b = el("button", cls, ...kids);
   b.type = "button";
   b.dataset.fk = fk;
+  untab(b);
   return b;
 }
+// A time inside a button or a row that opens isn't a stop for the Tab key. Focusing the
+// button shows its tooltip.
+function untab(e) { for (const t of e.querySelectorAll(".when")) t.removeAttribute("tabindex"); return e; }
+// ---------- times ----------
+
+// The same as on Best Before's and Fair Share's pages. Every clock time and date is
+// written here, the way the browser's language writes it.
+const listed = v => [].concat(v ?? []);
+const ms = t => typeof t === "number" ? t : Date.parse(t);
+// "05:29 AM" stays on one line.
+const form = o => { const f = new Intl.DateTimeFormat(undefined, o); return t => f.format(ms(t)).replace(/(\d)\s(?=\p{L})/gu, "$1\u00a0"); };
+const HM = { hour: "2-digit", minute: "2-digit" }, MD = { month: "short", day: "numeric" };
+const clock = form(HM), withSeconds = form({ ...HM, second: "2-digit" }), dayTime = form({ weekday: "short", ...HM });
+const dayName = form({ weekday: "short" }), shortDate = form(MD);
+const dates = [form({ weekday: "short", ...MD }), form({ weekday: "short", ...MD, year: "numeric" })];
+const zone = new Intl.DateTimeFormat(undefined, { timeZoneName: "shortOffset" });
+function zoneName(t) {
+  const part = zone.formatToParts(new Date(t)).find(p => p.type === "timeZoneName");
+  return part ? part.value : "local time";
+}
+// The plugin's clock, so a wrong clock on the viewer's computer doesn't matter.
+let drift = 0;
+const serverNow = () => Date.now() + drift;
+const sameDay = (a, b) => new Date(a).toDateString() === new Date(b).toDateString();
+// The weekday and the date, with the year when it isn't this one.
+const day = t => dates[new Date(ms(t)).getFullYear() === new Date(serverNow()).getFullYear() ? 0 : 1](t);
+const longWhen = t => day(t) + ", " + clock(t);
+// The full moment with its zone. One less than two minutes off has seconds.
+function exact(t, now = serverNow()) {
+  t = ms(t);
+  return (Math.abs(t - now) < 12e4 ? day(t) + ", " + withSeconds(t) : longWhen(t)) + " " + zoneName(t);
+}
+// As short as it can be without doubt: the time alone for today, with the weekday for the
+// days around it, and the date for anything six days off or more.
+const brief = (t, now) => sameDay(t, now) ? clock(t) : Math.abs(t - now) < 6 * DAY ? dayTime(t) : longWhen(t);
+function duration(span) {
+  const m = Math.max(0, Math.round(span / 6e4));
+  if (m >= 1440) return Math.floor(m / 1440) + "d " + Math.floor(m % 1440 / 60) + "h";
+  if (m >= 60) return Math.floor(m / 60) + "h " + m % 60 + "m";
+  return m ? m + "m" : "under 1m";
+}
+const ago = (t, now) => now - t < 6e4 ? "just now" : duration(now - t) + " ago";
+const away = (t, now) => t > now ? "in " + duration(t - now) : ago(t, now);
+const inDays = n => n + (n === 1 ? " day" : " days");
+const daysAgo = (t, now) => now - t < DAY ? "less than a day ago" : inDays(Math.floor((now - t) / DAY)) + " ago";
+// A moment in a text. say(at, now) writes it, and goes on counting between reads.
+// what says what happened then, for the tooltip.
+const moment = (t, say, what) => ({ at: ms(t), say, what });
+// A <time> shows its moment in full on hover, focus or tap, with what happened then.
+function timeOf(m) {
+  const e = el("time", "when");
+  e.textContent = e._said = m.say(m.at, serverNow());
+  e.setAttribute("datetime", new Date(m.at).toISOString());
+  e.setAttribute("tabindex", "0");
+  e._moment = m;
+  return hint(e, now => [exact(m.at, now), m.what + ", " + away(m.at, now)]);
+}
+// The name of a stretch of time. Its tooltip has both ends.
+const ends = (from, to) => longWhen(from) + " to " + longWhen(to) + ", " + zoneName(to);
+function period(text, from, to, what) {
+  const e = el("span", "when", text);
+  e.setAttribute("tabindex", "0");
+  return hint(e, () => [ends(from, to), what]);
+}
+// Rewrites each time whose text has changed, and the open tooltip.
+function tickTimes() {
+  const now = serverNow();
+  for (const e of document.querySelectorAll("time")) {
+    const s = e._moment && e._moment.say(e._moment.at, now);
+    if (s && s !== e._said) e.textContent = e._said = s;
+  }
+  if (hinted) showHint();
+}
+
+// The page's one small tooltip. lines(now) are its texts, and the first stands out.
+function hint(e, lines) {
+  e.setAttribute("data-hint", "");
+  e._hint = lines;
+  return e;
+}
+let hinted = null, hintBy = "", hintTimer = 0, described = null;
+function showHint() {
+  const box = $("#hint"), lines = hinted._hint(serverNow()).filter(Boolean), said = lines.join("|");
+  if (box._said !== said) box.replaceChildren(...lines.map((s, i) => el(i || lines.length < 2 ? "span" : "b", "", s)));
+  box._said = said;
+  box.hidden = false;
+  // Above its text, or below it when there is no room, and always inside the window.
+  const r = hinted.getBoundingClientRect(), above = r.top - box.offsetHeight - 7;
+  const most = document.documentElement.clientWidth - box.offsetWidth - 8;
+  box.style.left = Math.max(8, Math.min(most, (r.left + r.right - box.offsetWidth) / 2)) + "px";
+  box.style.top = (above >= 4 ? above : r.bottom + 7) + "px";
+}
+function openHint(e, by) {
+  clearTimeout(hintTimer);
+  if (e === hinted) return;
+  closeHint();
+  hinted = e;
+  hintBy = by;
+  // Inside an explanation, so pointing at the tooltip doesn't close that.
+  (e.closest(".about") || document.body).append($("#hint"));
+  showHint();
+  if (by === "key") (described = document.activeElement).setAttribute("aria-describedby", "hint");
+}
+function closeHint() {
+  clearTimeout(hintTimer);
+  if (described) described.removeAttribute("aria-describedby");
+  hinted = described = null;
+  $("#hint").hidden = true;
+}
+// It shows at once on hover, on keyboard focus and on a tap. Leaving, Escape, scrolling
+// and a tap elsewhere close it. The pointer can move onto it.
+let keyed = false, tapped = null, mouseAt = "";
+const up = (e, sel) => e.target && e.target.closest ? e.target.closest(sel) : null;
+// When the page scrolls under a mouse that rests, the browser says that it is over
+// something new, and WebKit even that it moved. Nobody pointed there.
+const spot = e => e.clientX + "," + e.clientY, rests = e => spot(e) === mouseAt;
+function leaveHint() {
+  clearTimeout(hintTimer);
+  if (hinted && hintBy === "mouse") hintTimer = setTimeout(closeHint, 150);
+}
+document.addEventListener("pointermove", e => { mouseAt = spot(e); });
+document.addEventListener("pointerover", e => {
+  if (e.pointerType === "touch" || (hinted && hintBy === "key" && rests(e))) return;
+  const t = up(e, "[data-hint]");
+  if (t) openHint(t, "mouse");
+  else if (up(e, "#hint")) clearTimeout(hintTimer);
+  else leaveHint();
+});
+document.documentElement.addEventListener("pointerleave", leaveHint);
+document.addEventListener("pointerup", e => {
+  // A tap on a button does what the button says, without a tooltip.
+  if (e.pointerType !== "touch" || !tapped || up(e, "[data-hint]") !== tapped || tapped.tagName === "BUTTON") return;
+  if (hinted === tapped) closeHint(); else openHint(tapped, "tap");
+});
+document.addEventListener("focusin", e => {
+  const t = up(e, "[data-hint]") || (up(e, "button,summary") ? e.target.querySelector("[data-hint]") : null);
+  if (keyed && t) openHint(t, "key");
+});
+document.addEventListener("focusout", () => { if (hinted && hintBy === "key") closeHint(); });
+// Tab scrolls to the time it moves to, whose tooltip has to stay.
+window.addEventListener("scroll", () => { if (hinted) { if (hintBy === "key") showHint(); else closeHint(); } }, true);
+window.addEventListener("resize", closeHint);
+document.addEventListener("keydown", e => {
+  keyed = true;
+  if (e.key === "Escape") closeHint();
+});
+
 // An eye button that keeps an explanation off the page until the viewer
-// hovers, focuses or taps it. Strings become paragraphs; nodes go in as they are.
+// hovers, focuses or taps it. Strings and lists become paragraphs; nodes go in as they are.
 let aboutId = 0;
 function about(topic, ...body) {
   const id = "about" + ++aboutId, fk = "about:" + topic;
-  const pop = div("pop", ...body.filter(Boolean).map(b => typeof b === "string" ? el("p", "", b) : b));
+  const pop = div("pop", ...body.filter(Boolean).map(b => typeof b === "string" || Array.isArray(b) ? el("p", "", ...listed(b)) : b));
   pop.setAttribute("id", id);
   pop.setAttribute("role", "tooltip");
   const icon = svg("svg", { viewBox: "0 0 16 16", class: "ic", "aria-hidden": "true" });
@@ -204,6 +357,9 @@ function about(topic, ...body) {
   return w;
 }
 document.addEventListener("pointerdown", e => {
+  keyed = false;
+  tapped = up(e, "[data-hint]");
+  if (hinted && hinted !== tapped && !up(e, "#hint")) closeHint();
   for (const w of document.querySelectorAll(".about.open")) if (!w.contains(e.target)) w.pin(false);
 });
 const titled = (tag, text, ab) => div("titled", el(tag, "", text), ab);
@@ -215,8 +371,6 @@ function size(b) {
   return (b / 1e6).toFixed(b < 1e7 ? 1 : 0) + " MB";
 }
 const pct = (a, b) => !b || !a ? "0%" : a * 100 / b < 0.5 ? "<1%" : Math.round(a * 100 / b) + "%";
-const clock = ms => new Date(ms).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
-const day = ms => new Date(ms).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
 const kinds = { plugin: "Plugin", mcp: "MCP server", builtin: "Built-in", commands: "Commands" };
 // Built-in tools have no group of their own, so their names come from the rows.
 function groupName(d, id) {
@@ -231,6 +385,8 @@ function palette(ids) {
   const free = [0, 1, 2, 4, 5, 3];
   return ids.map(id => color(id.endsWith(":context-mode") ? 3 : free.shift()));
 }
+// "last 24 hours" with its exact ends. The last one is when the plugin answered.
+const lastWords = d => period("last " + rangeLabel[d.range], windowOf(d)[0], ms(d.now), "What this page counts");
 const rangeLabel = { "24h": "24 hours", "7d": "7 days", "30d": "30 days" };
 
 // ---------- loading ----------
@@ -244,6 +400,8 @@ let copies = {};
 // and due when the page reads by itself.
 let busy = "", again = null, due = 0;
 const picked = () => range + person;
+// readAt is when the report on screen was read, by the browser's clock like due.
+let readAt = 0;
 
 // The three ranges for everyone also stay in the browser, for when the viewer
 // comes back to the page. They go in the storage that holds the key, without it.
@@ -300,12 +458,13 @@ function show(all) {
 }
 function draw(c) {
   last = c.data;
+  readAt = c.at;
   due = c.at + EVERY;
+  drift = ms(last.now) - c.at;
   $("#msg").textContent = "";
   signedIn(true);
   redraw();
-  const today = new Date(c.at).toDateString() === new Date().toDateString();
-  $("#updated").textContent = "Updated " + (today ? "" : shortDate(c.at) + ", ") + clock(c.at);
+  $("#updated").replaceChildren("Updated ", timeOf(moment(c.at + drift, (t, now) => (sameDay(t, now) ? "" : shortDate(t) + ", ") + clock(t), "The page read this report")));
 }
 // Fair Share knows people's names and the prices. The core gives this plugin
 // only a hash of each name, so the page sends the names to have them matched.
@@ -320,21 +479,41 @@ async function askFairShare() {
   } catch (e) {}
   names = names || [];
 }
+// readReport reads one report, or signs out and returns nothing.
+async function readReport(range, person) {
+  for (let again = false; ; again = true) {
+    const [from, to] = spanOf(range, serverNow()), q = ["from=" + from / 1000, "to=" + to / 1000];
+    // A plugin older than 0.5.0 goes by these two, and a newer one by from and to.
+    q.push("range=" + range, "tz=" + (-new Date().getTimezoneOffset()));
+    if (person) q.push("person=" + encodeURIComponent(person));
+    for (const n of names) q.push("name=" + encodeURIComponent(n));
+    const r = await get("/v0/management/pullsweight/report?" + q.join("&"));
+    if (r.status === 401 || r.status === 403) { signOut("The proxy refused that management key."); return null; }
+    if (!r.ok) throw new Error(await reasonOf(r));
+    const data = await r.json(), at = Date.now();
+    data.range = data.range || range;
+    drift = ms(data.now) - at;
+    // With the browser's clock behind, the time asked for was over already, and the report
+    // of a time that is over leaves out what is about now. The clock is known now.
+    if (again || !data.window || data.window.to * 1000 > ms(data.now)) return { at, data };
+  }
+}
+// The plugin says what is wrong in a sentence.
+async function reasonOf(r) {
+  try { const e = (await r.json()).error; if (typeof e === "string" && e) return e; } catch (e) {}
+  return "the proxy answered HTTP " + r.status;
+}
 // load reads the picked report. all asks Fair Share again too, which a pick doesn't need.
 async function load(all) {
   // A click during a read loads again once it ends, with the new choice.
   if (busy) { again = all ? () => load(true) : again || show; tick(); return; }
-  busy = picked();
+  const which = range, who = person;
+  busy = which + who;
   tick();
-  const q = ["range=" + range, "tz=" + (-new Date().getTimezoneOffset())];
-  if (person) q.push("person=" + encodeURIComponent(person));
   try {
     if (all || !names) await askFairShare();
-    for (const n of names) q.push("name=" + encodeURIComponent(n));
-    const r = await get("/v0/management/pullsweight/report?" + q.join("&"));
-    if (r.status === 401 || r.status === 403) { signOut("The proxy refused that management key."); return; }
-    if (!r.ok) throw new Error("the proxy answered HTTP " + r.status);
-    const c = { at: Date.now(), data: await r.json() };
+    const c = await readReport(which, who);
+    if (!c) return;
     // The viewer may have picked another report meanwhile.
     if (busy === picked()) draw(c);
     copies[busy] = c;
@@ -342,7 +521,7 @@ async function load(all) {
   } catch (e) {
     if (busy === picked()) {
       due = Date.now() + RETRY;
-      $("#msg").textContent = "Couldn't load the usage report: " + e.message;
+      $("#msg").replaceChildren("Couldn't load the usage report: " + e.message.replace(/\.$/, "") + ". Next try at ", timeOf(moment(due + drift, brief, "The page tries again")));
     }
   } finally {
     const next = again;
@@ -360,7 +539,11 @@ function tick() {
   $("#words").hidden = reading;
   $("#left").textContent = reading ? "Refreshing..." : Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
   $("#ring").setAttribute("stroke-dasharray", left / EVERY * 100 + " 100");
+  tickTimes();
 }
+// A phone has no room for "Updated", so this says it too.
+hint($("#next"), now => (busy ? ["Reading the report now"] : [exact(due + drift, now), "The page reads the report again, " + away(due + drift, now)])
+  .concat(last ? "Last read " + brief(readAt + drift, now) + ", " + ago(readAt + drift, now) : ""));
 $("#signin").addEventListener("submit", e => {
   e.preventDefault();
   key = $("#key").value.trim();
@@ -385,7 +568,7 @@ function render(d) {
   aboutId = 0;
   const parts = [controls(d)];
   if (!d.totals.chats) {
-    parts.push(div("panel", el("h2", "", "No chats yet in the last " + rangeLabel[d.range]),
+    parts.push(div("panel", el("h2", "", "No chats yet in the ", lastWords(d)),
       el("p", "sub", "The plugin counts a tool call when the agent sends its result back to the model, so the first numbers appear one tool call into the next chat.")));
   } else {
     parts.push(tiles(d), savedChart(d), chart(d), notApproved(d), groups(d), builtins(d), shell(d), rtkPanel(d), ctxPanel(d), extras(d));
@@ -399,6 +582,7 @@ function controls(d) {
   for (const r of RANGES) {
     const b = button("", "range:" + r, rangeLabel[r]);
     b.setAttribute("aria-pressed", String(r === d.range));
+    hint(b, now => { const [from, to] = spanOf(r, now); return [ends(from, Math.min(to, now)), "The last " + rangeLabel[r]]; });
     b.addEventListener("click", () => { range = r; zoom = null; try { localStorage.setItem("pullsweight-range", r); } catch (e) {} show(); });
     seg.append(b);
   }
@@ -449,7 +633,7 @@ const whySetup = "rtk and context-mode run on each teammate's computer, where th
 // ---------- tiles ----------
 
 function tile(title, value, note, ab, cls) {
-  return div("tile " + (cls || ""), ab ? titled("h3", title, ab) : el("h3", "", title), el("b", "", value), el("p", "sub", note));
+  return div("tile " + (cls || ""), ab ? titled("h3", title, ab) : el("h3", "", title), el("b", "", value), el("p", "sub", ...listed(note)));
 }
 function savedTile(d) {
   if (!d.saved) return null;
@@ -461,20 +645,21 @@ function savedTile(d) {
   return tile("Saved, at API prices", usdRange(t), tokens(t) + " tokens, " + from,
     about("saved", "What these tokens would have cost at pay-per-token prices. The low number counts each token once. The high number adds the times agents would have sent it again. On a subscription this is use you avoided, not money back. context-mode counts everything it kept out, so this can be too high."), "big");
 }
-// The days the "never used" labels cover: 30, or fewer while the plugin has less history.
-function history(d) {
-  const n = Math.max(1, Math.min(30, d.data_since ? Math.floor((Date.parse(d.now) - Date.parse(d.data_since)) / DAY) : 30));
-  return n + (n === 1 ? " day" : " days");
-}
+// When the 30 days that dead weight is about began, or when the plugin did if that is
+// later. An older plugin doesn't say, so it's the start of the day 29 days ago.
+const deadFrom = d => d.dead_weight && d.dead_weight.from ? d.dead_weight.from * 1000 : Math.max(midnight(ms(d.now), -29), d.data_since ? ms(d.data_since) : 0);
+// "30 days", with both ends on hover.
+const daysKept = d => { const n = (ms(d.now) - deadFrom(d)) / DAY; return n > 29 ? 30 : Math.max(1, Math.floor(n)); };
+const history = d => period(inDays(daysKept(d)), deadFrom(d), ms(d.now), "What dead weight counts, whatever the time shown");
 function deadTile(d) {
   const w = d.dead_weight;
   if (!w) return null;
-  if (!w.tools) return tile("Dead weight", "None", "no unused tools found in " + history(d));
+  if (!w.tools) return tile("Dead weight", "None", ["no unused tools found in ", history(d)]);
   const first = w.first_bytes || 0, resent = w.resent_bytes || 0, each = size(w.bytes_per_request);
-  const why = about("dead weight", num(w.tools) + (w.tools === 1 ? " tool was" : " tools were") + " never used in " + history(d) + ", but agents send their definitions with every request.",
+  const why = about("dead weight", [num(w.tools) + (w.tools === 1 ? " tool was" : " tools were") + " never used in ", history(d), ", but agents send their definitions with every request."],
     rates ? "The cost is an estimate at API prices: 4 bytes per token, at the new input price the first time and the re-read price after that." : needPrices);
   if (!first && !resent) return tile("Dead weight", each, "added to each request", why);
-  return tile("Dead weight", rates ? usd(deadCost(first, resent)) : tokens(Math.round((first + resent) / 4)) + " tokens", "in " + history(d) + ", adding " + each + " to each request", why);
+  return tile("Dead weight", rates ? usd(deadCost(first, resent)) : tokens(Math.round((first + resent) / 4)) + " tokens", ["in ", history(d), ", adding " + each + " to each request"], why);
 }
 function tiles(d) {
   const t = d.totals;
@@ -488,17 +673,16 @@ function tiles(d) {
 
 // ---------- charts ----------
 
-// The time the range covers: 24 whole hours, or local days up to tonight.
-const hourEnd = d => (Math.floor(Date.parse(d.now) / HOUR) + 1) * HOUR;
-function windowOf(d) {
-  if (d.range === "24h") return [hourEnd(d) - DAY, hourEnd(d)];
-  const a = new Date(Date.parse(d.now));
-  a.setHours(0, 0, 0, 0);
-  const b = new Date(a);
-  a.setDate(a.getDate() - (d.range === "7d" ? 6 : 29));
-  b.setDate(b.getDate() + 1);
-  return [a.getTime(), b.getTime()];
+// The time a range covers now: 24 whole hours, or local days up to tonight. The page works
+// it out, because only it knows the viewer's midnights.
+const hourEnd = t => (Math.floor(t / HOUR) + 1) * HOUR;
+function midnight(t, days = 0) {
+  const d = new Date(t);
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + days).getTime();
 }
+const spanOf = (r, now) => r === "24h" ? [hourEnd(now) - DAY, hourEnd(now)] : [midnight(now, r === "7d" ? -6 : -29), midnight(now, 1)];
+// The time a report is about. An answer from a plugin older than 0.5.0 doesn't say.
+const windowOf = d => d.window ? [d.window.from * 1000, d.window.to * 1000] : spanOf(d.range, ms(d.now));
 // The zoomed time inside the range, or null for the whole range.
 function zoomOf(d) {
   if (!zoom) return null;
@@ -515,7 +699,7 @@ function zoomTo(a, b) {
 // slots are a chart's bars: hours for 24 hours or a zoom of up to two days, local days otherwise.
 function slots(d, [a, b]) {
   const bars = [], hourly = d.range === "24h" || b - a <= 49 * HOUR;
-  if (hourly) for (let t = Math.ceil(a / HOUR) * HOUR; t < Math.min(b, hourEnd(d)); t += HOUR) bars.push({ start: t, end: t + HOUR });
+  if (hourly) for (let t = Math.ceil(a / HOUR) * HOUR; t < Math.min(b, hourEnd(ms(d.now))); t += HOUR) bars.push({ start: t, end: t + HOUR });
   else for (let t = a; t < b;) {
     const e = new Date(t);
     e.setDate(e.getDate() + 1); e.setHours(0, 0, 0, 0);
@@ -534,9 +718,16 @@ function fold(bars, rows, width) {
     row.slice(1).forEach((v, i) => { b.vals[Math.min(i, width - 1)] += v || 0; b.total += v || 0; });
   }
 }
-const bucketName = (d, b, hourly) => hourly ? (d.range === "24h" ? "" : day(b.start) + ", ") + clock(b.start) + " to " + clock(b.end) : day(b.start);
+// The time a bar covers, in words: a whole day, or a date with both times. The one that
+// isn't over says so.
+function bucketName(d, b) {
+  const now = ms(d.now), soFar = b.start <= now && now < b.end ? ", so far" : "";
+  if (b.start === midnight(b.start) && b.end === midnight(b.start, 1)) return day(b.start) + soFar;
+  // In the hour that comes twice when the clocks go back, only the zone tells which one it is.
+  const zoned = new Date(b.start).getTimezoneOffset() !== new Date(b.end).getTimezoneOffset(), at = t => clock(t) + (zoned ? " " + zoneName(t) : "");
+  return day(b.start) + ", " + at(b.start) + " to " + (sameDay(b.start, b.end) || b.end === midnight(b.start, 1) ? at(b.end) : longWhen(b.end)) + soFar;
+}
 const legend = series => series.length < 2 ? null : div("legend", ...series.map(s => { const i = el("i"); i.style.background = s.color; return el("span", "", i, s.name); }));
-const shortDate = ms => new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 
 // Labels under every few bars. Phones hide the ones marked wide.
 function axis(bars, hourly, now) {
@@ -547,7 +738,7 @@ function axis(bars, hourly, now) {
     const at = new Date(b.start), k = hourly ? at.getHours() : n - 1 - i;
     if (k % step) return;
     const s = el("span", k % big ? "wide" : "", hourly ? (k ? clock(b.start) : shortDate(b.start))
-      : now >= b.start && now < b.end ? "Today" : n > 7 ? shortDate(b.start) : at.toLocaleDateString(undefined, { weekday: "short" }));
+      : now >= b.start && now < b.end ? "Today" : n > 7 ? shortDate(b.start) : dayName(b.start));
     s.style.left = (i + 0.5) / n * 100 + "%";
     row.append(s);
   });
@@ -592,7 +783,7 @@ function barChart(d, o) {
     active = i;
     tip.hidden = i < 0;
     if (i < 0) return;
-    const b = bars[i], lines = [el("strong", "", bucketName(d, b, o.hourly) + ": " + o.text(b.total) + (o.noun || ""))];
+    const b = bars[i], lines = [el("strong", "", bucketName(d, b) + ": " + o.text(b.total) + (o.noun || ""))];
     b.vals.forEach((v, s) => {
       if (!v) return;
       const sw = el("i"); sw.style.background = o.series[s].color;
@@ -648,7 +839,7 @@ function barChart(d, o) {
     } else if (o.unzoom && (e.key === "0" || e.key === "-")) { e.preventDefault(); o.unzoom(); }
   });
   const table = el("table", "", el("tr", "", el("th", "", o.hourly ? "Hour" : "Day"), ...o.series.map(s => el("th", "", s.name)), el("th", "", "Total")));
-  for (const b of bars) if (b.total) table.append(el("tr", "", el("td", "", bucketName(d, b, o.hourly)), ...o.series.map((s, i) => el("td", "", o.text(b.vals[i]))), el("td", "", o.text(b.total))));
+  for (const b of bars) if (b.total) table.append(el("tr", "", el("td", "", bucketName(d, b)), ...o.series.map((s, i) => el("td", "", o.text(b.vals[i]))), el("td", "", o.text(b.total))));
   return [wrap, axis(bars, o.hourly, Date.parse(d.now)), disclose("table-" + o.id, "Show as a table", table)];
 }
 function niceStep(max, least) {
@@ -657,12 +848,15 @@ function niceStep(max, least) {
 }
 
 function savedChart(d) {
-  if (!d.saved || !d.saved.bars) return null;
+  if (!d.saved || !(d.saved.hours || d.saved.bars)) return null;
   const { bars, hourly } = slots(d, windowOf(d)), unit = hourly ? "hour" : "day";
-  // Day bars start at midnight in one UTC offset. Placing them by their noon
-  // keeps each on its own day when the clocks change within the range.
-  const noon = d.range === "24h" ? 0 : 12 * 3600;
-  fold(bars, d.saved.bars.map(b => [(typeof b.start === "string" ? Date.parse(b.start) / 1000 : b.start) + noon, b.rtk_tokens, b.ctx_tokens]), 2);
+  if (d.saved.hours) fold(bars, d.saved.hours, 2);
+  else {
+    // An older plugin's day bars start at midnight in one UTC offset. Placing them by their
+    // noon keeps each on its own day when the clocks change within the range.
+    const noon = d.range === "24h" ? 0 : 12 * 3600;
+    fold(bars, d.saved.bars.map(b => [(typeof b.start === "string" ? ms(b.start) / 1000 : b.start) + noon, b.rtk_tokens, b.ctx_tokens]), 2);
+  }
   if (!bars.some(b => b.total)) return null;
   const series = [{ name: "rtk", color: color(2) }, { name: "context-mode", color: color(3) }];
   const exact = v => v >= 1e6 ? +(v / 1e6).toFixed(2) + "M" : v >= 1e3 ? +(v / 1e3).toFixed(2) + "K" : num(v);
@@ -674,6 +868,12 @@ function savedChart(d) {
       tick: rates ? (v, step) => "$" + (step < 1 ? v.toFixed(2) : num(v)) : exact,
       k: rates ? rates.new_per_m / 1e6 : 1, least: rates ? 0.01 : 1 }));
 }
+// A zoomed stretch in words: its days, or its day and hours.
+function stretchName(a, b) {
+  const lastDay = midnight(b - 1);
+  if (a === midnight(a) && b === midnight(b)) return a === lastDay ? day(a) : day(a) + " to " + day(lastDay);
+  return longWhen(a) + " to " + (sameDay(a, b - 1) ? clock(b) : longWhen(b));
+}
 function chart(d) {
   const sent = !!d.sent_series && view === "sent", src = sent ? d.sent_series : d.series;
   const win = zoomOf(d), { bars, hourly } = slots(d, win || windowOf(d)), ids = src.groups.slice(0, 6), colors = palette(ids);
@@ -684,13 +884,13 @@ function chart(d) {
   const unzoom = () => { if (zoom) { zoom = null; redraw(); } };
   const side = div("row");
   if (win) {
-    const a = day(bars[0].start), b = day(bars[bars.length - 1].start), reset = button("", "unzoom", "Reset zoom");
+    const reset = button("", "unzoom", "Reset zoom");
     reset.addEventListener("click", () => {
       unzoom();
       const c = document.querySelector('[data-fk="chart:main"]');
       if (c) c.focus({ preventScroll: true });
     });
-    side.append(el("span", "sub", a === b ? a : a + " to " + b), reset);
+    side.append(el("span", "sub", stretchName(bars[0].start, bars[bars.length - 1].end)), reset);
   }
   if (d.sent_series) {
     const seg = div("seg");
@@ -717,12 +917,13 @@ function disclose(id, title, ...body) {
 const usedIn = r => r.offered ? num(r.chats) + " of " + num(r.offered) : num(r.chats);
 const childKinds = { skill: "skill", agent: "subagent", command: "command" };
 
-// barCell draws an amount as a bar beside its text. title shows on hover.
-function barCell(cls, v, max, text, title, kind) {
+// barCell draws an amount as a bar beside its text. more are the lines of its tooltip.
+function barCell(cls, v, max, text, more, kind) {
   if (!v) return cell(cls);
   const fill = el("i"), c = cell(cls, div("amt", el("span", "bar " + (kind || ""), fill), el("span", "", text)));
   fill.style.width = Math.max(2, Math.min(100, v / max * 100)) + "%";
-  c.title = title;
+  const lines = listed(more).filter(Boolean);
+  if (lines.length) { c.className += " hinted"; c.setAttribute("tabindex", "0"); hint(c, () => lines); }
   return c;
 }
 const most = (rows, k) => Math.max(1, ...rows.map(r => r[k] || 0));
@@ -733,15 +934,14 @@ const failed = r => r.errors ? num(r.errors) + " (" + pct(r.errors, r.calls) + "
 const isIdle = r => typeof r.idle === "boolean" ? r.idle : !r.calls;
 function useNote(d, r) {
   if (typeof r.idle !== "boolean") return r.calls ? null : pill("dead weight", "idle");
-  if (r.idle) return pill("never used in " + history(d), "idle");
+  if (r.idle) return pill(["never used in ", history(d)], "idle");
   if (r.calls || !r.last_used) return null;
-  const n = Math.floor((Date.parse(d.now) / 1000 - r.last_used) / 86400);
-  return pill("last used " + (n < 1 ? "less than a day" : n === 1 ? "1 day" : n + " days") + " ago");
+  return pill(moment(r.last_used * 1000, (t, now) => "last used " + daysAgo(t, now), "The last call"));
 }
 function defCell(d, r, max) {
   const cost = r.idle && rates && (r.idle_first_bytes || r.idle_resent_bytes);
   return barCell("wide", r.def_bytes, max, size(r.def_bytes), size(r.def_bytes) + " in each request" +
-    (cost ? ", about " + usd(deadCost(r.idle_first_bytes || 0, r.idle_resent_bytes || 0)) + " in " + history(d) : ""), isIdle(r) ? "idle" : "def");
+    (cost ? ", about " + usd(deadCost(r.idle_first_bytes || 0, r.idle_resent_bytes || 0)) + " in " + stretchName(deadFrom(d), ms(d.now)) : ""), isIdle(r) ? "idle" : "def");
 }
 // toolCells are one row of a plugin, server or built-in table.
 function toolCells(d, r, name, max) {
@@ -757,7 +957,7 @@ function groups(d) {
   if (!list.length) return null;
   const table = div("list", toolHead("Plugin or MCP server", "Definitions")), max = { bytes: most(list, "bytes"), defs: most(list, "def_bytes") };
   for (const g of list) {
-    const det = el("details", "", el("summary", "grid", ...toolCells(d, g, cell("name", g.name, pill(kinds[g.kind]), useNote(d, g), denied(g)), max)));
+    const det = el("details", "", untab(el("summary", "grid", ...toolCells(d, g, cell("name", g.name, pill(kinds[g.kind]), useNote(d, g), denied(g)), max))));
     det.open = !!opened[g.id];
     det.addEventListener("toggle", () => { opened[g.id] = det.open; });
     for (const r of [...g.rows].sort(bySent)) det.append(line("child", ...toolCells(d, r, cell("name", childKinds[r.kind] ? el("span", "kind", childKinds[r.kind]) : null, r.name, useNote(d, r), denied(r)), max)));
@@ -827,10 +1027,10 @@ function notApproved(d) {
 
 function rtkPanel(d) {
   const reporting = d.people.filter(p => p.rtk_report), silent = d.people.filter(p => p.known && !p.rtk_report);
-  const why = about("rtk", reporting.length ? "Reports from " + reporting.map(p => p.name).join(", ") + "." : null,
+  const why = about("rtk", reporting.length ? ["Last reports: ", ...reporting.flatMap((p, i) => [(i ? ", " : "") + p.name + " ", moment(p.rtk_report, ago, "The last report of " + p.name + "'s computer")]), "."] : null,
     silent.length ? "No reports from " + silent.map(p => p.name).join(", ") + "." : null, ...(silent.length || !reporting.length ? [whySetup, setupSteps()] : []));
   if (!rtkSeen(d)) {
-    return div("panel", div("head", titled("h2", "rtk", why)), el("p", "sub", reporting.length ? "No rtk reports in the last " + rangeLabel[d.range] + "." : "No rtk reports yet."));
+    return div("panel", div("head", titled("h2", "rtk", why)), el("p", "sub", ...(reporting.length ? ["No rtk reports in the ", lastWords(d), "."] : ["No rtk reports yet."])));
   }
   const r = d.rtk, all = r.rewritten + r.passed;
   const row = p => line("", cell("name", p.name), cell("", num(p.rewritten)), cell("", num(p.passed)), cell("wide", pct(p.rewritten, p.rewritten + p.passed)));
@@ -866,7 +1066,7 @@ function people(d) {
   for (const p of d.people) {
     const b = button(p.id === person ? "current" : "", "person:" + p.id, p.name);
     b.addEventListener("click", () => { person = p.id === person ? "" : p.id; show(); });
-    table.append(line("", cell("name", b), has ? savedCell(p, max) : null, cell("", num(p.calls)), cell(has ? "wide" : "", num(p.chats)), cell("wide", p.rtk_report ? pct(Math.round(p.rtk_share * 1000), 1000) : "no reports")));
+    table.append(line("", cell("name", b), has ? savedCell(p, max) : null, cell("", num(p.calls)), cell(has ? "wide" : "", num(p.chats)), cell("wide", p.rtk_report ? moment(p.rtk_report, () => pct(Math.round(p.rtk_share * 1000), 1000), "The last report of this person's computer") : "no reports")));
   }
   const unnamed = d.people.some(p => !p.known && p.id);
   const why = has ? about("people", rates ? "Saved counts each token once, at Fair Share's average price for new input. Hover over it for the tokens and the range." : "Saved is the tokens rtk and context-mode kept out of requests. " + needPrices) : null;
@@ -875,14 +1075,13 @@ function people(d) {
 }
 
 function foot(d) {
-  const h = d.health, bits = ["Read " + num(h.scanned) + " requests since the proxy started."];
-  if (h.dropped) bits.push(num(h.dropped) + " went uncounted while the plugin was busy.");
-  if (h.failed) bits.push(num(h.failed) + " couldn't be read" + (h.last_error ? ", most recently: " + h.last_error : "") + ".");
-  if (h.save_error) bits.push("Saving the usage file failed: " + h.save_error + ".");
-  bits.push("Keeps everything in " + h.data_file + (d.data_since ? ", starting " + day(Date.parse(d.data_since)) : "") + ". This page shows up to 30 days.");
-  return el("p", "foot", bits.join(" "));
+  const h = d.health, bits = ["Read " + num(h.scanned) + " requests since ", h.started_at ? moment(h.started_at, brief, "The plugin started") : "the proxy started", "."];
+  if (h.dropped) bits.push(" " + num(h.dropped) + " went uncounted while the plugin was busy.");
+  if (h.failed) bits.push(" " + num(h.failed) + " couldn't be read", ...(h.last_error ? [", most recently", ...(h.last_error_at ? [" at ", moment(h.last_error_at, brief, "The last request it couldn't read")] : []), ": " + h.last_error] : []), ".");
+  if (h.save_error) bits.push(...(h.save_error_at ? [" Saving the usage file has failed since ", moment(h.save_error_at, brief, "The first save that failed")] : [" Saving the usage file failed"]), ": " + h.save_error + ".");
+  bits.push(" Keeps everything in " + h.data_file, ...(d.data_since ? [", starting ", moment(d.data_since, day, "The plugin began to count")] : []), ". This page shows up to 30 days.");
+  return el("p", "foot", ...bits);
 }
-
 if (findKey()) { recall(); show(true); }
 </script>
 </body>

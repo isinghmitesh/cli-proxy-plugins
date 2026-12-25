@@ -53,6 +53,9 @@ type bankedReset struct {
 	expiresAt  time.Time // zero when the provider gave no expiry
 	weekly     bool      // refills the whole weekly window, not just one model's or the 5-hour one
 	needsLimit bool      // can only be used at a limit
+	id         string    // the provider's name for it; Claude's covers all the resets of one grant
+	left       int       // how many of the grant were left, counting this one; 0 for Codex
+	unusable   bool      // the provider said it can't be used now
 }
 
 // resetState is what the last provider check said about an account's resets.
@@ -72,6 +75,7 @@ func parseClaudeResets(raw json.RawMessage) []bankedReset {
 	var data struct {
 		Eligible bool `json:"eligible"`
 		Grants   []struct {
+			ID         string    `json:"id"`
 			Label      string    `json:"label"`
 			Left       int       `json:"resets_left"`
 			StartsAt   time.Time `json:"starts_at"`
@@ -79,6 +83,7 @@ func parseClaudeResets(raw json.RawMessage) []bankedReset {
 			Clears     []string  `json:"clears"`
 			Paused     bool      `json:"paused"`
 			NeedsLimit bool      `json:"use_requires_limit"`
+			Usable     *bool     `json:"usable_now"`
 		} `json:"grants"`
 	}
 	if json.Unmarshal(raw, &data) != nil || !data.Eligible {
@@ -89,8 +94,9 @@ func parseClaudeResets(raw json.RawMessage) []bankedReset {
 		if g.Paused {
 			continue
 		}
-		r := bankedReset{label: g.Label, startsAt: g.StartsAt, expiresAt: g.EndsAt, weekly: slices.Contains(g.Clears, "seven_day"), needsLimit: g.NeedsLimit}
-		for range min(g.Left, maxResets) {
+		r := bankedReset{label: g.Label, startsAt: g.StartsAt, expiresAt: g.EndsAt, weekly: slices.Contains(g.Clears, "seven_day"), needsLimit: g.NeedsLimit, id: g.ID, unusable: g.Usable != nil && !*g.Usable}
+		for i := range min(g.Left, maxResets) {
+			r.left = g.Left - i
 			out = append(out, r)
 		}
 	}
@@ -102,6 +108,7 @@ func parseClaudeResets(raw json.RawMessage) []bankedReset {
 func parseCodexResets(body []byte) ([]bankedReset, error) {
 	var data struct {
 		Credits *[]struct {
+			ID        string     `json:"id"`
 			Type      string     `json:"reset_type"`
 			Supported *bool      `json:"is_supported_by_plan"`
 			Status    string     `json:"status"`
@@ -117,7 +124,7 @@ func parseCodexResets(body []byte) ([]bankedReset, error) {
 		if c.Status != "available" || c.Supported != nil && !*c.Supported {
 			continue
 		}
-		r := bankedReset{label: c.Title, weekly: c.Type == "codex_rate_limits"}
+		r := bankedReset{label: c.Title, weekly: c.Type == "codex_rate_limits", id: c.ID}
 		if c.ExpiresAt != nil {
 			r.expiresAt = *c.ExpiresAt
 		}
@@ -239,6 +246,10 @@ type resetView struct {
 	BestWorth *float64  `json:"best_worth_percent,omitempty"` // the most it can add, with this week used up at full speed
 	WeekFrom  time.Time `json:"best_week_from,omitzero"`      // save: the week to use it in
 	WeekTo    time.Time `json:"best_week_to,omitzero"`
+	AutoAt    time.Time `json:"auto_at,omitzero"`    // when the plugin starts trying to use it by itself
+	AutoIf    string    `json:"auto_if,omitempty"`   // what has to hold then: gain or limit
+	AutoNote  string    `json:"auto_note,omitempty"` // why it hasn't been used yet, in its last minutes
+	key       string
 }
 
 // viewResets says what to do with each of an account's resets.
@@ -263,7 +274,7 @@ func viewResets(provider string, week window, running bool, resets []bankedReset
 		if !r.expiresAt.IsZero() && !r.expiresAt.After(now) {
 			continue
 		}
-		v := resetView{Label: r.label, ExpiresAt: r.expiresAt, Action: resetOther}
+		v := resetView{Label: r.label, ExpiresAt: r.expiresAt, Action: resetOther, key: r.key()}
 		if !r.weekly {
 			out = append(out, v)
 			continue

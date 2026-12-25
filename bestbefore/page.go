@@ -1849,12 +1849,29 @@ const dueReset = x => (x.resets || []).find(q => q.use_by && (q.action === "burn
 const ACTIONS = { use: ["Use now", "act"], burn: ["Use up first", "nextp"], save: ["Save", "st-n"], low: ["Little to gain", "st-n"], scoped: ["Not in the order", "st-n"] };
 const HOW = { claude: "On claude.ai, open Settings, Usage and press Reset for free.", codex: "In the Codex CLI, enter /usage and pick Redeem reset." };
 const farWhen = (t, now) => (ms(t) - now > 6 * D ? shortDay(t) : clock(t)) + ", " + away(t, now);
+// What the plugin does with a reset by itself, with auto_use_resets on.
+function autoSay(q, now) {
+  if (!q.auto_at) return null;
+  if (q.auto_note) return sub("Not used automatically yet. " + q.auto_note + ".");
+  if (ms(q.auto_at) <= now) return sub("Best Before is about to use it");
+  const only = { gain: ", if it adds quota then", limit: ", if the account is at a limit then" }[q.auto_if] || "";
+  return sub("Will be used automatically ", moment(q.auto_at, farWhen, "Best Before starts trying to use this reset"), only);
+}
+const RESULTS = { used: ["Used automatically", "nextp"], unsure: ["Not confirmed", "act"], lost: ["Expired unused", "st-n"] };
+function autoResult(r, ids) {
+  const [what, cls] = RESULTS[r.outcome] || RESULTS.unsure;
+  const row = div("rs-row", div("rs-who", div("nm", swatch(ids, r.account), cutName(r.label)), sub(brand(r.provider) + (r.reset ? " · " + r.reset.replace(/\s*\([^)]*\)$/, "") : ""))),
+    sub(r.note ? r.note + "." : ""), div("rs-say", div("row", pill(what, cls)), sub(moment(r.at, farWhen, what))));
+  row.dataset.outcome = r.outcome;
+  return row;
+}
 function resetsPanel(ctx) {
   const { ranked, now, ids } = ctx;
   const order = ["use", "burn", "low", "save", "scoped"], at = q => ms(q.use_by || q.best_week_from || q.expires_at || 8e15);
   const rows = ranked.flatMap(p => all(p).flatMap(x => (x.resets || []).map(q => ({ p, x, q }))))
     .sort((a, b) => order.indexOf(a.q.action) - order.indexOf(b.q.action) || at(a.q) - at(b.q));
-  if (!rows.length) return null;
+  const auto = ctx.d.rules.auto_use_resets, results = ctx.d.auto_results || [];
+  if (!rows.length && !results.length) return null;
   // One time axis for every row: a week, or up to two when something falls in the second.
   const near = rows.flatMap(({ q }) => [q.expires_at, q.use_by]).filter(Boolean).map(ms).filter(t => t < now + 14 * D);
   const x0 = now, x1 = Math.max(now + 7 * D, ...near.map(t => t + 6 * H)), pos = t => 100 * (t - x0) / (x1 - x0);
@@ -1876,9 +1893,9 @@ function resetsPanel(ctx) {
   sec.append(div("sum-head", titled("h2", "", "Banked resets", about("banked resets",
     "A banked reset refills an account's limits once and is lost when it expires. It adds the most when the week is already used up, so an account with a reset to use gets new sessions sooner.",
     "Claude keeps its weekly reset day, so a refill needs the last 48 hours of the week to be used up. Codex starts a new week, so its reset adds more the earlier the week is used up. Any other reset is saved for the last week with room for it.",
-    "Best Before doesn't use resets for you. " + HOW.claude + " " + HOW.codex,
+    (auto ? "Best Before uses a reset by itself in the last 10 minutes before it expires, unless that would lose quota. To use one sooner, do it by hand. " : "Best Before doesn't use resets for you. Set auto_use_resets to have it use the ones about to expire. ") + HOW.claude + " " + HOW.codex,
     div("keys", el("span", "", el("i"), "Use up the week"), el("span", "", el("i", "gemk"), "Best time to use the reset, unless the week is used up sooner"), el("span", "", el("i", "rs-endk"), "Expires")))),
-    due ? pill(due + " to use now", "act") : null), div("rs-axis", axis));
+    due ? pill(due + " to use now", "act") : null), ...(rows.length ? [div("rs-axis", axis)] : []));
   for (const { p, x, q } of rows) {
     const [todo, cls] = ACTIONS[q.action] || ACTIONS.save, exp = q.expires_at ? ms(q.expires_at) : null, by = q.use_by ? ms(q.use_by) : null;
     const track = div("rs-track", ...days.map(t => put("rs-day", t)));
@@ -1894,7 +1911,7 @@ function resetsPanel(ctx) {
     if (exp && exp <= x1) track.append(mark("rs-end", exp, "This reset expires"));
     const best = q.action === "burn" ? ["by ", moment(by, clock, "Best time to use this reset", { est: true, note: "Sooner if the week is used up before." })]
       : q.action === "save" && q.best_week_from ? [moment(q.best_week_from, shortDay, "The week to use it in begins"), " to ", moment(q.best_week_to, shortDay, "The week to use it in ends")] : [];
-    const say = div("rs-say", div("row", pill(todo, cls), best.length ? el("b", "", ...best) : null), exp ? sub("Expires ", moment(exp, farWhen, "This reset expires")) : sub("No expiry given"));
+    const say = div("rs-say", div("row", pill(todo, cls), best.length ? el("b", "", ...best) : null), exp ? sub("Expires ", moment(exp, farWhen, "This reset expires")) : sub("No expiry given"), autoSay(q, now));
     if (q.worth_percent != null && q.best_worth_percent != null) {
       const bar = el("span", "bar"), pj = el("i", "pj"), nowI = el("i");
       pj.style.width = Math.min(100, q.best_worth_percent) + "%";
@@ -1911,6 +1928,7 @@ function resetsPanel(ctx) {
     track.setAttribute("aria-label", [todo + (best.length ? " " + best.map(b => b.say ? exact(b.at) : b).join("") : ""), exp ? "Expires " + exact(exp) : "No expiry given"].join(". ") + ".");
     sec.append(row);
   }
+  sec.append(...results.map(r => autoResult(r, ids)));
   return sec;
 }
 

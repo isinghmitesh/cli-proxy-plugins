@@ -62,12 +62,14 @@ var st = struct {
 	historyDB      *sqliteDB
 	historyNew     []storedSample
 	historyErr     string
-	historySince   int64            // the database's first sample, in unix seconds; 0 when it has none
-	historyChanged bool             // saveHistory has something to do
-	historyMissing []string         // accounts that came without history in memory; see readMissing
-	decisionsNew   []storedDecision // decisions the database doesn't have yet, oldest first
-	expired        *expiredView     // the ended weeks as last read, without labels; replaced, never changed
-	expiredDue     time.Time        // when the next stored week ends, so expired has to be read again
+	historySince   int64               // the database's first sample, in unix seconds; 0 when it has none
+	historyChanged bool                // saveHistory has something to do
+	historyMissing []string            // accounts that came without history in memory; see readMissing
+	decisionsNew   []storedDecision    // decisions the database doesn't have yet, oldest first
+	expired        *expiredView        // the ended weeks as last read, without labels; replaced, never changed
+	expiredDue     time.Time           // when the next stored week ends, so expired has to be read again
+	autoUses       map[string]*autoUse // expiring resets by autoKey, see nextAutoUse
+	autoResults    []autoResult        // newest first
 }{}
 
 func handleMethod(method string, body []byte) ([]byte, error) {
@@ -158,6 +160,7 @@ func registration() map[string]any {
 				field("gate_7d", "number", defaultGate7d, "Percent of the weekly window at which an account takes no new sessions."),
 				field("tie_hours", "number", defaultTieHours, "Weekly resets this close together count as a tie, and the soonest 5-hour reset wins it."),
 				field("history_file", "string", defaultHistoryFile, "The SQLite database that keeps each account's quota use and each routing decision. Nothing is deleted from it, and the status page can go back to any day in it."),
+				field("auto_use_resets", "boolean", false, "Use a banked reset by itself in the last 10 minutes before it expires. A Codex reset that would lose more quota than it adds is left to expire. A used reset can't be undone."),
 			},
 		},
 		"capabilities": map[string]any{
@@ -338,7 +341,8 @@ type status struct {
 	Routing       routingView       `json:"routing"`
 	Providers     []providerRanking `json:"providers"`
 	Decisions     []decision        `json:"decisions"`
-	Expired       *expiredView      `json:"expired,omitempty"` // left out without a database
+	AutoResults   []autoResult      `json:"auto_results,omitempty"` // what became of the expiring resets since the plugin started
+	Expired       *expiredView      `json:"expired,omitempty"`      // left out without a database
 }
 
 // report ranks every provider's accounts the way a new session would see
@@ -358,10 +362,12 @@ func report(now time.Time) status {
 			"tie_hours":             st.cfg.rules.tie.Hours(),
 			"refresh_seconds":       st.cfg.refresh.Seconds(),
 			"usage_refresh_seconds": st.cfg.usageRefresh.Seconds(),
+			"auto_use_resets":       st.cfg.autoUse,
 		},
-		Routing:   routingView{Tiers: []int{}},
-		Providers: []providerRanking{},
-		Decisions: append([]decision{}, st.decisions...),
+		Routing:     routingView{Tiers: []int{}},
+		Providers:   []providerRanking{},
+		Decisions:   append([]decision{}, st.decisions...),
+		AutoResults: slices.Clone(st.autoResults),
 	}
 	if st.lastErr != "" {
 		out.ErrorAt = st.lastErrAt
@@ -394,6 +400,7 @@ func report(now time.Time) status {
 	byProvider := map[string]*providerRanking{}
 	cands := map[string][]candidate{}
 	var names []string
+	autos := autoViews()
 	for _, id := range st.snap.order {
 		a := st.snap.accounts[id]
 		samples[id] = slices.Clone(st.history[id])
@@ -407,6 +414,7 @@ func report(now time.Time) status {
 			week, running := effective(a.week, now)
 			x := notOffered{ID: id, Label: a.label, Priority: a.priority, Tier: tierOf(tiers, a.priority), Why: "Cooling down", Week: view(week, running), FiveHour: view(effective(a.short, now)), ResetError: a.resets.err, History: historyOf(id)}
 			x.Resets = viewResets(a.provider, week, running, a.resets.list, planResets(a.provider, week, running, a.resets.list, now), now, r.gate7d)
+			x.Resets = viewAutoUse(x.Resets, autos, id)
 			if x.Week != nil {
 				x.Week.RefilledAt = lastRefill(st.history[id], a.week, now)
 			}
@@ -431,6 +439,7 @@ func report(now time.Time) status {
 		markTiers(pr.Places, tiers)
 		for i := range pr.Places {
 			pr.Places[i].History = history[pr.Places[i].ID]
+			pr.Places[i].Resets = viewAutoUse(pr.Places[i].Resets, autos, pr.Places[i].ID)
 			if w := pr.Places[i].Week; w != nil {
 				w.RefilledAt = refills[pr.Places[i].ID]
 			}

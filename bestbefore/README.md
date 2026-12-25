@@ -42,9 +42,20 @@ A reset belongs to the running week when it expires before that week's reset or 
 
 Any other reset is saved. The account goes at its normal pace until the last week with room to use the reset, and then the same rule applies. With two resets, that means the first sets the pace now and the second waits for its week. A saved reset is worth using early only if the week is used up and the reset would add at least half a week. When two resets fall in one week, the first deadline leaves 48 hours for the second.
 
-Best Before never uses a reset itself, because that can't be undone. The status page says when to. On Claude, open Settings, Usage on claude.ai and press Reset for free. On Codex, enter `/usage` in the CLI and pick Redeem reset.
+Best Before doesn't use a reset itself unless you turn on [`auto_use_resets`](#using-expiring-resets-automatically), because that can't be undone. The status page says when to. On Claude, open Settings, Usage on claude.ai and press Reset for free. On Codex, enter `/usage` in the CLI and pick Redeem reset.
 
 Resets that refill only one model or only the 5-hour window, such as Claude's Fable reset, are listed on the status page but don't change the order.
+
+### Using expiring resets automatically
+
+With `auto_use_resets: true`, Best Before uses a banked reset in the last 10 minutes before it expires. It is off by default. It only rescues resets that would otherwise be lost. Using one when the status page says to usually adds more.
+
+- Claude resets are used whatever the week looks like, because the weekly reset day stays and nothing is lost. That includes resets for one model or the 5-hour window. A reset that Claude allows only at a limit is used only if the account is at one.
+- A Codex reset is used only if it adds more quota than it loses. For example, an account at 10% with its weekly reset 2 days away would swap the unused 90%, and the full week it gets in 2 days, for one full week now. That loses about 61% of a week, so the reset is left to expire. An account at 100% with 5 days left gains about 71% of a week.
+
+Before each try the plugin reads the account's quota and resets again, so it doesn't use a reset someone already used by hand. If a try fails, it tries again a minute later. A reset that is held back is checked again once the account's reading is 3 minutes old. Every try for one reset sends the same request ID, also after a restart or from another core with the same account, so the provider can tell a repeat from a second request. After a reset is used, the plugin clears the account's cooldown in the core, so the account gets sessions again.
+
+The status page says when each reset will be used, what holds it up, and what became of the last 20 since the plugin started. A reset is still lost if the core is down or offline for its last 10 minutes. The plugin can't use resets of disabled accounts.
 
 ## What it needs
 
@@ -119,6 +130,7 @@ plugins:
 | `gate_7d` | 98 | The same for the weekly window. |
 | `tie_hours` | 12 | Weekly resets this close together count as a tie. 0 turns ties off. |
 | `history_file` | `~/.config/bestbefore/history.db` | The SQLite database that keeps each account's quota use and each routing decision for good. The status page can go back to any day in it. See [Quota history](#quota-history). An absolute path, or one that starts with `~/`. |
+| `auto_use_resets` | false | Use a banked reset in the last 10 minutes before it expires. See [Using expiring resets automatically](#using-expiring-resets-automatically). It needs provider checks, so `usage_refresh_seconds` can't be 0. |
 
 If the plugin has no key, or the key is refused, it leaves every new session to the core and the status page shows the error.
 
@@ -157,7 +169,7 @@ Drag across any chart to zoom into that stretch of time. Double-click the chart 
 
 The page estimates weekly use at reset from use over the last 24 hours. In a week's last day it looks back over as much time as is left, and at least an hour, so a late push shows up. It doesn't look at the last few minutes alone, because providers report whole percents. When the week is younger than that span or the history covers less than half of it, the estimate uses average use since the week began, as it always does for the 5-hour window. After a used reset, the week counts as beginning at the refill. An estimate needs a reset time and at least an hour of a weekly window or five minutes of a 5-hour window, and until then the charts draw only what was measured. To predict a switch, the plugin ranks the accounts again at each known reset, each banked reset's expiry and each estimated gate crossing. It doesn't predict when a new window will start after a reset.
 
-`GET /v0/management/bestbefore/ranking` requires the management key. Each window can include `source`, `observed_at`, `pace_per_hour`, `gate_at` and `projected_unused_percent`. The provider's `projected_switch` gives the time, cause and destination when the plugin can predict a change. A failed check adds `usage_error` and `retry_at` to that account. An account with banked resets has `resets`, each with `expires_at`, an `action` (`use`, `burn`, `save`, `low` or `scoped`), `use_by`, `worth_percent` and `best_worth_percent`. `use_up_by` is the deadline a reset gives the account in the order. Each account's `history` holds up to 7 days of `[unix seconds, weekly %, 5-hour %]` readings: one per 10 minutes for the last day and one per half hour before that. They come from the [history database](#quota-history), which has more. `history_since` is the first reading in it, in Unix seconds, and `history_error` says why it couldn't be read or written. `expired` lists the [quota that expired unused](#expired-quota).
+`GET /v0/management/bestbefore/ranking` requires the management key. Each window can include `source`, `observed_at`, `pace_per_hour`, `gate_at` and `projected_unused_percent`. The provider's `projected_switch` gives the time, cause and destination when the plugin can predict a change. A failed check adds `usage_error` and `retry_at` to that account. An account with banked resets has `resets`, each with `expires_at`, an `action` (`use`, `burn`, `save`, `low` or `scoped`), `use_by`, `worth_percent` and `best_worth_percent`. With `auto_use_resets` on, `auto_at` is when the plugin starts trying to use it, `auto_if` is a condition for that (`gain` or `limit`), and `auto_note` says why the last try didn't use it. `auto_results` lists what became of the last ones, each with an `outcome` of `used`, `unsure` or `lost`. `use_up_by` is the deadline a reset gives the account in the order. Each account's `history` holds up to 7 days of `[unix seconds, weekly %, 5-hour %]` readings: one per 10 minutes for the last day and one per half hour before that. They come from the [history database](#quota-history), which has more. `history_since` is the first reading in it, in Unix seconds, and `history_error` says why it couldn't be read or written. `expired` lists the [quota that expired unused](#expired-quota).
 
 `GET /v0/management/bestbefore/rates` has only what the page's cards need every 10 seconds: `now`, and in `accounts` the `week` and `five_hour` windows of each account by its ID, with the same fields as in the ranking. It never makes the plugin check a provider.
 
@@ -178,6 +190,7 @@ An error is JSON with an `error` sentence: HTTP 400 for bad values, and 503 when
 - Activity outside the proxy, such as use on claude.ai or in the Codex app, can appear on the next provider check or proxied response. Until then the numbers can lag. Refresh on the status page brings the next check forward. If provider checks are off or the core lacks `api-call`, new readings come only from proxied responses.
 - Forecasts assume the same pace of use. A burst of requests, a change in available accounts or a model restriction can change the order.
 - The provider fields for banked resets aren't documented. If a provider renames them, the resets disappear from the page and the order goes back to weekly resets. Quota readings don't depend on them.
+- The requests that use a reset aren't documented either. They follow the Codex CLI's source and EasyCLIProxyAPI's reset button. If a provider changes them, `auto_use_resets` stops working and the status page shows the error.
 - New sessions all go to the top account until it crosses a gate. That fills one account before the next, which is the point, but a burst of new sessions lands on one account.
 - If the last successful account list read is older than three `refresh_seconds` intervals and at least 2 minutes old, the plugin leaves new sessions to the core. This check applies to the account list, not each window's age.
 - The core asks the plugin only when more than one account could serve the session. Token counting requests don't ask.

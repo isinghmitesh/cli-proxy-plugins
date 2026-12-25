@@ -936,7 +936,10 @@ let rebuilding = false, dragging = false, pending = false;
 function redraw() {
   pending = dragging;
   if (pending) return;
-  const out = $("#out"), had = document.activeElement, inside = !!had && out.contains(had), fk = inside && had.dataset.fk;
+  // A redraw closes an explanation, so the focus goes from a time in it to its eye button.
+  const out = $("#out"), focused = document.activeElement, pop = focused && focused.closest && focused.closest(".about .pop");
+  const had = pop ? pop.closest(".about").querySelector(".eye") : focused;
+  const inside = !!had && out.contains(had), fk = inside && had.dataset.fk;
   const times = () => [...out.querySelectorAll(".when")], nth = times().indexOf(had), back = holdPlace();
   rebuilding = true;
   try { render(last); } finally { rebuilding = false; }

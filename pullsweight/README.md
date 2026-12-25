@@ -65,6 +65,7 @@ The plugin sees what the agent sends to the model, plus what the local reporter 
 - A tool call counts when its result goes back to the model. A chat that stops during a tool call, before the next request, doesn't count that call.
 - The plugin reads requests from a queue beside the request path, so it never slows a request down. If 64 requests or 64 MB of request bodies are already waiting, the next ones go uncounted, and the page says how many.
 - When the core loads another version of the plugin without a restart, the old version saves its counts and stops before the new one starts. Requests that arrive in between go uncounted. On a Mac that takes about a third of a second. If another program has locked the database, the core keeps the old version and loads the new one the next time its config changes or it restarts. If the old version can't save for any other reason, such as a full disk, it stops anyway and loses what it counted since its last save.
+- If another program locks the database for more than about 25 seconds while the core starts, the plugin stays off and counts nothing. Save its settings in the Management Center, or restart the core.
 
 ## What it keeps
 

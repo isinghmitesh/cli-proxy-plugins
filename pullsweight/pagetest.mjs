@@ -1597,6 +1597,15 @@ await test("the last report has room in its cell, and who stopped can be reached
   assert.equal(tileOf(p, "Saved, at API prices").find("sub").find("when").attrs.tabindex, "0");
 });
 
+await test("a refresh moves the focus from a time in an explanation to its eye button", async () => {
+  const p = await open(rich, rates, [priced(rates), ok(rich)]), pop = () => tileOf(p, "Dead weight").find("pop"), eye = () => tileOf(p, "Dead weight").find("eye");
+  const was = eye();
+  pop().find("when").focus();
+  await p.refresh(); await tick();
+  assert(eye() !== was, "the page was drawn again");
+  assert(doc.activeElement === eye(), "the focus is lost");
+});
+
 await test("an explanation stays open for the focus on a time in it, and Escape closes it", async () => {
   assert.match(src, /\.about\.held \.pop[^{}]*\{display:block\}/);
   const p = await open(rich), about = () => tileOf(p, "Dead weight").find("about");

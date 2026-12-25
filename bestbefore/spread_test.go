@@ -85,6 +85,41 @@ func TestSpread(t *testing.T) {
 			}
 		})
 	}
+	t.Run("only whole weeks of the last 8, each on its own", func(t *testing.T) {
+		openTestHistory(t, filepath.Join(t.TempDir(), "history.db"), now)
+		// Two weeks that may not count: one without a reading in its last 7 hours, and one that
+		// ended more than 8 weeks ago. Then 8 that do, which is one too few.
+		var stale []storedSample
+		for _, r := range flatWeek("stale", now.Add(-time.Hour), 0) {
+			if now.Add(-time.Hour).Sub(r.at) > 7*time.Hour {
+				stale = append(stale, r)
+			}
+		}
+		store(t, stale...)
+		store(t, flatWeek("early", now.Add(-expiredSpan-time.Hour), 0)...)
+		if got := spreadOver(t, now, 48*time.Hour, nine[:8]...); got != "80" {
+			t.Errorf("got %s, want 80 without a range", got)
+		}
+		if n := len(st.expired.Weeks); n != 10 {
+			t.Errorf("%d weeks ended, want 10", n)
+		}
+	})
+	t.Run("an account's readings stay out of the next one's weeks", func(t *testing.T) {
+		openTestHistory(t, filepath.Join(t.TempDir(), "history.db"), now)
+		// Before each of the 9 comes an account at 0%, with readings from the same week until now.
+		var rows []storedSample
+		for i := range 9 {
+			reset := now.Add(-20*24*time.Hour - time.Duration(i)*time.Hour)
+			rows = append(rows, flatWeek(fmt.Sprintf("%d week", i), reset, 0)...)
+			for at := reset.Add(-weekLength); at.Before(now); at = at.Add(30 * time.Minute) {
+				rows = append(rows, storedSample{account: fmt.Sprintf("%d other", i), sample: sample{at: at, week: 0, short: -1}})
+			}
+		}
+		store(t, rows...)
+		if got := spreadOver(t, now, 6*time.Hour); got != "80 (80 to 80)" {
+			t.Errorf("got %s, want 80 (80 to 80)", got)
+		}
+	})
 	t.Run("a page read uses what the last read of the ended weeks left", func(t *testing.T) {
 		openTestHistory(t, filepath.Join(t.TempDir(), "history.db"), now)
 		want := spreadOver(t, now, 6*time.Hour, nine...)
@@ -154,6 +189,10 @@ func TestMisses(t *testing.T) {
 	// 4 hours after the refill, 5% used so far makes 7.5% more by the reset.
 	if want := []string{"6:7"}; !slices.Equal(refilled, want) {
 		t.Errorf("refilled 10 hours before the reset: %v, want %v", refilled, want)
+	}
+	// Nothing was left to forecast in the last 2 days.
+	if full := replay(func(left float64) float64 { return min(100, 100+(48-left)/2) }); len(full) != missLast-8 || !strings.HasPrefix(full[0], "54:") {
+		t.Errorf("a week used up 48 hours before the reset: %v", full)
 	}
 	silent := replay(func(left float64) float64 {
 		if left > 11 && left < 43 {

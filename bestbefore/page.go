@@ -653,16 +653,18 @@ function pace(w, now) {
   return { start, end, used: w.used_percent, rate, est, at: t => w.used_percent + rate * (t - now), blocked: !!w.blocked };
 }
 // The range around a weekly forecast, or null without one: what may be unused at the reset,
-// and the use in between, which widens in straight lines until then.
+// and the use in between, which widens in straight lines until then. A forecast that is
+// at 100% long before the reset climbs faster than that, and the band goes along with it.
 function rangeOf(w, now) {
   const low = w && w.projected_unused_low_percent, high = w && w.projected_unused_high_percent;
   if (!(high - low > 1)) return null; // no wider than the rounding
-  const end = Date.parse(w.resets_at), used = w.used_percent, to = (v, t) => used + Math.max(0, 100 - v - used) * (t - now) / (end - now);
-  return { low, high, end, used, text: low + " to " + high + "%", at: t => [to(high, t), to(low, t)] };
+  const end = Date.parse(w.resets_at), used = w.used_percent, rate = (w.pace_per_hour || 0) / H, to = (v, t) => used + Math.max(0, 100 - v - used) * (t - now) / (end - now);
+  const line = t => Math.min(100, used + rate * (t - now)), full = rate > 0 ? now + (100 - used) / rate : end;
+  return { low, high, end, used, bend: full < end ? [full] : [], text: low + " to " + high + "%", at: t => [Math.min(to(high, t), line(t)), Math.max(to(low, t), line(t))] };
 }
 const RANGE = "The shaded band is where 8 in 10 weeks end. It comes from how far off this forecast was over the last 8 weeks, on all accounts together.";
 // What a forecast says is unused, with its range.
-const unusedText = (w, range) => (range ? "about " : "") + w.projected_unused_percent + "%" + (range ? " (" + range.text + ")" : "");
+const unusedText = (w, range) => range && !w.projected_unused_percent ? range.text : (range ? "about " : "") + w.projected_unused_percent + "%" + (range ? " (" + range.text + ")" : "");
 const capital = s => s[0].toUpperCase() + s.slice(1);
 function thresholdGrad(id, Y, gate) {
   const g = S("linearGradient", { id, gradientUnits: "userSpaceOnUse", x1: 0, x2: 0, y1: Y(0), y2: Y(100) });
@@ -1101,11 +1103,12 @@ function drawTime(fig, box, tip, spec) {
   }
   // The range around a projection, fading out toward the reset.
   (spec.fans || []).forEach((f, i) => {
-    const a = X(f.from), b = X(f.range.end), [low, high] = f.range.at(f.range.end), y = Y(f.range.used), fid = id + "r" + i;
+    const a = X(f.from), b = X(f.range.end), low = f.range.at(f.range.end)[0], fid = id + "r" + i;
+    const top = [...f.range.bend, f.range.end].map(t => [t, f.range.at(t)[1]]);
     defs.append(S("linearGradient", { id: fid + "l", gradientUnits: "userSpaceOnUse", x1: a, x2: b, y1: 0, y2: 0 },
       S("stop", { offset: 0, "stop-color": "#fff", "stop-opacity": .34 }), S("stop", { offset: 1, "stop-color": "#fff", "stop-opacity": .1 })));
     defs.append(S("mask", { id: fid, maskUnits: "userSpaceOnUse", x: 0, y: 0, width: W, height: HH }, S("rect", { x: 0, y: 0, width: W, height: HH, fill: "url(#" + fid + "l)" })));
-    L.area.append(S("path", { d: "M" + a.toFixed(1) + " " + y.toFixed(1) + "L" + b.toFixed(1) + " " + Y(high).toFixed(1) + "L" + b.toFixed(1) + " " + Y(low).toFixed(1) + "Z", class: "fan" + (f.cls ? " " + f.cls : ""), "data-k": f.key, style: "fill:" + (f.gate != null ? grad(f.gate) : f.color), mask: "url(#" + fid + ")" }));
+    L.area.append(S("path", { d: pathOf([[f.from, f.range.used], ...top, [f.range.end, low]], X, Y) + "Z", class: "fan" + (f.cls ? " " + f.cls : ""), "data-k": f.key, style: "fill:" + (f.gate != null ? grad(f.gate) : f.color), mask: "url(#" + fid + ")" }));
   });
   for (const s of spec.series || []) {
     if (!s.pts || !s.pts.length) continue;

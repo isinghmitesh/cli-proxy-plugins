@@ -43,6 +43,9 @@ func (m *misses) add(w windowRun, h []sample) {
 		if n == 0 || h[n-1].week < 0 || now.Sub(h[n-1].at) > missGap {
 			continue
 		}
+		if h[n-1].week >= 100 {
+			continue // nothing was left to forecast, so being right says nothing
+		}
 		week.used = h[n-1].week
 		v := view(week, true)
 		v.RefilledAt = refill

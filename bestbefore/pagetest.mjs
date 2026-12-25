@@ -739,6 +739,15 @@ await test("the band runs from the use now to the range at the reset", async () 
   assert(!/likely/.test(tip.textContent), "what was measured has no range");
 });
 
+await test("the band holds its forecast when that reaches 100% before the reset", async () => {
+  // 5% an hour from 50% is at 100% after 10 of the 48 hours.
+  const { out } = await loaded(money({ history: undefined }, { ...win(50, 2880, 0), pace_per_hour: 5, ...spread(0, 30) })), card = out.find("card");
+  assert.match(seen(card), /50% used · 0 to 30% unused at reset/);
+  assert.equal(fans(card)[0].attrs.d.split("L").length, 4, "now, the bend, and both ends at the reset");
+  const cells = [...card.find("tc-tablewrap").textContent.matchAll(/(\d+)% \((\d+) to (\d+)%\)/g)].map(m => m.slice(1).map(Number));
+  assert(cells.length > 5 && cells.every(([v, low, high]) => low <= v && v <= high), JSON.stringify(cells));
+});
+
 await test("with several accounts a band shows for the one that is picked out", async () => {
   const d = structuredClone(ranking);
   Object.assign(d.providers[0].places[0].week, spread(10, 40));

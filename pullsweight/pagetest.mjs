@@ -728,6 +728,66 @@ await test("the dead weight tile opens a list of the unused tools, the most expe
   assert.equal(panel(p.out, "Dead weight"), undefined);
 });
 
+// One tool that Claude Code calls and Gemini CLI only carries, and one that neither calls.
+const pairOf = (name, a, b, more) => ({ ...tool("mcp__linear__" + name, name), offered: 6, def_first_bytes: 800000, def_resent_bytes: 8000000, ...more,
+  names: [tool("mcp__linear__" + name, name, { agent: "Claude Code", ...a }), tool("linear__" + name, name, { agent: "Gemini CLI", ...b })] });
+const find = pairOf("find", { calls: 5, bytes: 7000, chats: 2, last_used: hour }, { idle: true }, { calls: 5, bytes: 7000, chats: 2, last_used: hour, unused_in: "Gemini CLI" });
+const linear = { id: "mcp:linear", kind: "mcp", name: "linear", calls: 5, errors: 0, bytes: 7000, chats: 2, offered: 6, def_bytes: 16000, idle: false, last_used: hour, def_first_bytes: 1600000, def_resent_bytes: 16000000,
+  rows: [find, pairOf("save", { idle: true }, { idle: true }, { idle: true })] };
+const twoNames = { ...rich, groups: [rich.groups[0], linear], dead_weight: { ...rich.dead_weight, tools: 1,
+  list: [{ group: "mcp:linear", server: "linear", key: "mcp__linear__save", name: "save", def_bytes: 4000, first_bytes: 800000, resent_bytes: 8000000, chats: 6, last_used: 0, first_offered: unix("2026-10-01T10:00:00Z") }],
+  part: [{ group: "mcp:linear", server: "linear", key: "linear__find", name: "find", def_bytes: 4000, first_bytes: 400000, resent_bytes: 4000000, chats: 3, last_used: hour, first_offered: unix("2026-10-01T10:00:00Z"), unused_in: "Gemini CLI" }] } };
+
+await test("a tool with two names has one row, which opens to both", async () => {
+  const p = await open(twoNames), g = () => rowsOf(p, "Plugins and MCP servers"), firsts = () => g().slice(1).map(r => r.children[0].textContent);
+  // Only the tool that nobody calls is unused.
+  assert.match(g()[0].textContent, /^linear MCP server 1 unused tool 7\.0 KB 5/);
+  await click(g()[0].find("twist"));
+  assert.deepEqual(firsts(), ["find unused in Gemini CLI", "save never used in 30 days"]);
+  assert.match(g()[1].textContent, /7\.0 KB 5 2 of 6 \$1\.75/); // 0.2M x 4.75 + 2M x 0.40
+  assert.match(p.hint(g()[1].children[4])[0], /^Up to 4\.0 KB in each request$/);
+  await click(g()[1].find("twist"));
+  assert.deepEqual(firsts(), ["find unused in Gemini CLI", "mcp__linear__find Claude Code", "linear__find Gemini CLI never used in 30 days", "save never used in 30 days"]);
+  assert.match(g()[2].textContent, /7\.0 KB 5 2 of 3/);
+  assert.match(g()[3].textContent, / 0 0 of 3 /);
+  // Sorting keeps the names under their tool.
+  await click(byFk(p, "sort:groups:name"));
+  assert.deepEqual(firsts().map(x => x.split(" ")[0]), ["find", "linear__find", "mcp__linear__find", "save"]);
+  assert.match(panel(p.out, "Plugins and MCP servers").find("pop").textContent, /Such a tool has one row\./);
+  assert(!/one row/.test(panel((await open(rich)).out, "Plugins and MCP servers").find("pop").textContent));
+});
+
+await test("the search finds a tool by each of its full names", async () => {
+  const p = await open(twoNames), type = async q => { const f = p.out.findAll(n => n.dataset.fk === "find")[0]; f.value = q; f.listeners.input(); await tick(); };
+  const found = async q => { await type(q); return rowsOf(p, "Plugins and MCP servers").map(r => r.children[0].textContent.split(" ")[0]); };
+  assert.deepEqual(await found("linear__find"), ["linear", "find", "mcp__linear__find", "linear__find"]);
+  assert.deepEqual(await found("mcp__linear__find"), ["linear", "find", "mcp__linear__find", "linear__find"]);
+  assert.deepEqual(await found("find"), ["linear", "find"], "the short name needs no explanation");
+  await type("mcp__nothing");
+  assert.equal(panel(p.out, "Plugins and MCP servers"), undefined);
+  await type("mcp");
+  assert.equal(panel(p.out, "Plugins and MCP servers"), undefined, "a prefix that most tools have finds none of them");
+});
+
+await test("dead weight has the cost of a definition that only some agents send for nothing", async () => {
+  const p = await open(twoNames), t = tileOf(p, "Dead weight");
+  assert.equal(byFk(p, "dead").textContent, "1 unused tool, 1 in some agents");
+  assert.match(t.find("pop").textContent, /1 tool is used in one agent, while others send a definition of their own for nothing\./);
+  await click(byFk(p, "dead"));
+  assert.match(panel(p.out, "Dead weight").textContent, /Definitions nobody used in 30 days/);
+  assert.deepEqual(rowsOf(p, "Dead weight").map(r => [r.children[0].textContent, r.children[4].textContent]), [["save linear", "never"], ["find linear unused in Gemini CLI", "Dec 20"]]);
+  // Without a tool that nobody uses there is still something to see.
+  const q = await open({ ...twoNames, dead_weight: { ...twoNames.dead_weight, tools: 0, list: [] } });
+  assert.equal(byFk(q, "dead").textContent, "1 tool unused in some agents");
+  assert.match(tileOf(q, "Dead weight").textContent, /\$/);
+  // Codex may have called it.
+  const c = await open({ ...twoNames, groups: [rich.groups[0], { ...linear, rows: [pairOf("find", { calls: 5, last_used: hour }, { unseen: true }, { calls: 5, last_used: hour, unused_in: "Codex" })] }],
+    dead_weight: { from: rich.dead_weight.from, tools: 0, bytes_per_request: 0, first_bytes: 0, resent_bytes: 0, list: [], unseen: { tools: 2, part: 1, first_bytes: 400000, resent_bytes: 4000000 } } });
+  assert.match(tileOf(c, "Dead weight").textContent, /2 tools had no call the plugin saw, 1 tool had none in some agents, and cost \$0\.88\. .* None no unused tools/);
+  await click(rowsOf(c, "Plugins and MCP servers")[0].find("twist"));
+  assert.equal(rowsOf(c, "Plugins and MCP servers")[1].children[0].textContent, "find no call seen in Codex");
+});
+
 await test("rows say what is unused, new or another agent's, and every definition has a price", async () => {
   const p = await open(rich), g = () => rowsOf(p, "Plugins and MCP servers");
   assert.match(g()[0].textContent, /^github MCP server 1 unused tool 7\.0 KB 5 2 of 3 \$5\.07/);

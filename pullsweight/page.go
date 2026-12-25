@@ -76,7 +76,7 @@ main>*+*,.tables>*+*{margin-top:16px}
 .twist[aria-expanded=true]::before{transform:rotate(90deg);transform-origin:3px 4px}
 .facts{display:flex;flex-wrap:wrap;gap:2px 14px;padding:0 0 9px 13px;font-size:12px;color:var(--muted)}.facts .fact{display:inline-flex;gap:5px}.facts .bar{display:none}.facts .amt{flex-direction:row}
 .link.more{margin-top:10px}.find input{width:min(100%,280px)}
-.child .cell{font-size:13px;color:var(--muted)}.child .cell.name{padding-left:20px;color:var(--ink)}
+.child .cell{font-size:13px;color:var(--muted)}.child .cell.name{padding-left:20px;color:var(--ink)}.child:not(.opens) .cell.name{padding-left:37px}.child.name-of .cell.name{padding-left:57px;overflow-wrap:anywhere}
 .pill{display:inline-block;background:var(--bg);color:var(--muted);padding:1px 7px;border-radius:6px;font-size:11.5px;font-weight:650;margin-left:7px;vertical-align:1px;white-space:nowrap}
 .pill.idle{background:var(--notice);color:var(--warn)}.pill.deny{background:var(--deny-bg);color:var(--deny)}
 .kind{font-size:12px;color:var(--muted);margin-right:6px}
@@ -108,7 +108,7 @@ details.table{margin-top:10px;overflow-x:auto}details.table td,details.table th{
 @media(max-width:900px){.trio{grid-template-columns:1fr}}
 @media(max-width:640px){.wrap{padding:18px 16px 36px}.panel,.signin{padding:16px}.version,#updated,#words i{display:none}.legend button,.th button{min-height:28px}details.table summary{padding:9px 0}h1{font-size:22px}
 .time{gap:4px 6px;margin:-8px -8px 4px;padding:7px}.time .seg{width:100%}.time .seg button{flex:1;min-width:0;height:40px;padding:0}.shown{flex:1 1 0;gap:4px;min-height:40px}.shown button,.time select{min-height:38px}.shown .long{display:none}.shown .short{display:inline}#name{padding:0 6px;font-size:14px;line-height:1.25;text-align:left}.shown #name{white-space:normal;overflow-wrap:normal}.time select{order:1;flex:0 1 auto;width:auto;max-width:44%}
-.list,.short,.deny-list,.dead{--cols:minmax(0,2fr) repeat(2,minmax(0,1fr))}.wide{display:none}.tile b{font-size:20px}
+.list,.short,.deny-list,.dead{--cols:minmax(0,2fr) repeat(2,minmax(0,1fr))}.child.name-of .cell.name{padding-left:32px}.wide{display:none}.tile b{font-size:20px}
 .amt{flex-direction:column-reverse;align-items:flex-end;gap:3px}.bar{flex:none;width:100%}}
 /* A contrast theme paints backgrounds over, and some of them are the charts. */
 @media(forced-colors:active){.legend i,.tip i,.bar,.bar i,.hatch,.band,.brush,.turn i{forced-color-adjust:none}[aria-pressed=true]{outline:2px solid Highlight;outline-offset:-3px}.twist::before{forced-color-adjust:none;border-color:transparent transparent transparent CanvasText}.tip,#hint{border:1px solid CanvasText}.seg button[aria-disabled=true]{color:GrayText!important}}
@@ -1107,31 +1107,33 @@ function deadTile(d) {
   if (!w) return null;
   const price = (first, resent) => rates ? usd(deadCost(first, resent)) : tokens(Math.round((first + resent) / 4)) + " tokens";
   // Tools without a call that aren't sure to be unused. A plugin older than 0.5.0 doesn't say.
-  const u = w.unseen && w.unseen.tools ? w.unseen : null;
-  const maybe = u ? num(u.tools) + (w.tools ? " more" : u.tools === 1 ? " tool" : " tools") + " had no call the plugin saw, and cost " + price(u.first_bytes, u.resent_bytes) + ". Codex and the model's provider can call a tool without the plugin seeing it, so " + (u.tools === 1 ? "it isn't" : "they aren't") + " in the sum." : null;
-  if (!w.tools) return tile("Dead weight", "None", ["no unused tools found in ", history(d)], maybe && about("dead weight", maybe));
+  const u = w.unseen && (w.unseen.tools || w.unseen.part) ? w.unseen : null;
+  const part = w.part || [], tools = n => num(n) + (n === 1 ? " tool" : " tools"), some = w.tools || part.length;
+  const maybe = u ? [u.tools ? (some ? num(u.tools) + " more" : tools(u.tools)) + " had no call the plugin saw" : "", u.part ? tools(u.part) + " had none in some agents" : ""].filter(Boolean).join(", ") + ", and cost " + price(u.first_bytes, u.resent_bytes) + ". Codex and the model's provider can call a tool without the plugin seeing it, so " + ((u.tools || 0) + (u.part || 0) === 1 ? "it isn't" : "they aren't") + " in the sum." : null;
+  if (!some) return tile("Dead weight", "None", ["no unused tools found in ", history(d)], maybe && about("dead weight", maybe));
   const fresh = d.groups.flatMap(g => g.rows).filter(r => r.new && r.idle).length;
   const first = w.first_bytes || 0, resent = w.resent_bytes || 0, each = size(w.bytes_per_request);
   const why = about("dead weight", [num(w.tools) + (w.tools === 1 ? " tool was" : " tools were") + " never used in ", history(d), ", but agents send their definitions with every request. No request carries all of them, so the size is an average."],
+    part.length ? tools(part.length) + (part.length === 1 ? " is" : " are") + " used in one agent, while others send a definition of their own for nothing. Only those definitions are in the sum." : null,
     fresh ? num(fresh) + (fresh === 1 ? " unused tool is" : " unused tools are") + " less than 7 days old and not counted." : null, maybe,
     rates ? "The cost is an estimate at API prices: 4 bytes per token, at the new input price the first time and the re-read price after that." : needPrices);
   const cost = first || resent, box = cost ? tile("Dead weight", price(first, resent), ["in ", history(d), ", about " + each + " in an average request"], why)
     : tile("Dead weight", each, "in an average request", why);
-  if (!w.list || !w.list.length) return box;
-  const b = button("link twist", "dead", num(w.tools) + (w.tools === 1 ? " unused tool" : " unused tools"));
+  if (!(w.list || []).length && !part.length) return box;
+  const b = button("link twist", "dead", [w.tools ? num(w.tools) + (w.tools === 1 ? " unused tool" : " unused tools") : "", part.length ? (w.tools ? num(part.length) : tools(part.length) + " unused") + " in some agents" : ""].filter(Boolean).join(", "));
   b.setAttribute("aria-expanded", String(!!opened.dead));
   box.append(b);
   box.className += " opens";
   box.addEventListener("click", e => { if (!up(e, ".about,.when")) { opened.dead = !opened.dead; redraw(); } });
   return box;
 }
-// The unused tools, the most expensive first.
+// The unused tools, the most expensive first, among them those that only some agents don't use.
 function deadList(d) {
-  const list = opened.dead && d.dead_weight && d.dead_weight.list;
-  if (!list || !list.length) return null;
+  const w = opened.dead && d.dead_weight || {}, part = w.part || [], list = [...(w.list || []), ...part];
+  if (!list.length) return null;
   const cost = r => rates ? deadCost(r.first_bytes, r.resent_bytes) : r.first_bytes + r.resent_bytes, max = Math.max(1e-9, ...list.map(cost));
   const t = table({ id: "dead", cls: "dead", label: "Dead weight", rows: list, by: "cost", limit: 15,
-    name: { head: "Tool", of: r => r.name, notes: r => [el("span", "kind after", list.some(x => x !== r && x.name === r.name && x.server === r.server) ? r.key : r.server)] },
+    name: { head: "Tool", of: r => r.name, notes: r => [el("span", "kind after", list.some(x => x !== r && x.name === r.name && x.server === r.server) ? r.key : r.server), part.includes(r) ? pill("unused " + (r.unused_in ? "in " + r.unused_in : "as " + r.key), "idle") : null] },
     cols: [
       { id: "cost", head: rates ? "Cost in 30 days" : "Tokens in 30 days", v: cost, show: r => barCell("", cost(r), max, rates ? usd(cost(r)) : tokens(Math.round(cost(r) / 4)), num(Math.round((r.first_bytes + r.resent_bytes) / 4)) + " tokens in " + num(r.chats) + (r.chats === 1 ? " chat" : " chats"), "idle") },
       { id: "size", head: "Per request", v: r => r.def_bytes, show: r => cell("", size(r.def_bytes)) },
@@ -1139,7 +1141,7 @@ function deadList(d) {
       { id: "used", head: "Last used", wide: true, v: r => r.last_used, show: r => cell("wide", r.last_used ? moment(r.last_used * 1000, shortDate, "The last call")
         : r.first_offered ? moment(r.first_offered * 1000, () => "never", "First offered then, and never called") : "never") },
     ] });
-  return div("panel", div("head", el("h2", "", "Dead weight"), el("span", "sub", "Tools nobody called in ", history(d))), t);
+  return div("panel", div("head", el("h2", "", "Dead weight"), el("span", "sub", part.length ? "Definitions nobody used in " : "Tools nobody called in ", history(d))), t);
 }
 function tiles(d) {
   const t = d.totals, one = person && everyone(d).find(p => p.id === person), b = d.before || {}, none = noCalls(d);
@@ -1477,7 +1479,7 @@ function disclose(id, title, ...body) {
 // limit (how many rows show before "Show more"), and
 //   name   { head, of(row) the name, notes(row) what stands behind it, link(row) a button in its place }
 //   cols   { id, head, v(row) to sort by, show(row) a cell, wide if phones have no room for it }
-//   kids   (row) the rows under one that opens
+//   kids   (row) the rows under one that opens. They can have some too
 //   picked (row) whether it stands out
 // On a phone every row opens, to show the columns that have no room.
 function table(o) {
@@ -1499,8 +1501,9 @@ function table(o) {
     return h;
   })), "row"));
   const add = (r, cls, path) => {
-    const id = path + ":" + (r.key || r.id || o.name.of(r)), kids = !cls && o.kids ? o.kids(r) : null, opens = !!kids || narrow;
-    const open = opens && (!!opened[id] || !!(kids && query)), name = o.name.of(r), turn = () => { opened[id] = !opened[id]; redraw(); };
+    const id = path + ":" + (r.key || r.id || o.name.of(r)), kids = o.kids ? o.kids(r) : null, opens = !!kids || narrow, name = o.name.of(r);
+    // A search opens what it found something in: a server, or a tool by one of its full names.
+    const open = opens && (!!opened[id] || !!(kids && query && (!cls || !hit(name)))), turn = () => { opened[id] = !opened[id]; redraw(); };
     let twist = null;
     if (opens) {
       twist = o.name.link ? button("twist", id) : button("twist", id, name);
@@ -1517,7 +1520,7 @@ function table(o) {
     if (opens) row.addEventListener("click", e => { if (!up(e, narrowed.matches ? "button,.about,.when,.hinted" : "button,.about,.when")) turn(); });
     t.append(row);
     if (open && narrow) t.append(div("facts", ...o.cols.filter(c => c.wide).map(c => { const e = c.show(r); e.className = "fact"; return e.textContent ? div("fact", c.head, e) : null; })));
-    if (open && kids) for (const k of [...kids].sort(order)) add(k, "child", id);
+    if (open && kids) for (const k of [...kids].sort(order)) add(k, cls ? "child name-of" : "child", id);
   };
   const rows = [...o.rows].sort(order), cut = o.limit && !query && rows.length > o.limit ? o.limit : rows.length, all = !!opened["more:" + o.id];
   for (const r of all ? rows : rows.slice(0, cut)) add(r, "", o.id);
@@ -1565,6 +1568,11 @@ function useNote(d, r) {
   if (r.calls || !r.last_used) return null;
   return pill(moment(r.last_used * 1000, (t, now) => "last used " + daysAgo(t, now), "The last call"));
 }
+// The agents that send a used tool's definition for nothing, because they call it by another name.
+function partNote(r) {
+  if (!r.unused_in || r.idle || r.unseen) return null;
+  return (r.names || []).some(n => n.unseen) ? pill("no call seen in " + r.unused_in) : pill("unused in " + r.unused_in, "idle");
+}
 // What agents paid in 30 days to send a definition, or null without prices or the numbers.
 function carry(r) {
   const first = r.def_first_bytes ?? r.idle_first_bytes ?? 0, resent = r.def_resent_bytes ?? r.idle_resent_bytes ?? 0;
@@ -1572,7 +1580,8 @@ function carry(r) {
 }
 function defCell(d, r, max) {
   // Before the plugin kept every hour of a chat, only the largest set of its tools is known.
-  const cost = carry(r), most = isPast(d) && d.window.from < (d.chats_exact_since || 0), each = (most ? "Up to " : "") + size(r.def_bytes) + " in each request", kind = isIdle(r) && !r.new && d.dead_weight ? "idle" : "def";
+  // A tool with two names has two definitions, and an agent sends one of them.
+  const cost = carry(r), most = r.names || isPast(d) && d.window.from < (d.chats_exact_since || 0), each = (most ? "Up to " : "") + size(r.def_bytes) + " in each request", kind = isIdle(r) && !r.new && d.dead_weight ? "idle" : "def";
   if (cost == null) return barCell("wide", r.def_bytes, max.defs, size(r.def_bytes), each, kind);
   return barCell("wide", cost, max.cost, usd(cost), [each, "About " + usd(cost) + " in " + inDays(daysKept(d)) + ", at API prices"], kind);
 }
@@ -1592,24 +1601,28 @@ const tokens = n => n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e3 ? Math.roun
 const rtkSeen = d => d.rtk.rewritten + d.rtk.passed > 0;
 
 function groups(d) {
-  const all = d.groups.filter(g => g.kind === "plugin" || g.kind === "mcp"), under = g => !query || hit(g.name) ? g.rows : g.rows.filter(r => hit(r.name));
+  const all = d.groups.filter(g => g.kind === "plugin" || g.kind === "mcp"), full = r => query.includes("__") ? [r.key, ...(r.names || []).map(n => n.key)] : [];
+  const under = g => !query || hit(g.name) ? g.rows : g.rows.filter(r => hit(r.name, ...full(r)));
+  // A server opens to its tools, and a tool with two names to those.
+  const kids = r => r.rows ? under(r) : r.names ? r.names.map(n => ({ ...n, name: n.key, unused_in: "" })) : null;
   const list = all.filter(g => !query || hit(g.name) || under(g).length);
   if (!list.length) return null;
-  // Two agents can have their own names for one tool. Then its row has that name too.
+  // One agent can have two such tools, and an older plugin has a row for each name of a tool.
   const twice = new Set(all.flatMap(g => g.rows.filter(r => g.rows.some(x => x !== r && x.name === r.name && x.kind === r.kind))));
   // A closed row of a server that is used says what is unused in it.
   const spare = (g, open) => {
     const n = open || g.idle ? 0 : g.rows.filter(r => r.idle === true && !r.new).length;
     return n ? pill(num(n) + (n === 1 ? " unused tool" : " unused tools"), "idle") : null;
   };
-  const t = table({ id: "groups", label: "Plugins and MCP servers", rows: list, by: "sent", kids: under, cols: toolCols(d, all, "Definitions"),
+  const t = table({ id: "groups", label: "Plugins and MCP servers", rows: list, by: "sent", kids, cols: toolCols(d, all, "Definitions"),
     name: { head: "Plugin or MCP server", of: g => g.name, kind: r => childKinds[r.kind] ? el("span", "kind", childKinds[r.kind]) : null,
-      notes: (g, open) => [kinds[g.kind] ? pill(kinds[g.kind]) : null, useNote(d, g), g.rows ? spare(g, open) : null, twice.has(g) ? el("span", "kind after", g.key) : null, denied(g)] } });
+      notes: (g, open) => [kinds[g.kind] ? pill(kinds[g.kind]) : null, g.agent ? el("span", "kind after", g.agent) : null, useNote(d, g), partNote(g), g.rows ? spare(g, open) : null, twice.has(g) ? el("span", "kind after", g.key) : null, denied(g)] } });
   const unused = d.dead_weight || d.window ? [] : list.filter(g => !g.calls && g.def_bytes);
   const waste = unused.reduce((s, g) => s + g.def_bytes, 0);
   return div("panel", div("head", titled("h2", "Plugins and MCP servers", about("plugins and MCP servers",
     "Sent to the model is the total size of its results. Point at it for the average.",
     "Chats counts the chats that called it, out of the chats whose agent offered its tools.",
+    all.some(g => g.rows.some(r => r.names)) ? "Some agents put mcp__ before a tool's name and others don't. Such a tool has one row. Open it to see each name." : null,
     isPast(d) ? "Definitions is the size of its tool definitions, which go with every request. What they cost is known only for the last 30 days."
       : "Definitions is about what agents paid to send its tool definitions, which go with every request, whatever the time shown. Point at it for the size. Compare it with the calls.",
     unused.length ? unused.length + (unused.length === 1 ? " is" : " are") + " dead weight: offered but never called, adding " + size(waste) + " to each request." : null)),

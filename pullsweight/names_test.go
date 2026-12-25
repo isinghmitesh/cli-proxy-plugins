@@ -22,6 +22,9 @@ var namesNow = time.Date(2026, 12, 20, 12, 40, 0, 0, time.UTC)
 // recorded the first 40 days. It only uses what version 0.5.0 had too.
 func namesAnswers(t *testing.T) []report {
 	t.Helper()
+	zone := time.Local
+	time.Local = time.UTC // the answer has times in the core's zone
+	t.Cleanup(func() { time.Local = zone })
 	const day = 24 * time.Hour
 	path := filepath.Join(t.TempDir(), "usage.db")
 	start := namesNow.Add(-75 * day)

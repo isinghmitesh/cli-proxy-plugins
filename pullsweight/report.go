@@ -107,6 +107,15 @@ type deadWeight struct {
 	// List has these tools, the most bytes first. Tools offered for less than
 	// newFor are neither in it nor in the numbers above.
 	List []deadTool `json:"list,omitzero"`
+	// Unseen adds up the tools without a call that aren't in the numbers above,
+	// because the plugin can't be sure that nobody called them.
+	Unseen *unseen `json:"unseen,omitempty"`
+}
+
+type unseen struct {
+	Tools  int64 `json:"tools"`
+	First  int64 `json:"first_bytes"`
+	Resent int64 `json:"resent_bytes"`
 }
 
 // deadTool is a tool that nobody called in the last 30 days.
@@ -124,13 +133,12 @@ type deadTool struct {
 }
 
 // Recent is what the last 30 days say about a tool, or about a plugin or
-// server, whatever the window. Rows without a definition have none. A row
-// that is neither used nor idle had no call the plugin saw, and the plugin
-// can't be sure there was none. The name is exported because encoding/json
-// can't read into an embedded pointer to an unexported type.
+// server, whatever the window. Rows without a definition have none. The name is
+// exported because encoding/json can't read into an embedded pointer to an
+// unexported type.
 type Recent struct {
-	// LastUsed is in Unix seconds, and 0 for no call seen. For an idle row it is
-	// from before the 30 days, or 0 for a range.
+	// LastUsed is in Unix seconds, and 0 for no call seen. For an idle or unseen
+	// row it is from before the 30 days, or 0 for a range.
 	LastUsed int64 `json:"last_used"`
 	Idle     bool  `json:"idle"` // offered and never called
 	// What an idle tool's definition cost: its bytes once per chat that was
@@ -142,7 +150,10 @@ type Recent struct {
 	DefFirst  int64 `json:"def_first_bytes,omitempty"`
 	DefResent int64 `json:"def_resent_bytes,omitempty"`
 	Offered   int64 `json:"first_offered,omitempty"` // when an agent first sent the definition, in Unix seconds
-	New       bool  `json:"new,omitempty"`           // idle, but offered for less than newFor, so not dead weight
+	New       bool  `json:"new,omitempty"`           // idle or unseen, but offered for less than newFor, so not counted
+	// Unseen is true without a call that the plugin saw, when an agent whose calls
+	// it can't follow for certain was offered the row. So it isn't idle.
+	Unseen bool `json:"unseen,omitempty"`
 }
 
 // deniedRow is one tool's calls that one agent didn't run, by reason.
@@ -1052,7 +1063,7 @@ func fillRecent(d *db, a *asked, rows *sheet) *deadWeight {
 
 	dead := &deadWeight{}
 	if !forRange {
-		dead.From, dead.List = max(from, d.since), []deadTool{}
+		dead.From, dead.List, dead.Unseen = max(from, d.since), []deadTool{}, &unseen{}
 	}
 	added := map[*groupRow]bool{}
 	for name, x := range defs {
@@ -1064,13 +1075,16 @@ func fillRecent(d *db, a *asked, rows *sheet) *deadWeight {
 		if !forRange {
 			recent.DefFirst, recent.DefResent, recent.Offered = x.first, x.resent, since[name]
 		}
-		if recent.LastUsed > 0 || x.unsure || unsure[plainName(r.Group)] {
+		sure := !x.unsure && !unsure[plainName(r.Group)]
+		if recent.LastUsed > 0 || !sure && forRange {
 			if g := rows.groups[r.Group]; g != nil && g.rows[r.Key] != nil {
 				g.rows[r.Key].Recent = recent
 			}
 			continue
 		}
-		recent.Idle, recent.First, recent.Resent = true, &x.first, &x.resent
+		if recent.Idle, recent.Unseen = sure, !sure; sure {
+			recent.First, recent.Resent = &x.first, &x.resent
+		}
 		if !forRange {
 			recent.LastUsed = a.history.tools.of(plainName(name), a.person, later)
 			recent.New = since[name] > a.now.Unix()-newFor
@@ -1085,6 +1099,12 @@ func fillRecent(d *db, a *asked, rows *sheet) *deadWeight {
 		}
 		t.Recent = recent
 		if recent.New {
+			continue
+		}
+		if !sure {
+			dead.Unseen.Tools++
+			dead.Unseen.First += x.first
+			dead.Unseen.Resent += x.resent
 			continue
 		}
 		dead.Tools++
@@ -1126,6 +1146,8 @@ func fillRecent(d *db, a *asked, rows *sheet) *deadWeight {
 			if g.LastUsed == 0 && !unsure[plainName(g.ID)] {
 				g.Idle, g.First, g.Resent = true, new(int64), new(int64)
 				g.LastUsed = a.history.groups.of(plainName(g.ID), a.person, later)
+			} else if g.LastUsed == 0 && !forRange {
+				g.Unseen, g.LastUsed = true, a.history.groups.of(plainName(g.ID), a.person, later)
 			}
 		}
 		if g.Idle {
@@ -1138,7 +1160,7 @@ func fillRecent(d *db, a *asked, rows *sheet) *deadWeight {
 			if g.Recent.Offered == 0 || since[name] < g.Recent.Offered {
 				g.Recent.Offered = since[name]
 			}
-			g.New = g.Idle && g.Recent.Offered > a.now.Unix()-newFor
+			g.New = (g.Idle || g.Unseen) && g.Recent.Offered > a.now.Unix()-newFor
 		}
 	}
 	return dead

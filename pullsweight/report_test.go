@@ -650,3 +650,60 @@ func TestRequestsSince(t *testing.T) {
 		}
 	}
 }
+
+// Codex can call a tool without the plugin seeing it, and the provider runs
+// web_search itself. Without a call such tools aren't dead weight, and the
+// report still says that there are some and what they cost.
+func TestUnseenTools(t *testing.T) {
+	path := register(t, "")
+	now := time.Date(2026, 12, 20, 12, 30, 0, 0, time.UTC)
+	day := 24 * time.Hour
+	const issue, code, find, track = "mcp__github__get_issue", "mcp__github__search_code", "mcp__linear__find", "mcp__tracker__search"
+	n := 0
+	rec := func(back time.Duration, client, session, name string, tools ...string) {
+		t.Helper()
+		n++
+		recordAt(t, now.Add(-back), "alice", client, session, claudeTurn(fmt.Sprint("t", n), name, `{}`, 5, tools...))
+	}
+	restart(t, path, now.Add(-50*day))
+	rec(50*day, "Codex", "old", find, find)
+	restart(t, path, now)
+	rec(20*day, "Codex", "a", issue, issue, code, find)
+	rec(20*day, "Codex", "a", "", issue, code, find)
+	rec(10*day, "Claude Code", "b", "Bash", "Bash", "NotebookEdit", "web_search")
+	rec(time.Hour, "Codex", "c", "", track)
+
+	r := buildReport(lastDay(now), now)
+	d := r.DeadWeight
+	if d.Tools != 1 || len(d.List) != 1 || d.List[0].Key != "NotebookEdit" || d.First != defSize("NotebookEdit") {
+		t.Errorf("dead weight: %+v", d)
+	}
+	if want := (unseen{3, defSize(code, find, "web_search"), defSize(code, find)}); d.Unseen == nil || *d.Unseen != want {
+		t.Errorf("unseen %+v, want %+v", d.Unseen, want)
+	}
+	// They have rows, although nobody was offered them today.
+	for _, w := range []struct {
+		group, key string
+		new        bool
+		last       int64
+	}{
+		{"mcp:github", code, false, 0},
+		{"mcp:linear", find, false, now.Add(-50*day).Unix() / 3600 * 3600},
+		{"mcp:tracker", track, true, 0},
+		{"builtin", "web_search", false, 0},
+	} {
+		g, x := findRow(r, w.group, w.key)
+		if x == nil || x.Recent == nil || x.Idle || !x.Unseen || x.New != w.new || x.Recent.LastUsed != w.last {
+			t.Errorf("%s: %+v", w.key, x)
+		} else if g.Kind == "mcp" && w.group != "mcp:github" && (g.Idle || !g.Unseen || g.New != w.new || g.Recent.LastUsed != w.last) {
+			t.Errorf("%s: %+v", w.group, g.Recent)
+		}
+	}
+	if g, _ := findRow(r, "mcp:github", ""); g == nil || g.Unseen || g.Idle {
+		t.Errorf("github was used: %+v", g)
+	}
+	// An older page gets what it always got.
+	if raw := string(mustJSON(t, buildReport(url.Values{"range": {"30d"}}, now))); strings.Contains(raw, `"unseen"`) {
+		t.Errorf("a range has the new field: %s", raw)
+	}
+}

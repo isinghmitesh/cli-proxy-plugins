@@ -113,9 +113,10 @@ const usagePage = `<!doctype html>
   .missing b { color: var(--bad); font-weight: 550; }
   .use .missing, .use .empty { margin: auto 0; }
   /* The Management Center's floating buttons are 24 to 76px from the top, and on a phone 12 to
-     60px. The control shares their line where there is room, and goes under them where there isn't. */
+     60px. The control shares their line where there is room for the longest names, and goes
+     under them where there isn't. */
   [data-embedded] .time { top: 22px; margin-top: 0; }
-  @media (max-width: 900px) { [data-embedded] .time { top: 82px; } }
+  @media (max-width: 1380px) { [data-embedded] .time { top: 82px; } }
   @media (max-width: 600px) { [data-embedded] .time { top: 66px; } }
 
   .overview { display: grid; grid-template-columns: minmax(218px, 24%) 1fr; }
@@ -1848,7 +1849,7 @@ const peakAt = l => moment(l.peak[0], brief, "The highest use in this time", { e
 const highest = l => (l.about ? "about " : "") + dollars(l.peak[1]);
 const peakText = (l, pct) => ["highest " + (pct ? (l.about ? "about " : "") + Math.round(l.peak[1] / l.limit * 100) + "%" : highest(l)) + ", ", peakAt(l)];
 // Says which limits someone reached. When is left out where the numbers beside it say so.
-const reachedText = (l, shown) => l.reached.map(([span, when]) => el("span", { className: "status bad" }, "Reached the " + span + " limit", ...(span === shown ? [] : [" ", when])));
+const reachedText = (l, shown) => l.reached.map(([span, when]) => el("span", { className: "status bad" }, el("span", {}, "Reached the " + span + " limit", ...(span === shown ? [] : [" ", when]))));
 // The same in words, as a list of texts and moments.
 function burnText(l, span) {
   if (l.u.blocked_until) return freeSoon(l.u, span);

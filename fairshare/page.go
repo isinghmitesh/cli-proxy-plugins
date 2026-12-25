@@ -1422,7 +1422,8 @@ function timeChart({ name, about, full, height: low, frame, least, fit = r => r,
     const X = t => L + (t - x0) / (x1 - x0) * (W - L - R), time = x => x0 + (x - L) / (W - L - R) * (x1 - x0);
     const root = svg("svg", { width: W, height, viewBox: "0 0 " + W + " " + height, "aria-hidden": "true" });
     const { start, snap, step, read } = paint({ root, X, x0, x1, W, L, R, T, bottom });
-    const marks = svg("g", {}), brush = svg("rect", { class: "brush", y: T, height: bottom - T, width: 0 });
+    // The marks are under the pointer and new at each move. A press on one would seem to be outside the chart.
+    const marks = svg("g", { "pointer-events": "none" }), brush = svg("rect", { class: "brush", y: T, height: bottom - T, width: 0 });
     root.append(marks, brush);
     box.replaceChildren(root);
     let at = null, drag = null, dragged = false;

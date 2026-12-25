@@ -1877,3 +1877,10 @@ await run("moving clears the zoom, the pin and the arrow keys' place", crewOpts,
   await arrowTo(ids, "back");
   assert(all(use(ids), n => n.fk === "unzoom:use")[0].hidden && tipIn(use(ids)).hidden, "the zoom or the pin went along");
 });
+await run("a press never lands on the crosshair, which the press replaces", crewOpts, async ({ ids }) => {
+  for (const chart of [use(ids), burnOf(ids)]) {
+    press(chart, "ArrowLeft");
+    const mark = boxIn(chart).find(n => ["over", "cross"].includes(n.class));
+    assert(mark && mark.parent["pointer-events"] === "none", "the pointer can hit " + (mark && mark.class));
+  }
+});

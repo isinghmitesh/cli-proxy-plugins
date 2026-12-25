@@ -1323,6 +1323,8 @@ function barChart(d, o) {
     go(from, "pointer");
   });
   area.addEventListener("pointermove", e => {
+    // No button is down, so a menu took the end of the drag.
+    if (from >= 0 && e.buttons === 0) return drop(e, false);
     if (rests(e)) return;
     const i = over(e);
     if (from >= 0 && Math.abs(e.clientX - x0) > 4) {

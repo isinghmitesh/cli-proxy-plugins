@@ -1654,18 +1654,18 @@ await test("contrast themes keep the arrows of rows that open", async () => {
 });
 
 await test("moving in time ends a drag, and a drag that ends without a zoom draws what waited", async () => {
-  const calls = n => ({ totals: { ...full.totals, calls: n } }), p = await open(full, rates, [past(calls(5)), priced(rates), ok({ ...full, ...calls(70) }), priced(rates), ok({ ...full, ...calls(71) })]), shows = () => value(tileOf(p, "Tool calls"));
+  const calls = n => ({ totals: { ...full.totals, calls: n } }), p = await open(full, rates, [past(calls(5)), priced(rates), ok({ ...full, ...calls(70) }), priced(rates), ok({ ...full, ...calls(71) }), priced(rates), ok({ ...full, ...calls(72) })]), shows = () => value(tileOf(p, "Tool calls"));
   const down = () => { const on = chartOf(p, "main").find("area").listeners; on.pointerdown({ clientX: 100, button: 0 }); return on; };
   down();
   await goBack(p);
   assert.equal(shows(), "5");
   await p.press("tonow");
-  for (const [end, n] of [["pointerup", "70"], ["pointercancel", "71"]]) {
+  for (const [end, n] of [["pointerup", "70"], ["pointercancel", "71"], ["pointermove", "72"]]) {
     const on = down(), was = shows();
     await p.refresh(); await tick();
     assert.equal(shows(), was);
-    on[end]({ clientX: 100 });
-    assert.equal(shows(), n);
+    on[end]({ clientX: 100, buttons: 0 });
+    assert.equal(shows(), n, end);
   }
 });
 

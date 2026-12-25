@@ -49,6 +49,7 @@ class Node_ {
     }
     return out;
   }
+  get classList() { return { toggle: (c, on) => { this.className = [...this.className.split(" ").filter(x => x && x !== c), ...(on ? [c] : [])].join(" "); } }; }
   has(cls) { return this.className.split(" ").includes(cls); }
   findAll(pred, out = []) { for (const c of this.children) { if (c.tagName) { if (pred(c)) out.push(c); c.findAll(pred, out); } } return out; }
   find(cls) { return this.findAll(n => n.has(cls))[0]; }
@@ -58,8 +59,8 @@ class Node_ {
 // page runs the script. at is the browser's clock, and storage replaces both storages.
 function page({ narrow = false, session = {}, local = {}, responses, at = Date.parse(now), storage }) {
   const els = {}, on = {};
-  for (const [id, tag] of [["#signin", "form"], ["#key", "input"], ["#msg", "p"], ["#out", "main"], ["#updated", "span"], ["#refresh", "button"], ["#next", "span"], ["#words", "span"], ["#left", "span"], ["#ring", "circle"], ["#hint", "div"]]) els[id] = Object.assign(new Node_(tag), { id: id.slice(1), root: true });
-  els["#signin"].hidden = els["#refresh"].hidden = els["#next"].hidden = els["#hint"].hidden = true;
+  for (const [id, tag] of [["#signin", "form"], ["#key", "input"], ["#time", "div"], ["#msg", "p"], ["#out", "main"], ["#updated", "span"], ["#refresh", "button"], ["#next", "span"], ["#words", "span"], ["#left", "span"], ["#ring", "circle"], ["#hint", "div"]]) els[id] = Object.assign(new Node_(tag), { id: id.slice(1), root: true });
+  els["#signin"].hidden = els["#time"].hidden = els["#refresh"].hidden = els["#next"].hidden = els["#hint"].hidden = true;
   els["#words"].textContent = src.match(/<span id="words">(.*?)<\/span>/)[1].replace(/<[^>]+>/g, "");
   const calls = [];
   const store = m => storage || { getItem: k => (k in m ? m[k] : null), setItem: (k, v) => { m[k] = String(v); }, removeItem: k => { delete m[k]; } };
@@ -67,7 +68,7 @@ function page({ narrow = false, session = {}, local = {}, responses, at = Date.p
     constructor(...a) { if (a.length) super(...a); else super(at); }
     static now() { return at; }
   }
-  let timer, every;
+  let timer, every, waits = [];
   const listen = (type, fn) => { const had = on[type]; on[type] = had ? e => { had(e); fn(e); } : fn; };
   const env = {
     document: doc = { createElement: t => new Node_(t), createElementNS: (ns, t) => new Node_(t), documentElement: new Node_("html"), body: Object.assign(new Node_("body"), { root: true }), hidden: false, activeElement: null,
@@ -77,14 +78,19 @@ function page({ narrow = false, session = {}, local = {}, responses, at = Date.p
     window: { addEventListener: listen, scrollY: 0, scrollTo() {}, scrollBy() {} },
     sessionStorage: store(session), localStorage: store(local), location: { host: "proxy.example:8317" }, navigator: { userAgent: "test-agent" }, Date: Clock,
     setInterval: (fn, ms) => { timer = fn; every = ms; },
+      // The wait before a past time is read ends when the test says so, see later.
+      setTimeout: (fn, ms) => { const w = { fn, ms }; waits.push(w); return w; }, clearTimeout: w => { waits = waits.filter(x => x !== w); },
+      getComputedStyle: () => ({ top: "8px" }),
     fetch: async (url, opts) => {
       calls.push({ url, auth: opts.headers.Authorization });
       const r = responses.shift();
       if (!r) throw new Error("no response queued for " + url);
       if (r.wait) await r.wait;
+      if (opts.signal?.aborted) throw new Error("aborted");
       if (r.throws) throw new Error(r.throws);
       // A report read later than the sample's moment is of the moment it was read.
-      const body = r.body && r.body.now === now && at !== Date.parse(now) ? { ...r.body, now: new Date(at).toISOString() } : r.body;
+      let body = typeof r.body === "function" ? r.body(url) : r.body;
+      body = body && body.now === now && at !== Date.parse(now) ? { ...body, now: new Date(at).toISOString() } : body;
       return { ok: r.status === 200, status: r.status, json: async () => body };
     },
   };
@@ -98,9 +104,16 @@ function page({ narrow = false, session = {}, local = {}, responses, at = Date.p
     get timer() { return els["#next"].hidden ? "" : (els["#words"].hidden ? "" : els["#words"].textContent) + els["#left"].textContent; },
     get ring() { return Math.round(Number(els["#ring"].attrs["stroke-dasharray"].split(" ")[0])); },
     // asked is what the page read since the last look: people and prices, or a report.
-    asked: () => calls.splice(0).map(c => c.url.includes("/fairshare/") ? "fairshare" : c.url.match(/range=(\w+)/)[1] + (c.url.includes("person=") ? " person" : "")),
-    pick: async name => { els["#out"].find("seg").tag("button").find(b => b.textContent === name).listeners.click(); await tick(); },
-    person: async id => { const sel = els["#out"].tag("select")[0]; sel.value = id; sel.listeners.change(); await tick(); },
+    asked: () => calls.splice(0).map(c => c.url.includes("/fairshare/") ? "fairshare" : (c.url.match(/range=(\w+)/) || ["", "past"])[1] + (c.url.includes("person=") ? " person" : "")),
+    // key finds a button by its name for the focus, and press clicks it.
+    key: k => [els["#time"], els["#out"]].flatMap(e => e.findAll(n => n.dataset.fk === k))[0],
+    press: async (k, e = {}) => { doc.fire("pointerdown", { target: null }); els["#time"].findAll(n => n.dataset.fk === k)[0].listeners.click(e); await tick(); },
+    pick: async span => { els["#time"].findAll(n => n.dataset.fk === "span:" + span)[0].listeners.click({}); await tick(); },
+    person: async id => { const sel = els["#time"].tag("select")[0]; sel.value = id; sel.listeners.change(); await tick(); },
+    // name is the time the control says, and later ends the wait before a past time is read.
+    get name() { return els["#time"].findAll(n => n.id === "name")[0].textContent; },
+    later: async () => { for (const w of waits.splice(0)) if (w.ms <= 150) w.fn(); await tick(); await tick(); },
+    get waits() { return waits.filter(w => w.ms <= 150).length; },
     // hint is what the tooltip of an element says, by pointing at it.
     hint: e => { on.pointerover({ target: e, pointerType: "mouse", clientX: 1, clientY: 1 }); const h = els["#hint"], said = h.hidden ? [] : h.children.map(c => c.textContent); on.scroll(); return said; },
     refresh: async () => { els["#refresh"].listeners.click(); await tick(); },
@@ -284,15 +297,15 @@ await test("a range button and a person reload the report with them", async () =
   const local = {};
   const p = page({ session: { "pullsweight-key": "k1" }, local, responses: [fairshare, { status: 200, body: report }, { status: 200, body: { ...report, range: "7d" } }, { status: 200, body: { ...report, range: "7d" } }] });
   await tick();
-  const buttons = p.out.find("seg").tag("button");
+  const buttons = ["day", "week", "month"].map(s => p.key("span:" + s));
   assert.deepEqual(buttons.map(b => b.attrs["aria-pressed"]), ["true", "false", "false"]);
   buttons[1].listeners.click();
   await tick();
-  assert.equal(local["pullsweight-range"], "7d");
+  assert.equal(local["pullsweight-span"], "week");
   assert.match(p.calls[2].url, /range=7d/);
   assert(panel(p.out, "Tool calls per day"));
   assert.equal(panel(p.out, "Tool calls per day").tag("rect").length, 3, "both hours fall on one day");
-  const sel = p.out.tag("select")[0];
+  const sel = p.els["#time"].tag("select")[0];
   sel.value = scope.bob;
   sel.listeners.change();
   await tick();
@@ -307,7 +320,7 @@ await test("a click during a refresh loads again afterwards with the new range",
   await tick();
   p.els["#refresh"].listeners.click();
   await tick();
-  p.out.find("seg").tag("button")[2].listeners.click();
+  await p.pick("month");
   await tick();
   assert.equal(p.calls.length, 4, "the click waits for the refresh");
   assert.equal(p.timer, "Refreshing...");
@@ -326,7 +339,7 @@ await test("without Fair Share the report still loads, and an empty range says s
   assert.equal(p.els["#msg"].textContent, "");
   assert.match(p.calls[1].url, /report\?from=\d+&to=\d+&range=24h&tz=-?\d+$/);
   assert.match(p.out.textContent, /No chats yet in the last 24 hours/);
-  assert.equal(p.out.tag("select").length, 0);
+  assert(p.els["#time"].tag("select")[0].hidden);
 });
 
 await test("a refused key goes back to the sign-in form, and signing in retries", async () => {
@@ -378,7 +391,8 @@ const full = {
 // For 7 and 30 days the plugin sends a bar per day, from midnight where the viewer is.
 const daily = range => ({ ...full, range, saved: { ...full.saved, bars: full.saved.bars.map((b, i) => ({ ...b, start: new Date(2026, 11, 19 + i) / 1000 })) } });
 const open = async (body, r = rates, more = []) => {
-  const p = page({ session: { "pullsweight-key": "k1" }, responses: [r ? priced(r) : fairshare, { status: 200, body }, ...more] });
+  // A person who used "7 days" before the update still has it.
+  const p = page({ session: { "pullsweight-key": "k1" }, local: { "pullsweight-range": body.range }, responses: [r ? priced(r) : fairshare, { status: 200, body }, ...more] });
   await tick();
   assert.equal(p.els["#msg"].textContent, "");
   return p;
@@ -416,7 +430,7 @@ await test("the saved tile says when nobody reports, and names the person picked
   assert.match(tileOf(p, "Saved").find("pop").textContent, /Install sqlite3/);
   assert.equal(panel(p.out, "Saved per hour"), undefined);
   p = await open(full, rates, [{ status: 200, body: full }]);
-  const sel = p.out.tag("select")[0];
+  const sel = p.els["#time"].tag("select")[0];
   sel.value = scope.alice;
   sel.listeners.change();
   await tick();
@@ -539,7 +553,7 @@ await test("zooming into one day of a week shows its hours, and a new range drop
   on.pointerup({ clientX: 230 });
   const c = panel(p.out, "Sent to the model per hour");
   assert.equal(c.tag("tr").length - 1, 2, "both hours of today");
-  p.out.find("seg").tag("button")[0].listeners.click();
+  await p.pick("day");
   await tick();
   assert(!p.out.textContent.includes("Reset zoom"));
 });
@@ -615,8 +629,7 @@ await test("every time shows its whole moment and what happened then, and every 
   assert.match(said.at(-1).slice(1).join(" | "), /The page reads the report again, in 10m \| Last read .*, just now$/);
   assert.match(by("30 days")[1], / to .*, GMT|UTC/);
   assert.match(p.out.find("foot").textContent, /requests since .* 1 couldn't be read, most recently at .*: unexpected end.* Saving the usage file has failed since .*: disk full\. .*starting Sun, Nov 1\./);
-  const seg = p.out.find("seg").tag("button").map(b => p.hint(b));
-  assert(seg.every(x => / to /.test(x[0])) && seg[2][1] === "The last 30 days");
+  assert.match(p.hint(p.key("name")).join(" | "), / to Sun, Dec 20, .* \| Click to pick a date\.$/);
 });
 
 await test("times move on between reads, by the plugin's clock", async () => {
@@ -745,15 +758,15 @@ await test("the rtk tile tells nobody ever apart from nothing now", async () => 
 await test("a tool keeps its color for the visit, and teal and yellow are only rtk's and context-mode's", async () => {
   const group = (...ids) => ({ ...full, sent_series: { groups: ids, hours: [[hour, ...ids.map((_, i) => 100 - i), 0]] } });
   const p = await open(group("builtin:Bash", "plugin:context-mode", "builtin:Grep"), rates, [ok({ ...group("mcp:a", "mcp:b", "mcp:c", "builtin:Grep", "mcp:d", "builtin:Bash"), range: "7d" })]);
-  const colors = () => Object.fromEntries(panel(p.out, /days/.test(p.out.find("seg").textContent) && panel(p.out, "Sent to the model per day") ? "Sent to the model per day" : "Sent to the model per hour").find("legend").children.map(b => [b.textContent, b.children[0].style.background + (b.children[0].style.opacity < 1 ? " lighter" : "")]));
+  const colors = () => Object.fromEntries(panel(p.out, panel(p.out, "Sent to the model per day") ? "Sent to the model per day" : "Sent to the model per hour").find("legend").children.map(b => [b.textContent, b.children[0].style.background + (b.children[0].style.opacity < 1 ? " lighter" : "")]));
   const one = colors();
   assert.deepEqual(one, { Bash: "var(--s2)", Grep: "var(--s1)", "context-mode": "var(--s4)" });
-  await p.pick("7 days");
+  await p.pick("week");
   const two = colors();
   assert.equal(two.Grep, one.Grep);
   assert.equal(new Set(Object.values(two)).size, Object.keys(two).length, "no two alike");
   assert(!Object.values(two).some(c => /--s3|--s4/.test(c)));
-  await p.pick("24 hours");
+  await p.pick("day");
   assert.deepEqual(colors(), one);
 });
 
@@ -854,14 +867,14 @@ await test("the first read says that it is loading, and a failed one can be trie
 await test("a picked range is pressed at once, over the old numbers, dimmed until the answer", async () => {
   let release;
   const p = await open(full, rates, [{ status: 502, wait: new Promise(r => { release = r; }) }]);
-  await p.pick("30 days");
-  const state = () => [p.out.className, p.out.attrs["aria-busy"], p.out.find("seg").children.map(b => b.attrs["aria-pressed"]).join()];
+  await p.pick("month");
+  const state = () => [p.out.className, p.out.attrs["aria-busy"], ["day", "week", "month"].map(s => p.key("span:" + s).attrs["aria-pressed"]).join()];
   assert.deepEqual(state(), ["old", "true", "false,false,true"]);
   release();
   await tick(); await tick();
   assert.deepEqual(state(), ["old", "false", "false,false,true"], "the old numbers never pass for the new time's");
   assert.match(p.els["#msg"].textContent, /^Couldn't load the last 30 days: /);
-  await p.pick("24 hours");
+  await p.pick("day");
   assert.equal(p.out.className, "");
 });
 
@@ -870,7 +883,7 @@ await test("someone without data in a time keeps their name, with a way back to 
   const p = await open(full, rates, [ok(none), ok(full)]);
   await p.person("c3".repeat(32));
   assert.match(p.out.textContent, /No chats from carol in the last 24 hours Show everyone/);
-  assert.deepEqual(p.out.tag("option").filter(o => o.selected).map(o => o.textContent), ["carol"]);
+  assert.deepEqual(p.els["#time"].tag("option").filter(o => o.value === p.els["#time"].tag("select")[0].value).map(o => o.textContent), ["carol"]);
   assert(rowsOf(p, "People").some(r => r.find("current")?.textContent === "carol"));
   await click(byFk(p, "everyone"));
   assert(tileOf(p, "Tool calls"));
@@ -1030,7 +1043,7 @@ await test("the copy lives where its key does, with the version, the time and no
   for (const text of [typed.session[COPY], local[COPY]]) {
     const c = JSON.parse(text);
     assert.equal(c.version, "{{version}}");
-    assert.deepEqual(c.views["24h"], { at: Date.parse(now), data: full });
+    assert.deepEqual(c.views.day, { at: Date.parse(now), data: { ...full, win: { span: "day", end: null } } });
     assert(!/"k1"|app-key/.test(text));
   }
   const p = page({ session: typed.session, responses: [], at: later(5) });
@@ -1073,8 +1086,8 @@ await test("the page works when storage throws or is full", async () => {
   assert(!p.els["#signin"].hidden);
   p = await visit({}, 0, [priced(rates), ok(full), ok(daily("7d"))], { storage: { getItem: k => app[k] || null, setItem: no, removeItem() {} } });
   assert.equal(p.els["#msg"].textContent, "");
-  await p.pick("7 days");
-  await p.pick("24 hours");
+  await p.pick("week");
+  await p.pick("day");
   assert.deepEqual(p.asked(), ["fairshare", "24h", "7d"], "the copies in memory still work");
   assert.equal(p.timer, "Next refresh in 10:00");
 });
@@ -1084,10 +1097,10 @@ await test("a range or person read in the last 10 minutes draws at once, and the
   const updated = p.els["#updated"].textContent;
   p.asked();
   await p.pass(240);
-  await p.pick("7 days");
+  await p.pick("week");
   assert.deepEqual(p.asked(), ["7d"], "a pick doesn't ask Fair Share");
   assert.equal(p.timer, "Next refresh in 10:00");
-  await p.pick("24 hours");
+  await p.pick("day");
   assert.deepEqual([p.asked(), p.timer, p.els["#updated"].textContent], [[], "Next refresh in 6:00", updated]);
   assert(panel(p.out, "Sent to the model per hour"));
   await p.person(scope.bob);
@@ -1096,28 +1109,28 @@ await test("a range or person read in the last 10 minutes draws at once, and the
   assert.deepEqual([p.asked(), p.timer], [[], "Next refresh in 6:00"]);
   await p.pass(360);
   assert.deepEqual(p.asked(), ["fairshare", "24h"], "only the view on screen is read again");
-  await p.pick("7 days");
+  await p.pick("week");
   assert.deepEqual([p.asked(), p.timer], [[], "Next refresh in 4:00"]);
-  await p.pick("24 hours");
+  await p.pick("day");
   await p.pass(240);
-  await p.pick("7 days");
+  await p.pick("week");
   assert.deepEqual([p.asked(), p.timer], [["7d"], "Next refresh in 10:00"], "10 minutes old, so read");
   assert.equal(value(tileOf(p, "Tool calls")), "77");
 });
 
 await test("the browser keeps the three ranges for everyone and no single person", async () => {
   const local = { ...app }, p = await visit(local, 0, [priced(rates), ok(full), ok(daily("7d")), ok(daily("30d")), ok({ ...daily("30d"), totals: { ...full.totals, calls: 1 } })]);
-  await p.pick("7 days");
+  await p.pick("week");
   await p.pass(60);
-  await p.pick("30 days");
+  await p.pick("month");
   await p.person(scope.alice);
   const views = JSON.parse(local[COPY]).views;
-  assert.deepEqual(Object.keys(views), ["24h", "7d", "30d"]);
-  assert.equal(views["30d"].data.totals.calls, 9, "not alice's");
+  assert.deepEqual(Object.keys(views), ["day", "week", "month"]);
+  assert.equal(views.month.data.totals.calls, 9, "not alice's");
   const back = await visit(local, 5, [ok(full)]);
   assert.equal(back.timer, "Next refresh in 6:00", "30 days, read a minute later");
-  await back.pick("24 hours");
-  await back.pick("7 days");
+  await back.pick("day");
+  await back.pick("week");
   assert.deepEqual([back.asked(), back.timer], [[], "Next refresh in 5:00"]);
   await back.person(scope.alice);
   assert.match(back.calls[0].url, /range=7d&.*person=.*&name=alice&name=carol$/, "with the names from the copy");
@@ -1138,12 +1151,12 @@ await test("each refresh asks Fair Share again, and an error there keeps the ear
 await test("a pick during a read isn't overwritten by it", async () => {
   let release;
   const p = await open(full, rates, [ok(daily("7d")), { ...priced(rates), wait: new Promise(r => { release = r; }) }, ok(full)]);
-  await p.pick("7 days");
+  await p.pick("week");
   await p.pass(60);
-  await p.pick("24 hours");
+  await p.pick("day");
   p.asked();
   await p.refresh();
-  await p.pick("7 days");
+  await p.pick("week");
   assert(panel(p.out, "Sent to the model per day"), "the copy shows during the read");
   assert.equal(p.timer, "Next refresh in 9:00");
   release();
@@ -1151,21 +1164,21 @@ await test("a pick during a read isn't overwritten by it", async () => {
   assert.deepEqual(p.asked(), ["fairshare", "24h"]);
   assert(panel(p.out, "Sent to the model per day"));
   assert.equal(p.timer, "Next refresh in 9:00");
-  await p.pick("24 hours");
+  await p.pick("day");
   assert.deepEqual([p.asked(), p.timer], [[], "Next refresh in 10:00"], "what that read brought is kept");
 });
 
 await test("a read that fails after another pick says nothing, and one click on Refresh during a read reads again", async () => {
   let fail, release;
   const p = await open(full, rates, [ok(daily("7d")), priced(rates), { throws: "offline", wait: new Promise(r => { fail = r; }) }, { ...priced(rates), wait: new Promise(r => { release = r; }) }, ok(full), priced(rates), ok(full)]);
-  await p.pick("7 days");
-  await p.pick("24 hours");
+  await p.pick("week");
+  await p.pick("day");
   await p.refresh();
-  await p.pick("7 days");
+  await p.pick("week");
   fail();
   await tick();
   assert.equal(p.els["#msg"].textContent, "");
-  await p.pick("24 hours");
+  await p.pick("day");
   p.asked();
   await p.refresh();
   await p.refresh();
@@ -1173,4 +1186,190 @@ await test("a read that fails after another pick says nothing, and one click on 
   await tick(); await tick();
   assert.deepEqual(p.asked(), ["fairshare", "24h", "fairshare", "24h"]);
   assert.equal(p.timer, "Next refresh in 10:00");
+});
+
+// ---------- the time shown ----------
+
+const midnights = (...days) => days.map(d => new Date(2026, 11, d).getTime() / 1000).join("-");
+const wanted = p => p.calls.filter(c => !c.url.includes("/fairshare/")).map(c => { const q = new URLSearchParams(c.url.split("?")[1]); return q.has("range") ? q.get("range") : q.get("from") + "-" + q.get("to"); });
+// A report of a time that is over, for whatever time the page asks for.
+const past = (more = {}) => ({ status: 200, body: url => {
+  const q = new URLSearchParams(url.split("?")[1]), from = Number(q.get("from")), to = Number(q.get("to")), { range, ...rest } = full;
+  return { ...rest, window: { from, to }, saved: { rtk_tokens: 3e5, ctx_tokens: 2e6, hours: [[from + 7200, 3e5, 2e6]] }, saved_since: Date.parse("2026-12-05T00:00:00Z") / 1000,
+    series: { groups: full.series.groups, hours: [[from + 7200, 4, 2, 0]] }, sent_series: { groups: full.sent_series.groups, hours: [[from + 7200, 3e4, 2e3, 0]] }, ...more };
+} });
+const slow = answer => { let release; const wait = new Promise(r => { release = r; }); return [{ ...answer, wait }, async () => { release(); await tick(); await tick(); }]; };
+
+await test("the arrows go back and forward by what shows, or by a day with Shift, in whole local days", async () => {
+  const p = await open(full, rates, [past(), past(), past(), past(), past(), past(), ok({ ...full, range: "30d" })]);
+  const go = async (k, e) => { await p.press(k, e); await p.later(); return [p.name, wanted(p).at(-1)]; };
+  assert.deepEqual([p.name, p.key("tonow").hidden, p.key("forth").attrs["aria-disabled"]], ["Last 24 hours", true, "true"]);
+  assert.deepEqual(await go("back"), ["Yesterday", midnights(19, 20)]);
+  assert.equal(p.key("tonow").hidden, false);
+  assert(!/range=|tz=/.test(p.calls.at(-1).url), "nothing that an older plugin could take for a time up to now");
+  assert.match(p.calls.at(-1).url, /&name=alice&name=carol/);
+  assert.deepEqual(await go("back"), ["Fri, Dec 18", midnights(18, 19)]);
+  assert.deepEqual(await go("span:week"), ["Dec 12 to Dec 18", midnights(12, 19)], "another span keeps the last day");
+  assert.deepEqual(await go("back", { shiftKey: true }), ["Dec 11 to Dec 17", midnights(11, 18)]);
+  assert.deepEqual(await go("back"), ["Dec 4 to Dec 10", midnights(4, 11)]);
+  assert.deepEqual(p.hint(p.key("back")), ["Previous week", "Hold Shift for one day."]);
+  assert.match(p.hint(p.key("name"))[0], /^Fri, Dec 4, 12:00\sAM to Fri, Dec 11, 12:00\sAM, \S+$/);
+  assert.deepEqual(await go("span:month"), ["Nov 11 to Dec 10", new Date(2026, 10, 11) / 1000 + "-" + new Date(2026, 11, 11) / 1000]);
+  await p.press("tonow");
+  assert.deepEqual([p.name, wanted(p).at(-1), doc.activeElement === p.key("name")], ["Last 30 days", "30d", true]);
+});
+
+await test("the arrows stop at now and at the first records, and say why", async () => {
+  const p = await open({ ...full, data_since: "2026-12-18T09:00:00Z", saved_since: Date.parse("2026-12-18T20:00:00Z") / 1000 }, rates, [past(), past()]);
+  const off = k => p.key(k).attrs["aria-disabled"] === "true";
+  assert(off("forth") && !off("back"));
+  assert.deepEqual(p.hint(p.key("forth")), ["The time shown ends now"]);
+  await p.press("forth");
+  assert.equal(p.name, "Last 24 hours");
+  await p.press("back"); await p.press("back"); await p.press("back"); await p.later();
+  assert.equal(p.name, "Fri, Dec 18");
+  assert(off("back") && !off("forth"));
+  assert.deepEqual(p.hint(p.key("back")), ["No data before Dec 18"]);
+  await p.press("forth"); await p.later();
+  assert.equal(p.name, "Yesterday");
+  await p.press("forth");
+  assert.equal(p.name, "Last 24 hours", "the step after yesterday is now");
+  // Savings from before the plugin was there count too.
+  const q = await open({ ...full, data_since: "2026-12-18T09:00:00Z", saved_since: Date.parse("2026-12-10T12:00:00Z") / 1000 });
+  assert.equal((await q.press("span:week"), q.key("back").attrs["aria-disabled"]), "false");
+});
+
+await test("quick clicks make one request, the old page stays dimmed, and what was read isn't read again", async () => {
+  const [answer, release] = slow(past()), p = await open(full, rates, [answer]);
+  for (let i = 0; i < 10; i++) await p.press("back");
+  assert.deepEqual([p.name, p.calls.length, p.waits, p.out.className, p.out.attrs["aria-busy"]], ["Thu, Dec 10", 2, 1, "old", "true"]);
+  await p.later();
+  assert.deepEqual([p.calls.length, wanted(p).at(-1)], [3, midnights(10, 11)]);
+  assert(p.els["#time"].has("busy") && tileOf(p, "Tool calls"));
+  await release();
+  assert.deepEqual([p.out.className, p.out.attrs["aria-busy"], p.els["#time"].has("busy")], ["", "false", false]);
+  await p.press("tonow"); await p.pick("day");
+  for (let i = 0; i < 10; i++) await p.press("back");
+  assert.deepEqual([p.calls.length, p.waits, p.out.className], [3, 0, ""], "drawn from the copy at once");
+});
+
+await test("a late answer for another time or person is dropped", async () => {
+  const [first, one] = slow(past({ totals: { ...full.totals, calls: 111 } })), [second, two] = slow(past({ totals: { ...full.totals, calls: 222 } })), [third, three] = slow(past({ totals: { ...full.totals, calls: 333 } }));
+  const p = await open(full, rates, [first, second, third]), calls = () => value(tileOf(p, "Tool calls"));
+  await p.press("back"); await p.later();
+  await p.press("back"); await p.later();
+  await one();
+  assert.deepEqual([calls(), p.out.className], ["9", "old"], "not the numbers of yesterday");
+  await p.person(scope.alice); await p.later();
+  await two();
+  assert.equal(p.out.className, "old");
+  await three();
+  assert.deepEqual([calls(), p.out.className, p.name], ["333", "", "Fri, Dec 18"]);
+  assert.match(p.calls.at(-1).url, new RegExp("person=" + scope.alice));
+});
+
+await test("a time that can't be read says so, with another try, and never shows numbers about now", async () => {
+  const bad = [[{ status: 503, body: { error: "The database can't be read" } }, /The database can't be read\./], [{ throws: "Failed to fetch" }, /Failed to fetch\./],
+    [ok(full), /older than this page and can't go back in time\./], [past({ window: { from: 1, to: 2 } }), /answered for another time\./]];
+  for (const [answer, why] of bad) {
+    const p = await open(daily("7d"), rates, [answer, past()]);
+    await p.press("back"); await p.later();
+    assert.equal(p.name, "Dec 7 to Dec 13");
+    const box = p.out.find("missing");
+    assert.match(box.textContent, /^Couldn't load Dec 7 to Dec 13\. /);
+    assert.match(box.textContent, why);
+    assert.deepEqual([p.out.children.length, p.out.className, p.out.attrs["aria-busy"]], [1, "", "false"]);
+    p.key("again").focus();
+    p.key("again").listeners.click(); await tick(); await tick();
+    assert(tileOf(p, "Tool calls") && !p.out.find("missing"));
+    assert.equal(doc.activeElement, p.key("name"), "the focus goes to the control");
+  }
+});
+
+await test("Shift with an arrow key moves the time, and the date picker goes to a day", async () => {
+  const p = await open(full, rates, [past(), past()]), key = async (k, more = {}) => { let kept = true; doc.fire("keydown", { key: k, shiftKey: true, target: p.out, preventDefault() { kept = false; }, ...more }); await p.later(); return kept; };
+  assert.equal(await key("ArrowLeft"), false);
+  assert.equal(p.name, "Yesterday");
+  for (const more of [{ shiftKey: false }, { metaKey: true }, { target: p.els["#key"] }]) assert(await key("ArrowLeft", more));
+  await key("ArrowRight");
+  assert.equal(p.name, "Last 24 hours");
+  const date = p.els["#time"].tag("input")[0];
+  let opened = 0;
+  date.showPicker = () => { opened++; };
+  p.key("name").listeners.click();
+  assert.deepEqual([opened, date.min, date.max, date.value], [1, "2026-11-01", "2026-12-20", "2026-12-20"]);
+  date.value = "2026-12-08";
+  date.listeners.change(); await p.later();
+  assert.equal(p.name, "Tue, Dec 8");
+  date.value = "";
+  date.listeners.change();
+  assert.equal(p.name, "Tue, Dec 8");
+});
+
+await test("a refresh leaves the past as it is, and tries again what is missing", async () => {
+  const p = await open(full, rates, [past({ totals: { ...full.totals, calls: 5 } }), priced(rates), ok({ ...full, totals: { ...full.totals, calls: 70 } }), { status: 503, body: {} }, priced(rates), ok(full), past()]);
+  await p.press("back"); await p.later();
+  const tiles = p.out.find("tiles");
+  await p.pass(600);
+  assert.deepEqual([wanted(p).slice(2), p.timer, p.out.find("tiles") === tiles], [["24h"], "Next refresh in 10:00", true]);
+  await p.press("back"); await p.later();
+  assert(p.out.find("missing"));
+  await p.refresh(); await tick(); await tick();
+  assert.deepEqual([p.name, wanted(p).at(-1), !!p.out.find("missing")], ["Fri, Dec 18", midnights(18, 19), false]);
+});
+
+await test("yesterday gets its date after midnight, and is read again until its last hour is over", async () => {
+  const p = page({ session: { "pullsweight-key": "k1" }, at: new Date(2026, 11, 20, 0, 10).getTime(), responses: [priced(rates), ok({ ...full, now: new Date(2026, 11, 20, 0, 10).toISOString() }),
+    past({ now: new Date(2026, 11, 20, 0, 10).toISOString() }), priced(rates), ok({ ...full, now: new Date(2026, 11, 20, 0, 40).toISOString() }), past({ now: new Date(2026, 11, 20, 0, 40).toISOString() })] });
+  await tick();
+  await p.press("back"); await p.later();
+  assert.equal(p.name, "Yesterday");
+  const half = new Date(2026, 11, 20).getTime() % 36e5 !== 0;
+  await p.pass(1800); await tick();
+  assert.equal(wanted(p).length, half ? 4 : 3, "in India the last hour of a day ends at half past midnight");
+  assert.match(p.out.textContent, /Sat, Dec 19|Saved per hour/);
+});
+
+await test("the span is remembered, the one from before 0.5.0 too, and 24 past answers are kept", async () => {
+  for (const [was, now] of [["7d", "week"], ["30d", "month"], ["odd", null]]) {
+    const local = { "pullsweight-range": was }, p = page({ session: { "pullsweight-key": "k1" }, local, responses: [fairshare, ok(full)] });
+    await tick();
+    assert.deepEqual([local["pullsweight-span"] ?? null, local["pullsweight-range"], p.name], [now, undefined, { week: "Last 7 days", month: "Last 30 days" }[now] || "Last 24 hours"]);
+  }
+  const p = await open({ ...full, data_since: "2026-10-01T00:00:00Z" }, rates, Array.from({ length: 27 }, () => past()));
+  for (let i = 0; i < 25; i++) { await p.press("back"); await p.later(); }
+  assert.equal(p.calls.length, 27);
+  for (let i = 0; i < 23; i++) { await p.press("forth"); await p.later(); }
+  assert.equal(p.calls.length, 27, "24 are kept");
+  await p.press("forth"); await p.later();
+  assert.equal(p.calls.length, 28, "the oldest one is not");
+  assert(!JSON.stringify(p.local).includes("window"), "nor are they written to the browser's storage");
+});
+
+await test("moving drops a zoom, and a refresh in the middle of a drag waits for its end", async () => {
+  const p = await open(full, rates, [priced(rates), ok({ ...full, totals: { ...full.totals, calls: 70 } }), past()]), calls = () => value(tileOf(p, "Tool calls"));
+  const area = () => p.out.findAll(n => n.has("area"))[1], at = (x, more) => ({ clientX: x, clientY: x, pointerId: 1, button: 0, pointerType: "mouse", ...more });
+  const box = area();
+  box.listeners.pointerdown(at(100));
+  box.listeners.pointermove(at(160));
+  await p.refresh(); await tick();
+  assert.deepEqual([area() === box, box.find("brush").hidden, calls()], [true, false, "9"], "the chart under the pointer stays");
+  box.listeners.pointerup(at(160));
+  assert.equal(calls(), "70");
+  assert(p.key("unzoom:main"), "and the drag zooms");
+  await p.press("back"); await p.later();
+  assert.equal(p.key("unzoom:main"), undefined);
+});
+
+await test("a window across a clock change has whole local days, and names both zones", async () => {
+  if (process.env.TZ !== "America/New_York") return;
+  const at = Date.parse("2026-11-20T12:30:00Z"), p = page({ session: { "pullsweight-key": "k1" }, at, local: { "pullsweight-span": "month" }, responses: [priced(rates), ok({ ...full, data_since: "2026-09-01T00:00:00Z" }), past({ data_since: "2026-09-01T00:00:00Z" }), past()] });
+  await tick();
+  await p.press("back"); await p.later();
+  assert.equal(wanted(p).at(-1), new Date(2026, 8, 22) / 1000 + "-" + new Date(2026, 9, 22) / 1000);
+  for (let i = 0; i < 18; i++) await p.press("forth", { shiftKey: true });
+  await p.later();
+  assert.equal(p.name, "Oct 10 to Nov 8");
+  assert.equal(wanted(p).at(-1), new Date(2026, 9, 10) / 1000 + "-" + new Date(2026, 10, 9) / 1000);
+  assert.match(p.hint(p.key("name"))[0], /GMT-4 to Mon, Nov 9, 12:00\sAM GMT-5$/);
 });

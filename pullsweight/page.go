@@ -27,14 +27,26 @@ button,summary{cursor:pointer;font-weight:600}button:hover,summary:hover{color:v
 :focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 .signin{max-width:470px;margin:48px auto}.signin p{margin:6px 0 20px}.signin .row{margin-top:6px}.signin input{flex:1}.primary,.primary:hover{background:var(--ink);color:var(--panel)}
 #msg.wait{padding:0;margin:48px 0;text-align:center;color:var(--muted);background:none}#msg button{margin:2px 0;padding:3px 10px}
-#out.old>:not(.controls){opacity:.45}
+main{transition:opacity .15s}main:not(:empty){min-height:100vh}main.old{opacity:.4;pointer-events:none;transition:opacity .2s .6s}
+.time{position:sticky;top:8px;z-index:40;display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;margin:-10px -9px 8px;padding:7px 8px;border:1px solid transparent;border-radius:14px;transition:background .15s,box-shadow .15s}
+.time[hidden],.shown [hidden],.time select[hidden]{display:none}.time.stuck{background:color-mix(in srgb,var(--panel) 90%,transparent);border-color:var(--line);box-shadow:0 8px 24px -12px rgba(8,16,28,.35);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
+/* The Management Center's floating buttons are 24 to 76px from the top, and on a phone 12 to
+   60px. The bar shares their line where it's wide enough, and goes under them where it isn't. */
+[data-embedded] .time{top:22px}@media(max-width:900px){[data-embedded] .time{top:82px}}@media(max-width:640px){[data-embedded] .time{top:66px}}
+.time .seg{flex:none}.time .seg button{display:inline-flex;align-items:center;justify-content:center;min-width:38px;height:34px;padding:0 14px}.time .seg button[aria-disabled=true]{color:var(--other);cursor:default}
+.shown{display:flex;align-items:center;gap:8px;min-height:36px}.shown button{white-space:nowrap}.shown>span{position:relative;display:inline-flex}.shown .short{display:none}.shown [data-fk=tonow]{padding:4px 11px;color:var(--accent)}
+.shown input{position:absolute;left:0;bottom:0;width:100%;height:100%;padding:0;border:0;opacity:0;pointer-events:none}
+#name{display:inline-flex;align-items:center;gap:7px;padding:5px 8px;border-color:transparent;background:none;font-size:15px}#name .ic{color:var(--muted)}.time select{margin-left:auto;max-width:200px}
+.turn{position:relative;display:inline-flex}.turn i{position:absolute;inset:0;border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%;opacity:0}
+.busy .turn .ic{opacity:0;transition:opacity 0s .3s}.busy .turn i{opacity:1;transition:opacity 0s .3s;animation:turn .8s linear infinite}@keyframes turn{to{transform:rotate(1turn)}}
+@media(prefers-reduced-motion:reduce){.busy .turn i{animation:none}}
+.missing{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 16px}
 #msg:not(:empty):not(.wait){padding:11px 15px;margin:12px 0;border-radius:9px;color:var(--warn);background:var(--notice)}
 .panel,.signin{border-radius:14px;background:var(--panel);border:1px solid var(--line);padding:20px 22px}
 main>*+*,.tables>*+*{margin-top:16px}
-.controls{justify-content:space-between}
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:9px;overflow:hidden;background:var(--panel)}
 .seg button{border:0;border-radius:0;padding:6px 14px;font-weight:600;color:var(--muted)}.seg button+button{border-left:1px solid var(--line)}
-.seg button[aria-pressed=true]{background:var(--soft);color:var(--accent)}
+.seg button[aria-pressed=true]{background:var(--soft);color:var(--accent)}.seg button:focus-visible{outline-offset:-3px}
 .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,130px),1fr));gap:12px}
 .tile{border-radius:12px;background:var(--panel);border:1px solid var(--line);padding:14px 16px}
 .tile b{display:block;font-size:24px;letter-spacing:-.5px;line-height:1.25;margin:2px 0}
@@ -94,6 +106,7 @@ details.table{margin-top:10px;overflow-x:auto}details.table td,details.table th{
 .pop p+p,.pop p+ol{margin-top:7px}.pop ol{margin:0;padding-left:18px}
 @media(max-width:900px){.trio{grid-template-columns:1fr}}
 @media(max-width:640px){.wrap{padding:18px 16px 36px}.panel,.signin{padding:16px}.version,#updated,#words i{display:none}.legend button,.th button{min-height:28px}details.table summary{padding:9px 0}h1{font-size:22px}
+.time{gap:4px 6px;margin:-8px -8px 4px;padding:7px}.time .seg{width:100%}.time .seg button{flex:1;min-width:0;height:40px;padding:0}.shown{flex:1 1 0;gap:4px;min-height:40px}.shown button,.time select{min-height:38px}.shown .long{display:none}.shown .short{display:inline}#name{padding:0 6px;font-size:14px;line-height:1.25;text-align:left}.shown #name{white-space:normal;overflow-wrap:normal}.time select{flex:0 1 auto;max-width:44%}
 .list,.short,.deny-list,.dead{--cols:minmax(0,2fr) repeat(2,minmax(0,1fr))}.wide{display:none}.tile b{font-size:20px}
 .amt{flex-direction:column-reverse;align-items:flex-end;gap:3px}.bar{flex:none;width:100%}}
 @media(forced-colors:active){.plot rect{fill:CanvasText}.bar i{background:CanvasText}}
@@ -111,6 +124,7 @@ details.table{margin-top:10px;overflow-x:auto}details.table td,details.table th{
 <label for="key">Management key</label>
 <div class="row"><input id="key" type="password" autocomplete="current-password"><button class="primary" type="submit">Sign in</button></div>
 </form>
+<div id="time" class="time" role="group" aria-label="Time shown" hidden></div>
 <p id="msg" role="status"></p>
 <main id="out"></main>
 </div>
@@ -123,10 +137,6 @@ let key = "";
 try { key = sessionStorage.getItem("pullsweight-key") || ""; } catch (e) {}
 // A key typed into this page, and not the Management Center's.
 let typed = !!key;
-const RANGES = ["24h", "7d", "30d"];
-let range = "24h";
-try { range = localStorage.getItem("pullsweight-range") || "24h"; } catch (e) {}
-if (!RANGES.includes(range)) range = "24h";
 let person = "";
 let names = null, former = [];
 const opened = {};
@@ -212,7 +222,7 @@ const form = o => { const f = new Intl.DateTimeFormat(undefined, o); return t =>
 const HM = { hour: "2-digit", minute: "2-digit" }, MD = { month: "short", day: "numeric" };
 const clock = form(HM), withSeconds = form({ ...HM, second: "2-digit" }), dayTime = form({ weekday: "short", ...HM });
 const dayName = form({ weekday: "short" }), shortDate = form(MD);
-const dates = [form({ weekday: "short", ...MD }), form({ weekday: "short", ...MD, year: "numeric" })];
+const datesOnly = [shortDate, form({ ...MD, year: "numeric" })], dates = [form({ weekday: "short", ...MD }), form({ weekday: "short", ...MD, year: "numeric" })];
 const zone = new Intl.DateTimeFormat(undefined, { timeZoneName: "shortOffset" });
 function zoneName(t) {
   const part = zone.formatToParts(new Date(t)).find(p => p.type === "timeZoneName");
@@ -223,7 +233,8 @@ let drift = 0;
 const serverNow = () => Date.now() + drift;
 const sameDay = (a, b) => new Date(a).toDateString() === new Date(b).toDateString();
 // The weekday and the date, with the year when it isn't this one.
-const day = t => dates[new Date(ms(t)).getFullYear() === new Date(serverNow()).getFullYear() ? 0 : 1](t);
+const otherYear = t => new Date(ms(t)).getFullYear() === new Date(serverNow()).getFullYear() ? 0 : 1;
+const day = t => dates[otherYear(t)](t), dateOf = t => datesOnly[otherYear(t)](t);
 const longWhen = t => day(t) + ", " + clock(t);
 // The full moment with its zone. One less than two minutes off has seconds.
 function exact(t, now = serverNow()) {
@@ -256,7 +267,11 @@ function timeOf(m) {
   return hint(e, now => [exact(m.at, now), m.what + ", " + away(m.at, now)]);
 }
 // The name of a stretch of time. Its tooltip has both ends.
-const ends = (from, to) => longWhen(from) + " to " + longWhen(to) + ", " + zoneName(to);
+// It has the zone, or each end's own when the clocks change in between.
+function ends(from, to) {
+  const a = zoneName(from), b = zoneName(to);
+  return longWhen(from) + (a === b ? "" : " " + a) + " to " + longWhen(to) + (a === b ? ", " : " ") + b;
+}
 function period(text, from, to, what) {
   const e = el("span", "when", text);
   e.setAttribute("tabindex", "0");
@@ -285,10 +300,11 @@ function showHint() {
   box._said = said;
   box.hidden = false;
   // Above its text, or below it when there is no room, and always inside the window.
-  const r = hinted.getBoundingClientRect(), above = r.top - box.offsetHeight - 7;
+  // One that belongs to the time control stays off all of it, so it never covers the arrows.
+  const r = hinted.getBoundingClientRect(), off = (hinted.closest("#time") || hinted).getBoundingClientRect(), above = off.top - box.offsetHeight - 7;
   const most = document.documentElement.clientWidth - box.offsetWidth - 8;
   box.style.left = Math.max(8, Math.min(most, (r.left + r.right - box.offsetWidth) / 2)) + "px";
-  box.style.top = (above >= 4 ? above : r.bottom + 7) + "px";
+  box.style.top = (above >= 4 ? above : off.bottom + 7) + "px";
 }
 function openHint(e, by) {
   clearTimeout(hintTimer);
@@ -309,7 +325,7 @@ function closeHint() {
 }
 // It shows at once on hover, on keyboard focus and on a tap. Leaving, Escape, scrolling
 // and a tap elsewhere close it. The pointer can move onto it.
-let keyed = false, tapped = null, mouseAt = "";
+let keyed = false, tapped = null, finger = false, mouseAt = "";
 const up = (e, sel) => e.target && e.target.closest ? e.target.closest(sel) : null;
 // When the page scrolls under a mouse that rests, the browser says that it is over
 // something new, and WebKit even that it moved. Nobody pointed there.
@@ -330,8 +346,10 @@ document.addEventListener("pointerover", e => {
 });
 document.documentElement.addEventListener("pointerleave", leaveHint);
 document.addEventListener("pointerup", e => {
-  // A tap on a button does what the button says, without a tooltip.
-  if (e.pointerType !== "touch" || !tapped || up(e, "[data-hint]") !== tapped || tapped.tagName === "BUTTON") return;
+  if (e.pointerType !== "touch" || !tapped || up(e, "[data-hint]") !== tapped) return;
+  // A tap on a button does what the button says. Its tooltip shows only if the button is
+  // off, or gives the exact ends of the time shown.
+  if (tapped.tagName === "BUTTON" && tapped !== nameButton && tapped.getAttribute("aria-disabled") !== "true") return;
   if (hinted === tapped) closeHint(); else openHint(tapped, "tap");
 });
 document.addEventListener("focusin", e => {
@@ -340,7 +358,15 @@ document.addEventListener("focusin", e => {
 });
 document.addEventListener("focusout", () => { if (hinted && hintBy === "key") closeHint(); });
 // Tab scrolls to the time it moves to, whose tooltip has to stay.
-window.addEventListener("scroll", () => { if (hinted) { if (hintBy === "key") showHint(); else closeHint(); } }, true);
+window.addEventListener("scroll", () => {
+  // A redraw that scrolls to keep its place moves nothing under the pointer.
+  const own = kept !== null && Math.abs(window.scrollY - kept) < 1;
+  kept = null;
+  if (hinted && !own) { if (hintBy === "key") showHint(); else closeHint(); }
+  // The control gets a background of its own once the page runs under it.
+  const bar = $("#time"), top = parseFloat(getComputedStyle(bar).top) || 0;
+  bar.classList.toggle("stuck", window.scrollY > 0 && bar.getBoundingClientRect().top <= top + 1);
+}, true);
 window.addEventListener("resize", closeHint);
 document.addEventListener("keydown", e => {
   keyed = true;
@@ -379,6 +405,7 @@ function about(topic, ...body) {
 document.addEventListener("pointerdown", e => {
   if (at && !up(e, ".area")) point(null);
   keyed = false;
+  finger = e.pointerType === "touch";
   tapped = up(e, "[data-hint]");
   if (hinted && hinted !== tapped && !up(e, "#hint")) closeHint();
   for (const w of document.querySelectorAll(".about.open")) if (!w.contains(e.target)) w.pin(false);
@@ -414,39 +441,191 @@ function tint(id, others) {
   }
   return tints.get(id);
 }
-// "last 24 hours" with its exact ends. The last one is when the plugin answered.
-const lastWords = d => period("last " + rangeLabel[d.range], windowOf(d)[0], ms(d.now), "What this page counts");
-const rangeLabel = { "24h": "24 hours", "7d": "7 days", "30d": "30 days" };
+// "in the last 7 days", "on Tue, Dec 22" or "from Dec 11 to Dec 17", with the ends on hover.
+function during(d) {
+  const [from, to] = windowOf(d), live = !isPast(d), name = windowName(d.win, ms(d.now), true);
+  return [live ? "in the " : d.win.span === "day" ? "on " : "from ", period(live ? name.toLowerCase() : name, from, live ? ms(d.now) : to, "What this page counts")];
+}
+const isPast = d => d.win.end !== null;
+
+// ---------- the time shown ----------
+
+// win is {span, end}. end is the local midnight the time shown stops at, or null while it
+// ends now. A window in the past covers whole local days, so its name is a date and stepping
+// back skips nothing. The other two plugins have the same control.
+const DAYS = { day: 1, week: 7, month: 30 };
+const LIVE = { day: "Last 24 hours", week: "Last 7 days", month: "Last 30 days" };
+// What a plugin older than 0.5.0 calls them.
+const RANGE = { day: "24h", week: "7d", month: "30d" };
+// The time up to now: 24 whole hours, or local days up to tonight. The page works it out,
+// because only it knows the viewer's midnights.
+const hourEnd = t => (Math.floor(t / HOUR) + 1) * HOUR;
+function midnight(t, days = 0) {
+  const d = new Date(t);
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + days).getTime();
+}
+const liveEnds = (span, now) => span === "day" ? [hourEnd(now) - DAY, hourEnd(now)] : [midnight(now, 1 - DAYS[span]), midnight(now, 1)];
+// [from, to) in ms.
+const bounds = (w, now) => w.end === null ? liveEnds(w.span, now) : [midnight(w.end, -DAYS[w.span]), w.end];
+// by is -1 or 1. days is how far one step goes: the whole window, or 1 with Shift.
+function stepped(w, by, now, days = DAYS[w.span]) {
+  const tonight = midnight(now, 1), end = midnight(w.end ?? tonight, by * days);
+  return { span: w.span, end: end >= tonight ? null : end };
+}
+// The window whose last day is the one t is in.
+function endingOn(span, t, now) {
+  const end = midnight(t, 1);
+  return { span, end: end >= midnight(now, 1) ? null : end };
+}
+// dated names yesterday by its date, for a text that stays past midnight.
+function windowName(w, now, dated) {
+  if (w.end === null) return LIVE[w.span];
+  const [from, to] = bounds(w, now);
+  if (w.span === "day") return from === midnight(now, -1) && !dated ? "Yesterday" : day(from);
+  return dateOf(from) + " to " + dateOf(midnight(to, -1));
+}
+// What an input of type date holds.
+const dateValue = t => { const d = new Date(t), two = n => String(n).padStart(2, "0"); return d.getFullYear() + "-" + two(d.getMonth() + 1) + "-" + two(d.getDate()); };
+
+// The page always opens at now, with the span it had. Before 0.5.0 that had another name.
+const SPAN = "pullsweight-span";
+let win = { span: "day", end: null };
+try {
+  const old = localStorage.getItem("pullsweight-range"), span = localStorage.getItem(SPAN) || Object.keys(RANGE).find(s => RANGE[s] === old);
+  if (DAYS[span]) { win.span = span; localStorage.setItem(SPAN, span); }
+  localStorage.removeItem("pullsweight-range");
+} catch (e) {}
+function icon(d) {
+  const i = svg("svg", { viewBox: "0 0 16 16", class: "ic", "aria-hidden": "true" });
+  i.append(svg("path", { d }));
+  return i;
+}
+const spans = new Map(Object.entries({ day: "Day", week: "Week", month: "Month" }).map(([k, text]) => [k, button("", "span:" + k, text)]));
+const back = button("", "back", icon("M10 3.5 5.5 8l4.5 4.5")), forth = button("", "forth", icon("M6 3.5 10.5 8 6 12.5"));
+const toNow = button("", "tonow", el("span", "long", "Back to now"), el("span", "short", "Now"));
+const nameText = el("span"), nameButton = button("", "name", el("i", "turn", icon("M2.5 4.5h11v9h-11zM2.5 7.3h11M5.3 2.5v2M10.7 2.5v2"), el("i")), nameText), dateInput = el("input"), picker = el("select");
+nameButton.id = "name";
+nameText.setAttribute("aria-live", "polite");
+dateInput.type = "date";
+dateInput.tabIndex = -1;
+dateInput.setAttribute("aria-hidden", "true");
+toNow.setAttribute("aria-label", "Back to now");
+toNow.hidden = picker.hidden = true;
+picker.dataset.fk = "person";
+picker.setAttribute("aria-label", "Person");
+$("#time").append(div("seg", back, ...spans.values(), forth), div("shown", el("span", "", nameButton, dateInput), toNow), picker);
+
+// live is the last report up to now. It says since when there are records: calls, or what
+// a teammate's computer saved before that. 0 while there are none.
+let live = null;
+function began() {
+  const all = live ? [live.data_since && ms(live.data_since), live.saved_since * 1000].filter(Boolean) : [];
+  return all.length ? Math.min(...all) : 0;
+}
+// A window that already reaches the first records is the last one.
+const canGo = by => by > 0 ? win.end !== null : began() > 0 && bounds(win, serverNow())[0] > began();
+function step(by, oneDay) {
+  if (last && canGo(by)) moveTo(stepped(win, by, serverNow(), oneDay ? 1 : undefined));
+}
+function arrow(b, by, word, none) {
+  b.addEventListener("click", e => step(by, e.shiftKey));
+  hint(b, () => canGo(by) ? [word + " " + win.span, win.span !== "day" && "Hold Shift for one day."] : [none()]);
+}
+arrow(back, -1, "Previous", () => began() ? "No data before " + dateOf(began()) : "Nothing is recorded to go back to");
+arrow(forth, 1, "Next", () => "The time shown ends now");
+// Another span keeps the last day on screen.
+for (const [span, b] of spans) b.addEventListener("click", () => moveTo({ span, end: win.end }));
+toNow.addEventListener("click", () => { moveTo({ span: win.span, end: null }); nameButton.focus({ preventScroll: true }); });
+hint(nameButton, now => { const [from, to] = bounds(win, now); return [ends(from, Math.min(to, now)), "Click to pick a date."]; });
+// The browser's own calendar. The day picked becomes the last one shown.
+nameButton.addEventListener("click", () => {
+  const now = serverNow();
+  dateInput.min = dateValue(began() || now);
+  dateInput.max = dateValue(now);
+  dateInput.value = dateValue(win.end === null ? now : midnight(win.end, -1));
+  if (!finger) closeHint();
+  try { dateInput.showPicker(); } catch (e) { dateInput.focus(); }
+});
+dateInput.addEventListener("change", () => {
+  const [y, m, d] = dateInput.value.split("-").map(Number);
+  if (last && y && m && d) moveTo(endingOn(win.span, new Date(y, m - 1, d).getTime(), serverNow()));
+});
+picker.addEventListener("change", () => pickPerson(picker.value));
+// Shift with an arrow key does what the arrows do, except while someone types.
+document.addEventListener("keydown", e => {
+  const by = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+  if (!by || !e.shiftKey || e.altKey || e.ctrlKey || e.metaKey || !last || up(e, "input,select,textarea")) return;
+  e.preventDefault();
+  step(by);
+});
+function moveTo(w) {
+  win = w;
+  try { localStorage.setItem(SPAN, w.span); } catch (e) {}
+  zoom = at = null;
+  turn(150);
+  if (hinted) showHint();
+}
+function pickPerson(id) { person = id; turn(0); }
+// The control stays where it is through every redraw, and only what changed is written.
+function nameTime() {
+  $("#time").hidden = !last;
+  if (!last) return;
+  for (const [span, b] of spans) b.setAttribute("aria-pressed", String(span === win.span));
+  for (const [b, by, word] of [[back, -1, "Previous "], [forth, 1, "Next "]]) {
+    b.setAttribute("aria-label", word + win.span);
+    b.setAttribute("aria-disabled", String(!canGo(by)));
+  }
+  const name = windowName(win, serverNow());
+  if (nameText.textContent !== name) nameText.textContent = name;
+  toNow.hidden = win.end === null;
+  const list = everyone(last), all = JSON.stringify(list.map(p => [p.id, p.name]));
+  if (picker._all !== all) picker.replaceChildren(...[{ id: "", name: "Everyone" }, ...list].map(p => { const o = el("option", "", p.name); o.value = p.id; return o; }));
+  picker._all = all;
+  picker.value = person;
+  picker.hidden = last.people.length < 2 && !person;
+}
 
 // ---------- loading ----------
 
-// A report is for one range and person, and good for 10 minutes. After that the
-// page reads the one on screen again. Until then picking it draws the copy.
+// A report is for one time and person. One up to now is good for 10 minutes. After that the
+// page reads it again, and until then picking it draws the copy.
 const EVERY = 6e5, RETRY = 6e4, COPY = "pullsweight-last", VERSION = "{{version}}";
-// The reports read so far, by range and person, as { at: when it was read, data }.
+// The reports up to now read so far, by span and person, as { at: when it was read, data }.
 let copies = {};
+// Those about the past, for this visit. They don't go in the browser's storage.
+const KEPT = 24, pasts = new Map();
 // busy is the report being read, again what a click during that read asked for,
 // and due when the page reads by itself.
 let busy = "", again = null, due = 0;
-// shown is the report on screen, by range and person.
+// shown is the report on screen, by time and person.
 let shown = "";
-const picked = () => range + person;
+const idOf = (w, who) => [w.span, w.end ?? "now", who].join(" "), picked = () => idOf(win, person);
+const upToNow = () => ({ span: win.span, end: null }), pickedNow = () => idOf(upToNow(), person);
+// turning is the wait before a past time is read, asking that read, and missed why there is
+// no answer for it.
+let turning = 0, asking = null, missed = "";
+// A window's last hour can go on after it: in India a day ends at half past an hour. Until
+// that is over, a copy is good for a minute.
+function pastCopy() {
+  const c = pasts.get(picked());
+  return c && (ms(c.data.now) >= Math.ceil(win.end / HOUR) * HOUR || Date.now() - c.at < 6e4) ? c : null;
+}
 // readAt is when the report on screen was read, by the browser's clock like due.
 let readAt = 0;
 
-// The three ranges for everyone also stay in the browser, for when the viewer
+// The three times up to now for everyone also stay in the browser, for when the viewer
 // comes back to the page. They go in the storage that holds the key, without it.
 const shelf = () => typed ? sessionStorage : localStorage;
 function keep() {
   const views = {};
-  for (const r of RANGES) if (copies[r]) views[r] = copies[r];
+  for (const span in DAYS) { const c = copies[idOf({ span, end: null }, "")]; if (c) views[span] = c; }
   try { shelf().setItem(COPY, JSON.stringify({ version: VERSION, names, former, rates, views })); } catch (e) {}
 }
 function recall() {
   try {
     const c = JSON.parse(shelf().getItem(COPY));
     if (c.version !== VERSION) return;
-    for (const r of RANGES) if (c.views[r] && c.views[r].at <= Date.now()) copies[r] = c.views[r];
+    for (const span in DAYS) if (c.views[span] && c.views[span].at <= Date.now()) copies[idOf({ span, end: null }, "")] = c.views[span];
     names = c.names;
     former = c.former || [];
     rates = c.rates;
@@ -454,6 +633,7 @@ function recall() {
 }
 function forget() {
   copies = {};
+  pasts.clear();
   try { sessionStorage.removeItem(COPY); } catch (e) {}
   try { localStorage.removeItem(COPY); } catch (e) {}
 }
@@ -461,10 +641,12 @@ function forget() {
 function signedIn(on) {
   $("#signin").hidden = on;
   $("#refresh").hidden = !on;
-  if (!on) { last = null; shown = ""; $("#msg").className = ""; $("#out").replaceChildren(); $("#updated").textContent = ""; }
+  if (!on) { last = live = null; shown = ""; nameTime(); $("#msg").className = ""; $("#out").replaceChildren(); $("#updated").textContent = ""; }
 }
 function signOut(why) {
   key = ""; names = rates = again = null;
+  win = upToNow();
+  stopTurning();
   forget();
   try { sessionStorage.removeItem("pullsweight-key"); } catch (e) {}
   signedIn(false);
@@ -475,15 +657,16 @@ function findKey() {
   if (!key) { forget(); signedIn(false); }
   return key;
 }
-async function get(path) {
+async function get(path, signal) {
   const opts = { headers: { Authorization: "Bearer " + key } };
-  try { opts.signal = AbortSignal.timeout(30000); } catch (e) {}
+  try { opts.signal = signal || AbortSignal.timeout(30000); } catch (e) {}
   return fetch(path, opts);
 }
 
-// show draws the picked report if the page has a copy, and reads it unless
+// show draws the picked report up to now if the page has a copy, and reads it unless
 // that copy is from the last 10 minutes.
 function show(all) {
+  if (win.end !== null) return;
   const c = copies[picked()];
   if (c) draw(c);
   if (c && Date.now() - c.at < EVERY) tick(); else load(all);
@@ -491,13 +674,55 @@ function show(all) {
 }
 // Until the picked report is there, the old one stays, dimmed, under the new choice.
 function waiting() {
-  const old = !!last && shown !== picked();
+  nameTime();
+  const old = !!last && shown !== picked(), reads = old && (busy === picked() || !!turning || !!asking);
   $("#out").className = old ? "old" : "";
-  $("#out").setAttribute("aria-busy", String(old && busy === picked()));
-  if (old) for (const b of $("#out").querySelectorAll("[data-range]")) b.setAttribute("aria-pressed", String(b.dataset.range === range));
+  $("#out").setAttribute("aria-busy", String(reads));
+  $("#time").classList.toggle("busy", reads);
+}
+function stopTurning() {
+  clearTimeout(turning);
+  if (asking) asking.abort();
+  turning = 0;
+  asking = null;
+  missed = "";
+}
+// Draws the time and person picked once their numbers are there. Quick clicks make one
+// request, and a new one ends the one before.
+function turn(wait) {
+  stopTurning();
+  dragging = pending = false;
+  if (win.end === null) return show();
+  const c = pastCopy();
+  if (c) draw(c); else turning = setTimeout(() => { turning = 0; readPast(); }, wait);
+  waiting();
+}
+async function readPast() {
+  const mine = asking = new AbortController(), id = picked(), w = win, who = person, late = setTimeout(() => mine.abort(), 30000);
+  let c = null, why = "";
+  try {
+    if (!names) await askFairShare();
+    c = await readReport(w, who, mine.signal);
+  } catch (e) { why = mine.signal.aborted ? "the plugin didn't answer within 30 seconds" : e.message; }
+  clearTimeout(late);
+  if (mine !== asking) return; // the page shows another time by now, or it's signed out
+  asking = null;
+  missed = why;
+  if (c) {
+    pasts.set(id, c);
+    if (pasts.size > KEPT) pasts.delete(pasts.keys().next().value);
+    draw(c);
+  } else { shown = id; redraw(); }
+  waiting();
+}
+// Says which time is missing, and tries again.
+function couldnt() {
+  const b = button("", "again", "Try again");
+  b.addEventListener("click", () => { b.textContent = "Trying..."; stopTurning(); readPast(); });
+  return div("panel missing", el("span", "", el("b", "", "Couldn't load " + whichWords(win) + "."), " " + missed[0].toUpperCase() + missed.slice(1).replace(/\.$/, "") + "."), b);
 }
 // "the last 7 days for Ana"
-const whichWords = () => "the last " + rangeLabel[range] + (person ? " for " + (met.get(person) || "one person") : "");
+const whichWords = w => (w.end === null ? "the " + LIVE[w.span].toLowerCase() : windowName(w, serverNow(), true)) + (person ? " for " + (met.get(person) || "one person") : "");
 function say(cls, ...kids) {
   const msg = $("#msg");
   msg.className = cls;
@@ -507,13 +732,18 @@ function draw(c) {
   last = c.data;
   shown = picked();
   for (const p of last.people) met.set(p.id, p.name);
-  readAt = c.at;
-  due = c.at + EVERY;
-  drift = ms(last.now) - c.at;
-  say("");
+  if (win.end === null) arrived(c);
   signedIn(true);
   redraw();
   waiting();
+}
+// The header is about the last report up to now, also while the page shows the past.
+function arrived(c) {
+  live = c.data;
+  readAt = c.at;
+  due = c.at + EVERY;
+  drift = ms(live.now) - c.at;
+  say("");
   const kept = $("#updated").contains(document.activeElement);
   $("#updated").replaceChildren("Updated ", timeOf(moment(c.at + drift, (t, now) => (sameDay(t, now) ? "" : shortDate(t) + ", ") + clock(t), "The page read this report")));
   if (kept) $("#updated").querySelector("time").focus();
@@ -533,19 +763,26 @@ async function askFairShare() {
   names = names || [];
 }
 // readReport reads one report, or signs out and returns nothing.
-async function readReport(range, person) {
+async function readReport(w, person, signal) {
   for (let again = false; ; again = true) {
-    const [from, to] = spanOf(range, serverNow()), q = ["from=" + from / 1000, "to=" + to / 1000];
-    // A plugin older than 0.5.0 goes by these two, and a newer one by from and to.
-    q.push("range=" + range, "tz=" + (-new Date().getTimezoneOffset()));
+    const [from, to] = bounds(w, serverNow()).map(t => t / 1000), q = ["from=" + from, "to=" + to];
+    // A plugin older than 0.5.0 goes by these two, and a newer one by from and to. For the
+    // past they would get numbers about now.
+    if (w.end === null) q.push("range=" + RANGE[w.span], "tz=" + (-new Date().getTimezoneOffset()));
     if (person) q.push("person=" + encodeURIComponent(person));
     for (const n of names) q.push("name=" + encodeURIComponent(n));
     for (const n of former) q.push("former=" + encodeURIComponent(n));
-    const r = await get("/v0/management/pullsweight/report?" + q.join("&"));
+    const r = await get("/v0/management/pullsweight/report?" + q.join("&"), signal);
     if (r.status === 401 || r.status === 403) { signOut("The proxy refused that management key."); return null; }
     if (!r.ok) throw new Error(await reasonOf(r));
     const data = await r.json(), at = Date.now();
-    data.range = data.range || range;
+    data.win = w;
+    if (w.end !== null) {
+      // Numbers of another time never show under this one.
+      if (!data.window) throw new Error("the plugin on this proxy is older than this page and can't go back in time");
+      if (data.window.from !== from || data.window.to !== to) throw new Error("the plugin answered for another time");
+      return { at, data };
+    }
     drift = ms(data.now) - at;
     // With the browser's clock behind, the time asked for was over already, and the report
     // of a time that is over leaves out what is about now. The clock is known now.
@@ -557,28 +794,33 @@ async function reasonOf(r) {
   try { const e = (await r.json()).error; if (typeof e === "string" && e) return e; } catch (e) {}
   return "the proxy answered HTTP " + r.status;
 }
-// load reads the picked report. all asks Fair Share again too, which a pick doesn't need.
+// load reads the picked report up to now. all asks Fair Share again too, which a pick doesn't need.
 async function load(all) {
   // A click during a read loads again once it ends, with the new choice.
   if (busy) { again = all ? () => load(true) : again || show; tick(); return; }
-  const which = range, who = person;
-  busy = which + who;
+  const w = upToNow(), who = person;
+  busy = idOf(w, who);
   tick();
   if (!last) { signedIn(true); say("wait", "Loading the usage report..."); }
   try {
     if (all || !names) await askFairShare();
-    const c = await readReport(which, who);
+    const c = await readReport(w, who);
     if (!c) return;
-    // The viewer may have picked another report meanwhile.
-    if (busy === picked()) draw(c);
     copies[busy] = c;
+    // The viewer may have picked another report meanwhile. One about the past stays as it
+    // is, and one that is missing gets another try.
+    if (busy === picked()) draw(c);
+    else if (busy === pickedNow()) {
+      arrived(c);
+      if (!turning && !asking && !pastCopy()) readPast();
+    }
     keep();
   } catch (e) {
-    if (busy === picked()) {
+    if (busy === pickedNow()) {
       due = Date.now() + RETRY;
       const retry = button("", "retry", "Try again");
       retry.addEventListener("click", () => { $("#refresh").focus(); load(true); });
-      say("", "Couldn't load " + whichWords() + ": " + e.message.replace(/\.$/, "") + ". Next try at ", timeOf(moment(due + drift, brief, "The page tries again")), ". ", retry);
+      say("", "Couldn't load " + whichWords(w) + ": " + e.message.replace(/\.$/, "") + ". Next try at ", timeOf(moment(due + drift, brief, "The page tries again")), ". ", retry);
     }
   } finally {
     const next = again;
@@ -591,13 +833,14 @@ async function load(all) {
 // tick counts down in the header and reads when it's time, once the tab is visible.
 function tick() {
   if (due - Date.now() > EVERY) due = 0; // the computer's clock was set back
-  const left = Math.max(0, due - Date.now()), s = Math.ceil(left / 1000), reading = busy === picked() || !!again;
+  const left = Math.max(0, due - Date.now()), s = Math.ceil(left / 1000), reading = busy === pickedNow() || !!again;
   if (!left && !busy && key && !document.hidden) { load(true); return; }
   $("#next").hidden = !last;
   $("#words").hidden = reading;
   $("#left").textContent = reading ? "Refreshing..." : Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
   $("#ring").setAttribute("stroke-dasharray", left / EVERY * 100 + " 100");
   tickTimes();
+  nameTime(); // midnight turns "Yesterday" into a date
 }
 // A phone has no room for "Updated", so this says it too.
 hint($("#next"), now => (busy ? ["Reading the report now"] : [exact(due + drift, now), "The page reads the report again, " + away(due + drift, now)])
@@ -617,31 +860,37 @@ setInterval(tick, 1000);
 
 // redraw draws the last report again. Keyboard focus, the moment the charts point at and the
 // place on the page stay. Every element that can have focus has a name for this, data-fk.
-let rebuilding = false;
+// While someone drags across a chart, the redraw waits until they let go.
+let rebuilding = false, dragging = false, pending = false;
 function redraw() {
+  pending = dragging;
+  if (pending) return;
   const out = $("#out"), had = document.activeElement, inside = !!had && out.contains(had), fk = inside && had.dataset.fk;
   const times = () => [...out.querySelectorAll(".when")], nth = times().indexOf(had), back = holdPlace();
   rebuilding = true;
   try { render(last); } finally { rebuilding = false; }
   back();
   const next = !inside ? null : nth >= 0 ? times()[nth] : [...out.querySelectorAll("[data-fk]")].find(n => n.dataset.fk === fk);
-  if (inside) (next || out.querySelector("[aria-pressed=true]") || $("#refresh")).focus({ preventScroll: true });
+  if (inside) (next || nameButton).focus({ preventScroll: true });
   if (hinted && !hinted.isConnected) closeHint();
   for (const w of document.querySelectorAll(".about.open")) w.place();
   if (at) point(at.t, at.by);
 }
-// What's above the first part in the window can get longer or shorter. That part stays where
-// it is, unless the top of the page shows.
+// The part that the viewer looks at stays where it is, although what is above it can get
+// longer or shorter. While the top of the page shows, nothing moves.
+let kept = null;
 function holdPlace() {
-  const y = window.scrollY, parts = () => [...$("#out").children].filter(e => e.dataset.part).map(e => [e.dataset.part, e.getBoundingClientRect()]);
+  const y = window.scrollY, edge = $("#time").getBoundingClientRect().bottom, parts = () => [...$("#out").querySelectorAll("[data-part]")];
   if (!(y > 0)) return () => {};
-  const all = parts(), seen = all.filter(([, r]) => r.bottom > 8);
-  const steady = !all.length || all[0][1].top > 0;
+  const steady = $("#out").getBoundingClientRect().top >= edge;
+  const looked = parts().map(e => [e.dataset.part, e.getBoundingClientRect()]).filter(([name, r]) => name !== "tables" && r.bottom > edge + 120);
   return () => {
     // Chromium scrolls while the page is short, when the focused element goes.
     if (window.scrollY !== y) window.scrollTo(0, y);
-    const now = new Map(parts()), kept = seen.find(([name]) => now.has(name));
-    if (!steady && kept) window.scrollBy(0, now.get(kept[0]).top - kept[1].top);
+    const now = new Map(parts().map(e => [e.dataset.part, e.getBoundingClientRect().top])), part = looked.find(([name]) => now.has(name));
+    if (steady || !part || Math.abs(now.get(part[0]) - part[1].top) < 1) return;
+    window.scrollBy(0, now.get(part[0]) - part[1].top);
+    kept = window.scrollY;
   };
 }
 const narrowed = typeof matchMedia === "function" ? matchMedia("(max-width:640px)") : { matches: false };
@@ -658,18 +907,19 @@ const hit = (...texts) => texts.some(t => String(t || "").toLowerCase().includes
 let tableBox = null;
 function fillTables(d) {
   const parts = [["denied", notApproved(d)], ["groups", groups(d)], ["builtins", builtins(d)], ["shell", shell(d)], ["rtk", rtkPanel(d)], ["context-mode", ctxPanel(d)], ["extras", extras(d)]].filter(p => p[1]);
-  tableBox.replaceChildren(...parts.map(p => p[1]));
+  tableBox.replaceChildren(...parts.map(([name, e]) => { e.dataset.part = name; return e; }));
   found.textContent = query && !parts.length ? "No tool has “" + finder.value.trim() + "” in its name" : "";
 }
 function render(d) {
   aboutId = 0;
   charts = [];
-  const t = d.totals, parts = [["controls", controls(d)]];
+  if (missed) { $("#out").replaceChildren(couldnt()); return; }
+  const t = d.totals, parts = [["agents", agents(d)]];
   if (!t.chats && !t.chats_max && !t.calls && !savedOf(d)) {
     const all = button("", "everyone", "Show everyone");
     all.addEventListener("click", () => pickPerson(""));
-    parts.push(["empty", person ? div("panel", el("h2", "", "No chats from " + (met.get(person) || "this person") + " in the ", lastWords(d)), el("p", "sub", all))
-      : div("panel", el("h2", "", "No chats yet in the ", lastWords(d)),
+    parts.push(["empty", person ? div("panel", el("h2", "", "No chats from " + (met.get(person) || "this person") + " ", ...during(d)), el("p", "sub", all))
+      : div("panel", el("h2", "", "No chats yet ", ...during(d)),
         el("p", "sub", "The plugin counts a tool call when the agent sends its result back to the model, so the first numbers appear one tool call into the next chat."))]);
   } else {
     tableBox = div("tables");
@@ -679,33 +929,11 @@ function render(d) {
   parts.push(["people", people(d)], ["foot", foot(d)]);
   $("#out").replaceChildren(...parts.filter(p => p[1]).map(([name, e]) => { e.dataset.part = name; return e; }));
 }
-function pickPerson(id) { person = id; show(); }
 // The people of a report, with the picked one also when they did nothing in its time.
 const everyone = d => !person || d.people.some(p => p.id === person) ? d.people : [...d.people, { id: person, name: met.get(person) || "One person", known: true, calls: 0, chats: 0 }];
 
-function controls(d) {
-  const seg = div("seg");
-  for (const r of RANGES) {
-    const b = button("", "range:" + r, rangeLabel[r]);
-    b.dataset.range = r;
-    b.setAttribute("aria-pressed", String(r === range));
-    hint(b, now => { const [from, to] = spanOf(r, now); return [ends(from, Math.min(to, now)), "The last " + rangeLabel[r]]; });
-    b.addEventListener("click", () => { range = r; zoom = at = null; try { localStorage.setItem("pullsweight-range", r); } catch (e) {} show(); });
-    seg.append(b);
-  }
-  const left = div("row", seg);
-  if (d.people.length > 1 || person) {
-    const sel = el("select");
-    sel.dataset.fk = "person";
-    sel.setAttribute("aria-label", "Person");
-    const opt = (v, t) => { const o = el("option", "", t); o.value = v; o.selected = v === person; return o; };
-    sel.append(opt("", "Everyone"));
-    for (const p of everyone(d)) sel.append(opt(p.id, p.name));
-    sel.addEventListener("change", () => pickPerson(sel.value));
-    left.append(sel);
-  }
-  const agents = d.clients.map(c => c.name + " " + num(c.chats)).join(", ");
-  return div("row controls", left, agents ? el("span", "sub", "Chats by agent: " + agents) : null);
+function agents(d) {
+  return d.clients.length ? el("p", "sub", "Chats by agent: " + d.clients.map(c => c.name + " " + num(c.chats)).join(", ")) : null;
 }
 
 // ---------- dollars ----------
@@ -807,22 +1035,14 @@ function tiles(d) {
     tile("Results sent to the model", size(t.bytes), t.calls ? size(Math.round(t.bytes / t.calls)) + " per call on average" : ""),
     tile("Not approved", num(t.denied), pct(t.denied, t.calls) + " of calls didn't run"),
     rtkSeen(d) ? tile("rtk rewrote", pct(d.rtk.rewritten, d.rtk.rewritten + d.rtk.passed), "of shell commands, saving " + tokens(d.rtk.saved_tokens) + " tokens")
-      : (one ? [one] : d.people).some(p => p.rtk_report) ? tile("rtk rewrote", "None", ["shell commands in the ", lastWords(d)])
+      : (one ? [one] : d.people).some(p => p.rtk_report) ? tile("rtk rewrote", "None", ["shell commands ", ...during(d)])
       : tile("rtk rewrote", "No reports", "from " + (one ? one.name : "any teammate") + " yet"));
 }
 
 // ---------- charts ----------
 
-// The time a range covers now: 24 whole hours, or local days up to tonight. The page works
-// it out, because only it knows the viewer's midnights.
-const hourEnd = t => (Math.floor(t / HOUR) + 1) * HOUR;
-function midnight(t, days = 0) {
-  const d = new Date(t);
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + days).getTime();
-}
-const spanOf = (r, now) => r === "24h" ? [hourEnd(now) - DAY, hourEnd(now)] : [midnight(now, r === "7d" ? -6 : -29), midnight(now, 1)];
 // The time a report is about. An answer from a plugin older than 0.5.0 doesn't say.
-const windowOf = d => d.window ? [d.window.from * 1000, d.window.to * 1000] : spanOf(d.range, ms(d.now));
+const windowOf = d => d.window ? [d.window.from * 1000, d.window.to * 1000] : liveEnds(d.win.span, ms(d.now));
 // The zoomed time inside the range, or null for the whole range.
 function zoomOf(d) {
   if (!zoom) return null;
@@ -982,7 +1202,7 @@ function barChart(d, o) {
   let from = -1, x0 = 0, dragged = false;
   area.addEventListener("pointerdown", e => {
     if (e.button) return;
-    from = over(e); x0 = e.clientX; dragged = false;
+    from = over(e); x0 = e.clientX; dragged = false; dragging = true;
     try { area.setPointerCapture(e.pointerId); } catch (err) {}
     go(from, "pointer");
   });
@@ -1000,8 +1220,9 @@ function barChart(d, o) {
   });
   const drop = (e, ok) => {
     const f = from, i = over(e), zooms = ok && dragged && f >= 0;
-    from = -1; dragged = false; brush.hidden = true;
+    from = -1; dragged = dragging = false; brush.hidden = true;
     if (zooms) zoomTo(bars[Math.min(f, i)].start, bars[Math.max(f, i)].end);
+    else if (pending) redraw();
   };
   area.addEventListener("pointerup", e => drop(e, true));
   area.addEventListener("pointercancel", e => drop(e, false));
@@ -1066,14 +1287,14 @@ function savedChart(d) {
   else {
     // An older plugin's day bars start at midnight in one UTC offset. Placing them by their
     // noon keeps each on its own day when the clocks change within the range.
-    const noon = d.range === "24h" ? 0 : 12 * 3600;
+    const noon = d.win.span === "day" ? 0 : 12 * 3600;
     fold(bars, d.saved.bars.map(b => [(typeof b.start === "string" ? ms(b.start) / 1000 : b.start) + noon, b.rtk_tokens, b.ctx_tokens]), 2);
   }
   if (!savedOf(d) && !d.people.some(reports)) return null;
   const title = about("saved per " + unit,
     rates ? "Counts each token once, at Fair Share's average price for new input, like the low number in the Saved tile. Point at a bar for the tokens."
       : "Tokens rtk and context-mode kept out of requests, by their own count.", rates ? null : needPrices);
-  if (!savedOf(d)) return div("panel", div("head", titled("h2", "Saved per " + unit, title)), el("p", "sub", "Nothing saved in the ", lastWords(d), "."));
+  if (!savedOf(d)) return div("panel", div("head", titled("h2", "Saved per " + unit, title)), el("p", "sub", "Nothing saved ", ...during(d), "."));
   const series = [{ id: "rtk", name: "rtk", color: "var(--s3)" }, { id: "context-mode", name: "context-mode", color: "var(--s4)" }];
   const exact = v => v >= 1e6 ? +(v / 1e6).toFixed(2) + "M" : v >= 1e3 ? +(v / 1e3).toFixed(2) + "K" : num(v);
   return div("panel", div("head", titled("h2", "Saved per " + unit, title), div("row", ...zoomNote(d, "saved"))),
@@ -1324,7 +1545,7 @@ function rtkPanel(d) {
     silent.length ? "No reports from " + silent.map(p => p.name).join(", ") + "." : null, ...(silent.length || !reporting.length ? [whySetup, setupSteps()] : []));
   if (query && !d.rtk.programs.some(p => hit(p.name))) return null;
   if (!rtkSeen(d)) {
-    return div("panel", div("head", titled("h2", "rtk", why)), el("p", "sub", ...(reporting.length ? ["No rtk reports in the ", lastWords(d), "."] : ["No rtk reports yet."])));
+    return div("panel", div("head", titled("h2", "rtk", why)), el("p", "sub", ...(reporting.length ? ["No rtk reports ", ...during(d), "."] : ["No rtk reports yet."])));
   }
   const r = d.rtk, all = r.rewritten + r.passed;
   return div("panel", div("head", titled("h2", "rtk", why), el("span", "sub", "Shell commands rtk rewrote on teammates' computers")),
@@ -1377,7 +1598,7 @@ function foot(d) {
   if (h.dropped) bits.push(" " + num(h.dropped) + " went uncounted while the plugin was busy.");
   if (h.failed) bits.push(" " + num(h.failed) + " couldn't be read", ...(h.last_error ? [", most recently", ...(h.last_error_at ? [" at ", moment(h.last_error_at, brief, "The last request it couldn't read")] : []), ": " + h.last_error] : []), ".");
   if (h.save_error) bits.push(...(h.save_error_at ? [" Saving the usage file has failed since ", moment(h.save_error_at, brief, "The first save that failed")] : [" Saving the usage file failed"]), ": " + h.save_error + ".");
-  bits.push(" Keeps everything in " + h.data_file, ...(d.data_since ? [", starting ", moment(d.data_since, day, "The plugin began to count")] : []), ". This page shows up to 30 days.");
+  bits.push(" Keeps everything in " + h.data_file, ...(d.data_since ? [", starting ", moment(d.data_since, day, "The plugin began to count")] : []), ".");
   return el("p", "foot", ...bits);
 }
 if (findKey()) { recall(); show(true); }

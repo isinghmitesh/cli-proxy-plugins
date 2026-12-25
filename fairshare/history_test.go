@@ -117,6 +117,7 @@ func checkWindow(t *testing.T, what string, w windowReport, p *personHistory, ev
 			t.Errorf("%s, step %d: the limits counted $%v and $%v, want $%v and $%v", what, i, p.Used5h[i], p.Used7d[i], used5h, used7d)
 		}
 	}
+	checkPeaks(t, what, w, p, evs)
 	models, requests := 0.0, 0
 	for i, m := range p.ByModel {
 		models, requests = models+m.Cost, requests+m.Requests
@@ -133,6 +134,56 @@ func checkWindow(t *testing.T, what string, w windowReport, p *personHistory, ev
 		}
 	} else if first > 0 && 2*from-to >= first+1000 {
 		t.Errorf("%s: the window before is missing", what)
+	}
+}
+
+// checkPeaks compares the highest amounts with what the limits counted after
+// each request, and with what still counted when the window and each step began.
+func checkPeaks(t *testing.T, what string, w windowReport, p *personHistory, evs []event) {
+	t.Helper()
+	from, step, last := w.From*1000, w.Step*1000, min(w.To*1000-1, time.Now().UnixMilli())
+	counted := func(at int64, span time.Duration) (cost float64) {
+		for _, e := range evs {
+			if e.T > at-span.Milliseconds() && e.T <= at {
+				cost += e.Cost
+			}
+		}
+		return cost
+	}
+	moments := []int64{from}
+	for _, e := range evs {
+		if e.T > from && e.T <= last {
+			moments = append(moments, e.T)
+		}
+	}
+	slices.Sort(moments)
+	most5h := make([]float64, len(p.Most5h))
+	for i := range most5h {
+		most5h[i] = counted(min(from+int64(i)*step, last), window5h)
+	}
+	for span, got := range map[time.Duration]*[2]float64{window5h: p.Peak5h, window7d: p.Peak7d} {
+		var peak float64
+		peakAt := from
+		for _, at := range moments {
+			v := counted(at, span)
+			if v > peak+1e-6 {
+				peak, peakAt = v, at
+			}
+			if i := (at - from) / step; span == window5h {
+				most5h[i] = max(most5h[i], v)
+			}
+		}
+		if !near(got[1], peak) || int64(got[0]) != peakAt/1000 {
+			t.Errorf("%s: the %v limit counted $%v at %v, want $%v at %d", what, span, got[1], int64(got[0]), peak, peakAt/1000)
+		}
+	}
+	if len(p.Most5h) != len(p.Used5h) {
+		t.Fatalf("%s: %d highest amounts for %d steps", what, len(p.Most5h), len(p.Used5h))
+	}
+	for i, want := range most5h {
+		if !near(p.Most5h[i], want) {
+			t.Errorf("%s, step %d: at most $%v, want $%v", what, i, p.Most5h[i], want)
+		}
 	}
 }
 
@@ -271,6 +322,30 @@ func TestHistoryEdges(t *testing.T) {
 	}
 }
 
+// Someone at the limit between two full hours only. The steps of a week end on
+// the hour, where the limit counts less.
+func TestHistoryPeakBetweenSteps(t *testing.T) {
+	setup(t, "")
+	from := time.Now().Add(-20*window24h).Unix() / 3600 * 3600
+	at := func(d time.Duration, cost float64) event {
+		return event{T: from*1000 + d.Milliseconds(), User: "alice", Model: "m", Cost: cost}
+	}
+	noon := 60 * time.Hour
+	record(t, at(-time.Hour, 0.5), at(noon-4*time.Hour-40*time.Minute, 0.75), at(noon+10*time.Minute+1500*time.Millisecond, 0.25), at(noon+30*time.Minute, 0))
+	p := team(t, from, from+7*86400).People[0]
+	if p.Used5h[59] != 0.75 || p.Used5h[60] != 0.25 || p.Most5h[60] != 1 || *p.Peak5h != [2]float64{float64(from + 60*3600 + 601), 1} {
+		t.Errorf("$%v and $%v on the hour, at most $%v, the peak is %v", p.Used5h[59], p.Used5h[60], p.Most5h[60], *p.Peak5h)
+	}
+	if want := [2]float64{float64(from + 60*3600 + 601), 1.5}; *p.Peak7d != want {
+		t.Errorf("the 7-day peak is %v, want %v", *p.Peak7d, want)
+	}
+	// What was used before the window can be its peak.
+	p = team(t, from, from+3600).People[0]
+	if want := [2]float64{float64(from), 0.5}; *p.Peak5h != want || p.Most5h[0] != 0.5 {
+		t.Errorf("a quiet window has its peak at %v and at most %v, want %v", *p.Peak5h, p.Most5h, want)
+	}
+}
+
 // Windows run from local midnight to local midnight. Their steps sit on local
 // hours, in half-hour zones too, and a day with a clock change has all of its
 // 23 or 25 hours.
@@ -398,6 +473,9 @@ func TestHistoryOfANameUsedAgain(t *testing.T) {
 		step := func(at int64) int { return int((at/1000 - from) / 3600) }
 		if i := step(added); p.Used7d[i-1] != 2 || p.Used7d[i] != 8 || p.Used5h[i] != 8 || p.Used7d[len(p.Used7d)-1] != 24 {
 			t.Errorf("%s, the 7-day limit counted %v", when, p.Used7d)
+		}
+		if want := [2]float64{float64(ago(time.Hour) / 1000), 24}; *p.Peak7d != want || p.Peak5h[1] != 16 || p.Most5h[step(added)] != 8 {
+			t.Errorf("%s, the peaks are %v and %v, want %v and $16", when, *p.Peak7d, *p.Peak5h, want)
 		}
 		me, raw := askOwn(t, "fairshare:alice", windowQuery(from-12*86400, now.Unix()+60).Encode())
 		if mine := me.People[0]; mine.Cost != 24 || mine.Requests != 2 || me.Since != (added+1)/1000 || mine.Since != me.Since || mine.Before != nil || strings.Contains(raw, "old-model") {
@@ -555,7 +633,7 @@ func TestHistoryWithoutSQLite(t *testing.T) {
 	for _, hours := range []int64{5, 24, 6 * 24} {
 		w := team(t, now.Unix()-hours*3600, now.Unix()+60)
 		p := personIn(w.People, "alice")
-		if p == nil || p.Used7d != nil || w.Since != mine[0].T/1000 || personIn(w.People, "hugo") == nil {
+		if p == nil || p.Used7d != nil || p.Peak7d != nil || p.Peak5h[1] != 1.25 || w.Since != mine[0].T/1000 || personIn(w.People, "hugo") == nil {
 			t.Fatalf("%d hours: %+v", hours, w)
 		}
 		p.Used7d = make([]float64, len(p.Used5h))

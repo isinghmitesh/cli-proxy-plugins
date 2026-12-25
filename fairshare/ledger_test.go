@@ -257,8 +257,8 @@ func TestLedgerWithoutHourColumn(t *testing.T) {
 	if cost, n := l.spend("alice", window7d, now); cost != 3 || n != 2 {
 		t.Errorf("the limits count %d requests and $%v, want 2 and $3", n, cost)
 	}
-	h := historyRead{window: window{first.T, first.T + 1}, end: first.T + 1, width: 600_000, lead: 1008, steps: 1, everyone: true, file: l.file, hour: l.hour,
-		costs: map[string]*stepCosts{}, models: map[string]map[string]modelUse{}, previous: map[string]bucket{}}
+	h := historyRead{window: window{first.T, first.T + 1}, end: first.T + 1, width: 600_000, steps: 1, everyone: true, file: l.file, hour: l.hour,
+		costs: map[string]*personCosts{}, models: map[string]map[string]modelUse{}, previous: map[string]bucket{}}
 	h.start = first.T - window7d.Milliseconds()
 	if failed := h.read(); failed != nil || h.models["alice"]["m"].cost != 1 {
 		t.Errorf("history: %+v from %+v", failed, h.models)

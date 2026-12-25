@@ -144,7 +144,6 @@ type historyRead struct {
 	start int64 // 7 days before the window, which the 7-day limit looks back on
 	end   int64 // the window's, or now if that is earlier
 	width int64 // of a step, in milliseconds
-	lead  int   // steps before the window
 	steps int   // steps in it. The last one can be cut short
 
 	everyone bool  // only for the management route
@@ -158,17 +157,9 @@ type historyRead struct {
 	first  map[string]int64 // when the first request under each name finished
 	events map[string][]event
 
-	costs    map[string]*stepCosts // by name, and by earlier name
+	costs    map[string]*personCosts
 	models   map[string]map[string]modelUse
 	previous map[string]bucket // the window before
-}
-
-// stepCosts adds up the requests under one name for each step from 7 days
-// before the window on.
-type stepCosts struct {
-	cost           []float64
-	requests       []int
-	last5h, last7d float64 // what the limits count at historyRead.end
 }
 
 // startRead needs st locked.
@@ -184,9 +175,8 @@ func startRead(q url.Values) (*historyRead, *historyError) {
 	}
 	h := &historyRead{window: w, now: now, start: w.from - window7d.Milliseconds(), end: min(w.to, now.UnixMilli()+1), width: w.step().Milliseconds(),
 		cfg: st.cfg, hour: l.hour, since: l.since, added: maps.Clone(l.added), first: map[string]int64{},
-		costs: map[string]*stepCosts{}, models: map[string]map[string]modelUse{}, previous: map[string]bucket{}}
+		costs: map[string]*personCosts{}, models: map[string]map[string]modelUse{}, previous: map[string]bucket{}}
 	h.steps = int((w.to - w.from + h.width - 1) / h.width)
-	h.lead = int(window7d.Milliseconds() / h.width)
 	if l.db != nil {
 		h.file = l.file
 	} else if w.from < now.Add(-window7d).UnixMilli() {
@@ -291,16 +281,16 @@ func (h *historyRead) read() *historyError {
 	return nil
 }
 
-// fromFile lets SQL add up the requests, so a month of them never gets here.
+// fromFile gets the requests one by one, in the order of their times, because
+// a limit can be at its highest after any of them. It keeps the last 7 days of
+// them at most. SQL adds up the rest.
 func (h *historyRead) fromFile(db *sqliteDB) error {
 	only, onlyArgs := "", []any(nil)
 	if !h.everyone {
 		only, onlyArgs = " AND person = ? AND at > ?", []any{h.me.Name, h.added[h.me.Name]}
 	}
-	name, nameArgs := h.nameSQL()
-	err := db.query("SELECT "+name+", (at - ?) / ?, (at >= ?) + (at >= ?), total(cost), count(*) FROM requests WHERE at >= ? AND at < ?"+only+" GROUP BY 1, 2, 3",
-		func(r sqliteRow) { h.addStep(r.text(0), r.int(1), r.int(2), r.float(3), int(r.int(4))) },
-		slices.Concat(nameArgs, []any{h.start, h.width, h.end - window7d.Milliseconds(), h.end - window5h.Milliseconds(), h.start, h.end}, onlyArgs)...)
+	err := db.query("SELECT person, at, cost FROM requests WHERE at >= ? AND at < ?"+only+" ORDER BY at",
+		func(r sqliteRow) { h.addRequest(r.text(0), r.int(1), r.float(2)) }, slices.Concat([]any{h.start, h.end}, onlyArgs)...)
 	if err != nil {
 		return err
 	}
@@ -316,34 +306,16 @@ func (h *historyRead) fromFile(db *sqliteDB) error {
 		slices.Concat([]any{h.before(), h.from}, onlyArgs)...)
 }
 
-// nameSQL is the name a request counts under for the limits, with its
-// arguments: the earlier name for one from before the name was last added.
-func (h *historyRead) nameSQL() (sql string, args []any) {
-	for name, at := range h.added {
-		if first := h.first[name]; h.everyone && first > 0 && first <= at && h.start < at && at < h.end {
-			sql += " WHEN person = ? AND at <= ? THEN person || ' '"
-			args = append(args, name, at)
-		}
-	}
-	if sql == "" {
-		return "person", nil
-	}
-	return "CASE" + sql + " ELSE person END", args
-}
-
 // fromMemory is fromFile without a SQLite library.
 func (h *historyRead) fromMemory() {
-	for name, evs := range h.events {
-		person := currentName(name)
-		for _, e := range evs {
+	people := map[string]bool{}
+	for name := range h.events {
+		people[currentName(name)] = true
+	}
+	for person := range people {
+		for _, e := range slices.Concat(h.events[earlier(person)], h.events[person]) {
 			if e.T >= h.start && e.T < h.end {
-				limits := int64(0)
-				for _, span := range []time.Duration{window7d, window5h} {
-					if e.T >= h.end-span.Milliseconds() {
-						limits++
-					}
-				}
-				h.addStep(name, (e.T-h.start)/h.width, limits, e.Cost, 1)
+				h.addRequest(person, e.T, e.Cost)
 			}
 			if e.T >= h.from && e.T < h.end {
 				h.addModel(person, e.Model, modelUse{cost: e.Cost, requests: 1, read: e.CR, write: e.CW, write1h: e.CW1h})
@@ -352,24 +324,6 @@ func (h *historyRead) fromMemory() {
 				h.addPrevious(person, e.Cost, 1)
 			}
 		}
-	}
-}
-
-// addStep adds requests in one step. limits is how many of the two limits count
-// them at the end: none, the 7-day limit, or both.
-func (h *historyRead) addStep(name string, step, limits int64, cost float64, requests int) {
-	c := h.costs[name]
-	if c == nil {
-		c = &stepCosts{cost: make([]float64, h.lead+h.steps), requests: make([]int, h.lead+h.steps)}
-		h.costs[name] = c
-	}
-	c.cost[step] += cost
-	c.requests[step] += requests
-	if limits >= 1 {
-		c.last7d += cost
-	}
-	if limits == 2 {
-		c.last5h += cost
 	}
 }
 
@@ -389,6 +343,126 @@ func (h *historyRead) addModel(person, model string, u modelUse) {
 func (h *historyRead) addPrevious(person string, cost float64, requests int) {
 	b := h.previous[person]
 	h.previous[person] = bucket{b.Cost + cost, b.Requests + requests}
+}
+
+// ---------- what the limits counted ----------
+
+// personCosts adds up one person's requests, which come in the order of their
+// times, and follows what the two limits count meanwhile.
+type personCosts struct {
+	cost     []float64 // of each step
+	requests []int
+	begun    int     // steps that have started
+	added    int64   // when the name was last added. From then on the limits don't count what is older
+	recent   []spent // what the 7-day limit can still count
+	h5, d7   limitCount
+}
+
+type spent struct {
+	at   int64
+	cost float64
+}
+
+// limitCount is what one limit counts.
+type limitCount struct {
+	span   int64
+	oldest int // the first of personCosts.recent that counts
+	sum    float64
+	used   []float64 // at the end of each step
+	most   []float64 // the highest inside each step
+	peak   float64   // the highest in the window
+	peakAt int64
+}
+
+func (h *historyRead) newCosts(person string) *personCosts {
+	limit := func(span time.Duration) limitCount {
+		return limitCount{span: span.Milliseconds(), used: make([]float64, h.steps), most: make([]float64, h.steps), peakAt: h.from}
+	}
+	return &personCosts{cost: make([]float64, h.steps), requests: make([]int, h.steps), added: h.added[person], h5: limit(window5h), d7: limit(window7d)}
+}
+
+func (h *historyRead) addRequest(person string, at int64, cost float64) {
+	c := h.costs[person]
+	if c == nil {
+		c = h.newCosts(person)
+		h.costs[person] = c
+	}
+	h.moveTo(c, at)
+	c.recent = append(c.recent, spent{at, cost})
+	for _, l := range []*limitCount{&c.h5, &c.d7} {
+		l.moveTo(c, at)
+		l.sum += cost
+		l.see(c.begun-1, at)
+	}
+	if at >= h.from {
+		c.cost[c.begun-1] += cost
+		c.requests[c.begun-1]++
+	}
+	// Forget what no limit counts any more, a lot at once.
+	if old := c.d7.oldest; old > 1000 && old > len(c.recent)/2 {
+		c.recent = c.recent[:copy(c.recent, c.recent[old:])]
+		c.h5.oldest -= old
+		c.d7.oldest = 0
+	}
+}
+
+// moveTo ends the steps that are over at that time and starts the next ones. A
+// step starts with what still counts from before it.
+func (h *historyRead) moveTo(c *personCosts, at int64) {
+	for ; c.begun < h.steps && h.from+int64(c.begun)*h.width <= at; c.begun++ {
+		start := h.from + int64(c.begun)*h.width
+		for _, l := range []*limitCount{&c.h5, &c.d7} {
+			if c.begun > 0 {
+				l.moveTo(c, start-1)
+				l.used[c.begun-1] = l.sum
+			}
+			l.moveTo(c, start)
+			l.see(c.begun, start)
+		}
+	}
+}
+
+// finish ends the last step at h.end. Steps after now repeat what the limits
+// count now.
+func (h *historyRead) finish(c *personCosts) {
+	h.moveTo(c, h.end-1)
+	for _, l := range []*limitCount{&c.h5, &c.d7} {
+		l.moveTo(c, h.end-1)
+		l.used[c.begun-1] = l.sum
+		for i := c.begun; i < h.steps; i++ {
+			l.used[i], l.most[i] = l.sum, l.sum
+		}
+	}
+}
+
+// moveTo drops what the limit doesn't count any more at that time.
+func (l *limitCount) moveTo(c *personCosts, at int64) {
+	until := at - l.span
+	if at > c.added {
+		until = max(until, c.added)
+	}
+	for ; l.oldest < len(c.recent) && c.recent[l.oldest].at <= until; l.oldest++ {
+		l.sum -= c.recent[l.oldest].cost
+	}
+	if l.oldest == len(c.recent) {
+		l.sum = 0 // without what rounding left over
+	}
+}
+
+// see compares the sum with the highest so far. step is -1 before the window.
+func (l *limitCount) see(step int, at int64) {
+	if step < 0 {
+		return
+	}
+	l.most[step] = max(l.most[step], l.sum)
+	if l.sum > l.peak+1e-9 { // more than rounding leaves over
+		l.peak, l.peakAt = l.sum, at
+	}
+}
+
+// highest is the peak as the page gets it: unix seconds and dollars.
+func (l *limitCount) highest() *[2]float64 {
+	return &[2]float64{float64(l.peakAt / 1000), round4(l.peak)}
 }
 
 // ---------- answers ----------
@@ -430,6 +504,9 @@ type personHistory struct {
 	RequestsByStep []int          `json:"requests_by_step"`
 	Used5h         []float64      `json:"used_5h"`
 	Used7d         []float64      `json:"used_7d,omitempty"` // absent without a SQLite library
+	Most5h         []float64      `json:"most_5h"`           // the highest inside each step
+	Peak5h         *[2]float64    `json:"peak_5h"`           // when the limit counted the most, and how much
+	Peak7d         *[2]float64    `json:"peak_7d,omitempty"` // as used_7d
 }
 
 type modelHistory struct {
@@ -451,13 +528,8 @@ func teamHistory(q url.Values) (*teamWindow, *historyError) {
 	for i, u := range h.cfg.users {
 		order[u.Name] = i
 	}
-	seen := map[string]bool{}
 	people := []personHistory{}
 	for name := range h.costs {
-		if name = currentName(name); seen[name] {
-			continue
-		}
-		seen[name] = true
 		i, listed := order[name]
 		if !listed {
 			people = append(people, h.person(name, nil))
@@ -513,14 +585,12 @@ func (h *historyRead) report(since int64, people []personHistory) windowReport {
 func (h *historyRead) person(name string, u *user) personHistory {
 	c := h.costs[name]
 	if c == nil {
-		c = &stepCosts{cost: make([]float64, h.lead+h.steps), requests: make([]int, h.lead+h.steps)}
+		c = h.newCosts(name)
 	}
+	h.finish(c)
 	p := personHistory{Name: name, Since: h.first[name] / 1000, CachingSaved: round4(cachingSaved(h.cfg, h.models[name])),
-		ByModel: []modelHistory{}, CostsByStep: c.cost[h.lead:], RequestsByStep: c.requests[h.lead:]}
-	p.Used5h, p.Used7d = h.used(c)
-	if old := h.costs[earlier(name)]; old != nil {
-		h.addEarlier(&p, old)
-	}
+		ByModel: []modelHistory{}, CostsByStep: c.cost, RequestsByStep: c.requests,
+		Used5h: c.h5.used, Used7d: c.d7.used, Most5h: c.h5.most, Peak5h: c.h5.highest(), Peak7d: c.d7.highest()}
 	for i, cost := range p.CostsByStep {
 		p.Cost += cost
 		p.Requests += p.RequestsByStep[i]
@@ -539,50 +609,15 @@ func (h *historyRead) person(name string, u *user) personHistory {
 		p.Listed, p.Limit5h, p.Limit7d = true, &u.Limit5h, &u.Limit7d
 	}
 	if h.file == "" {
-		p.Used7d = nil
+		p.Used7d, p.Peak7d = nil, nil
 	}
 	p.Cost = round4(p.Cost)
-	for _, dollars := range [][]float64{p.CostsByStep, p.Used5h, p.Used7d} {
+	for _, dollars := range [][]float64{p.CostsByStep, p.Used5h, p.Used7d, p.Most5h} {
 		for i := range dollars {
 			dollars[i] = round4(dollars[i])
 		}
 	}
 	return p
-}
-
-// addEarlier adds what someone else did under the name before it was last
-// added. From then on the limits don't count it.
-func (h *historyRead) addEarlier(p *personHistory, old *stepCosts) {
-	used5h, used7d := h.used(old)
-	for i := range p.CostsByStep {
-		p.CostsByStep[i] += old.cost[h.lead+i]
-		p.RequestsByStep[i] += old.requests[h.lead+i]
-		if h.endOf(i) <= h.added[p.Name] {
-			p.Used5h[i] += used5h[i]
-			p.Used7d[i] += used7d[i]
-		}
-	}
-}
-
-// endOf is when a step of the window ends: at h.end if it isn't over by then.
-func (h *historyRead) endOf(step int) int64 { return min(h.from+int64(step+1)*h.width, h.end) }
-
-// used is what each limit counted at the end of each step.
-func (h *historyRead) used(c *stepCosts) (used5h, used7d []float64) {
-	sums := make([]float64, len(c.cost)+1)
-	for i, cost := range c.cost {
-		sums[i+1] = sums[i] + cost
-	}
-	used5h, used7d = make([]float64, h.steps), make([]float64, h.steps)
-	short := int(window5h.Milliseconds() / h.width)
-	for i := range h.steps {
-		// Steps are too coarse for an end inside one.
-		if used5h[i], used7d[i] = c.last5h, c.last7d; h.endOf(i) == h.from+int64(i+1)*h.width {
-			n := h.lead + i + 1
-			used5h[i], used7d[i] = sums[n]-sums[n-short], sums[n]-sums[n-h.lead]
-		}
-	}
-	return used5h, used7d
 }
 
 func round4(v float64) float64 {

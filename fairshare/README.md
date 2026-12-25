@@ -282,19 +282,21 @@ Each report includes `by_model`, the person's `cost_7d` and `requests_7d` for ea
 
 ### History
 
-`from` and `to` are Unix seconds, at most 32 days apart. A request counts from `from` up to but not including `to`. `to` may be in the future.
+`from` and `to` are Unix seconds, at most 32 days apart. A request counts from `from` up to but not including `to`. `to` may be in the future. Buckets after `now` have no cost and no requests, and their `used_5h`, `used_7d` and `most_5h` repeat what the limits count at `now`.
 
 The answer repeats `from` and `to`, and has `now`, `since` (the first request) and `step`, the length of a bucket in seconds: 600 for up to 6 hours, 900 for up to 2 days and 3600 beyond that. Buckets start at `from`. `people` has an entry for each person with a request in the window or in the 7 days before it, with:
 
 - `cost`, `requests`, `caching_saved` and `by_model` for the window.
 - `costs_by_step` and `requests_by_step`, one value for each bucket.
 - `used_5h` and `used_7d`, what each limit counted at the end of each bucket. `used_7d` is absent without a SQLite library.
+- `most_5h`, the most the 5-hour limit counted at any moment inside each bucket.
+- `peak_5h` and `peak_7d`, the most each limit counted at any moment of the window, as `[unix seconds, dollars]`. The time is that of the request that brought it there, or `from` if it was highest when the window began. `peak_7d` is absent without a SQLite library.
 - `limit_5h` and `limit_7d`, the limits of today. Someone who isn't on the list has `listed: false` and no limits. Requests by keys that aren't on the list have an empty `name`.
 - `before`, the cost and requests of the same length of time just before the window. It is absent if that time wasn't recorded in full.
 
 Admins also get `order` for each person, and `before` and `complete_since` for the team. A teammate gets one entry, their own. Without a SQLite library, a window can't start more than 7 days ago.
 
-Errors are JSON with an `error` sentence: HTTP 400 for a bad window and 503 when the database can't be read. A teammate's error comes with HTTP 200, because the core sets the status of a model list.
+Errors are JSON with an `error` sentence: HTTP 400 for a bad window, which includes one that starts in the future, and 503 when the database can't be read, while the plugin stops, or when 8 reads by the same person are waiting already. All admins count as one person there. A teammate's error comes with HTTP 200, because the core sets the status of a model list.
 
 ### Team-wide fields
 

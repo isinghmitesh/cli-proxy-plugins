@@ -4,9 +4,9 @@
     {
       "id": "fairshare",
       "name": "Fair Share",
-      "description": "Gives each teammate their own API key, with dollar, running-request, per-minute and model limits, plus a Fable switch and Fable budget on top of the pooled accounts. Includes a usage page and one-command agent setup for Mac, Linux and Windows.",
+      "description": "Gives each teammate their own API key, with dollar, running-request, per-minute and model limits, plus a Fable switch and Fable budget on top of the pooled accounts. Includes a usage page that goes back to any day, week or month, and one-command agent setup for Mac, Linux and Windows.",
       "author": "isinghmitesh",
-      "version": "0.19.0",
+      "version": "0.20.0",
       "repository": "https://github.com/isinghmitesh/cli-proxy-plugins",
       "logo": "https://raw.githubusercontent.com/isinghmitesh/cli-proxy-plugins/main/fairshare/logo.svg",
       "homepage": "https://github.com/isinghmitesh/cli-proxy-plugins/tree/main/fairshare",
@@ -22,36 +22,74 @@
           {
             "goos": "darwin",
             "goarch": "arm64",
-            "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/fairshare-v0.19.0/fairshare_0.19.0_darwin_arm64.zip",
-            "sha256": "e9cc1e5b53e1c27709375fdc58cff28057dfdcdbbe428808f509cb48a4233493"
+            "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/fairshare-v0.20.0/fairshare_0.20.0_darwin_arm64.zip",
+            "sha256": "5211e9e59fb412dca11dd2f2a26b98aa3b528fb951911d90e6fc99fbc3a3e1c8"
           },
           {
             "goos": "linux",
             "goarch": "amd64",
-            "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/fairshare-v0.19.0/fairshare_0.19.0_linux_amd64.zip",
-            "sha256": "92322a0d3c88f2469d880f9eb4f27ec7d15619b56d342bad28599411e3e35071"
+            "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/fairshare-v0.20.0/fairshare_0.20.0_linux_amd64.zip",
+            "sha256": "e95b0ca2197b6f8957bb4b2fe23d32a814421effb9e4e39ae3c7a532dc7b9e4b"
           },
           {
             "goos": "linux",
             "goarch": "arm64",
-            "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/fairshare-v0.19.0/fairshare_0.19.0_linux_arm64.zip",
-            "sha256": "de44d2c0c885c129de864aa60db125067bc63b6e21b3271e5aea3b2fec2b475c"
+            "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/fairshare-v0.20.0/fairshare_0.20.0_linux_arm64.zip",
+            "sha256": "9f7dfeb8b03fa1702b36a837b4c8b85a840f55146982f9e46325e410b26156c0"
           },
           {
             "goos": "windows",
             "goarch": "amd64",
-            "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/fairshare-v0.19.0/fairshare_0.19.0_windows_amd64.zip",
-            "sha256": "7683ee70263f3d0a26a4baf3c7a725694d439f228c2d38752146a0897eb0e8a4"
+            "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/fairshare-v0.20.0/fairshare_0.20.0_windows_amd64.zip",
+            "sha256": "e69b6d5b4ed4429b849f13f0a9c9912c24967ad192389a340420751cf635351c"
           },
           {
             "goos": "windows",
             "goarch": "arm64",
-            "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/fairshare-v0.19.0/fairshare_0.19.0_windows_arm64.zip",
-            "sha256": "ec5b169e78e3e64a8565242beb3d2336c285784ef18fefdd81f7609a02fb2452"
+            "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/fairshare-v0.20.0/fairshare_0.20.0_windows_arm64.zip",
+            "sha256": "3513e8fcf77a1b20e9deb09b568702038807ea4bee48b624834a92ebf659f662"
           }
         ]
       },
       "versions": [
+        {
+          "version": "0.19.0",
+          "install": {
+            "type": "direct",
+            "artifacts": [
+              {
+                "goos": "darwin",
+                "goarch": "arm64",
+                "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/fairshare-v0.19.0/fairshare_0.19.0_darwin_arm64.zip",
+                "sha256": "e9cc1e5b53e1c27709375fdc58cff28057dfdcdbbe428808f509cb48a4233493"
+              },
+              {
+                "goos": "linux",
+                "goarch": "amd64",
+                "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/fairshare-v0.19.0/fairshare_0.19.0_linux_amd64.zip",
+                "sha256": "92322a0d3c88f2469d880f9eb4f27ec7d15619b56d342bad28599411e3e35071"
+              },
+              {
+                "goos": "linux",
+                "goarch": "arm64",
+                "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/fairshare-v0.19.0/fairshare_0.19.0_linux_arm64.zip",
+                "sha256": "de44d2c0c885c129de864aa60db125067bc63b6e21b3271e5aea3b2fec2b475c"
+              },
+              {
+                "goos": "windows",
+                "goarch": "amd64",
+                "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/fairshare-v0.19.0/fairshare_0.19.0_windows_amd64.zip",
+                "sha256": "7683ee70263f3d0a26a4baf3c7a725694d439f228c2d38752146a0897eb0e8a4"
+              },
+              {
+                "goos": "windows",
+                "goarch": "arm64",
+                "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/fairshare-v0.19.0/fairshare_0.19.0_windows_arm64.zip",
+                "sha256": "ec5b169e78e3e64a8565242beb3d2336c285784ef18fefdd81f7609a02fb2452"
+              }
+            ]
+          }
+        },
         {
           "version": "0.18.0",
           "install": {

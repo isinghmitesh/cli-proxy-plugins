@@ -420,6 +420,35 @@ await test("banked resets: what to do with each, when, and where the charts show
   assert.match(pops(out.find("summary"))[0], /banked reset, which adds the most once this week is used up/);
 });
 
+await test("banked resets the plugin uses by itself: the plan, what holds it up, and the result", async () => {
+  const d = structuredClone(withResets);
+  d.rules.auto_use_resets = true;
+  const [[a, b], [, e]] = d.providers.map(p => p.places);
+  Object.assign(a.resets[0], { auto_at: at(1190) });
+  Object.assign(b.resets[0], { expires_at: at(9), auto_at: at(-1) });
+  Object.assign(e.resets[0], { auto_at: at(2 * 1440 - 10), auto_if: "gain" });
+  e.resets.push(reset("low", 8, { auto_at: at(-2), auto_if: "gain", auto_note: "Starting a new week would lose more quota than it adds" }));
+  d.auto_results = [
+    { at: at(-30), account: "a", label: "alex@example.com", provider: "claude", reset: "Full reset (Weekly + 5 hr)", outcome: "used" },
+    { at: at(-90), account: "gone", label: "old@example.com", provider: "codex", outcome: "lost", note: "Starting a new week would lose more quota than it adds" },
+  ];
+  const { out } = await loaded(d), panel = out.find("resets"), rows = panel.findAll(n => n.has("rs-row"));
+  const row = action => seen(rows.find(n => n.attrs["data-action"] === action));
+  assert.match(row("burn"), /Will be used automatically .*, in 19h 50m/);
+  assert.match(row("use"), /Will be used automatically .*, if it adds quota then/);
+  assert.match(row("scoped"), /Best Before is about to use it/);
+  assert.match(row("low"), /Not used automatically yet\. Starting a new week would lose more quota than it adds\./);
+  assert.match(pops(panel)[0], /Best Before uses a reset by itself in the last 10 minutes/);
+  const done = rows.filter(n => n.attrs["data-outcome"]).map(seen);
+  assert.equal(done.length, 2);
+  assert.match(done[0], /alex@example\.com Claude · Full reset .*Used automatically .*30m ago/);
+  assert.match(done[1], /old@example\.com.*Starting a new week would lose more quota than it adds\. Expired unused/);
+  // The last reset is used, and its result is all there is to show.
+  const only = structuredClone(ranking);
+  only.auto_results = d.auto_results;
+  assert.equal((await loaded(only)).out.find("resets").findAll(n => n.has("rs-row")).length, 2);
+});
+
 await test("after a refill the pace counts from it", async () => {
   const week = { ...win(20, 5080, null), pace_per_hour: 1.2, starts_at: at(-5000), refilled_at: at(-1000) };
   const { out } = await loaded({ ...ranking, providers: [{ provider: "claude", quota_supported: true, next: "r", places: [{ id: "r", label: "r@example.com", group: "ready", week, five_hour: win(1, 280), history: day(20, 1) }] }] });

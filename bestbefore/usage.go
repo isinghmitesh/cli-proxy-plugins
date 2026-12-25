@@ -31,6 +31,7 @@ type usageState struct {
 	failures int
 	err      string
 	next     time.Time // no check before this, also not for a click: the retry time, or when the provider said to come back
+	told     time.Time // only when the provider said to come back
 }
 
 func (a account) sameCredential(b account) bool {
@@ -135,18 +136,18 @@ func nextUsage(now time.Time) (next account, waiting int) {
 func pollUsage(ctx context.Context, s settings) {
 	for ctx.Err() == nil {
 		st.Lock()
+		expiring, reset, use := nextAutoUse(time.Now())
 		a, _ := nextUsage(time.Now())
 		st.Unlock()
-		if a.id != "" {
+		if use {
+			useReset(ctx, s, expiring, reset)
+		} else if a.id != "" {
 			reading, err := fetchUsage(ctx, s, a)
 			if ctx.Err() != nil {
 				return
 			}
 			st.Lock()
-			if current := st.snap.accounts[a.id]; current.sameCredential(a) && !current.disabled {
-				current.applyUsage(reading, err, time.Now(), s.usageRefresh)
-				st.snap.accounts[a.id] = current
-			}
+			keepUsage(s, a, reading, err)
 			st.Unlock()
 		}
 		select {
@@ -155,6 +156,19 @@ func pollUsage(ctx context.Context, s settings) {
 		case <-time.After(2 * time.Second):
 		}
 	}
+}
+
+// keepUsage applies a provider check to the account it was for, and returns
+// the account. ok is false when it was removed, replaced or disabled since.
+// The caller holds st.
+func keepUsage(s settings, a, reading account, err error) (current account, ok bool) {
+	current = st.snap.accounts[a.id]
+	if !current.sameCredential(a) || current.disabled {
+		return current, false
+	}
+	current.applyUsage(reading, err, time.Now(), s.usageRefresh)
+	st.snap.accounts[a.id] = current
+	return current, true
 }
 
 func (a *account) applyUsage(reading account, err error, now time.Time, interval time.Duration) {
@@ -175,7 +189,7 @@ func (a *account) applyUsage(reading account, err error, now time.Time, interval
 		a.resets = reading.resets
 		a.merge(reading)
 	}
-	a.usage.last, a.usage.next = now, next
+	a.usage.last, a.usage.next, a.usage.told = now, next, reading.usage.next
 }
 
 // fetchUsage asks an account's provider for its quota. The answer's usage.next
@@ -185,21 +199,14 @@ func fetchUsage(ctx context.Context, s settings, a account) (account, error) {
 		return account{}, errors.New("The core did not supply an auth_index")
 	}
 	url := claudeUsageURL
-	h := map[string]string{"Authorization": "Bearer $TOKEN$", "Content-Type": "application/json"}
 	switch a.provider {
 	case "claude":
-		h["anthropic-beta"] = "oauth-2025-04-20"
-		h["Accept"] = "application/json"
-		h["User-Agent"] = "claude-cli/2.1.280 (external, cli)"
 	case "codex":
 		url = codexUsageURL
-		h["User-Agent"] = "codex-tui/0.149.1 (Mac OS 26.5.2; arm64) iTerm.app/3.6.11 (codex-tui; 0.149.1)"
-		if a.accountID != "" {
-			h["Chatgpt-Account-Id"] = a.accountID
-		}
 	default:
 		return account{}, errors.New("Unsupported provider")
 	}
+	h := a.headers()
 	body, next, err := apiCall(ctx, s, a.authIndex, url, h)
 	if err != nil {
 		return account{usage: usageState{next: next}}, err
@@ -224,15 +231,38 @@ func fetchUsage(ctx context.Context, s settings, a account) (account, error) {
 	return reading, nil
 }
 
-// apiCall has the core send a GET to a provider with the account's token,
-// and returns the provider's answer. next is when a provider that answered
-// HTTP 429 allows another request, if it said so.
+// headers are what the account's provider expects on a request. The core puts
+// the token in.
+func (a account) headers() map[string]string {
+	h := map[string]string{"Authorization": "Bearer $TOKEN$", "Content-Type": "application/json"}
+	switch a.provider {
+	case "claude":
+		h["anthropic-beta"] = "oauth-2025-04-20"
+		h["Accept"] = "application/json"
+		h["User-Agent"] = "claude-cli/2.1.280 (external, cli)"
+	case "codex":
+		h["User-Agent"] = "codex-tui/0.149.1 (Mac OS 26.5.2; arm64) iTerm.app/3.6.11 (codex-tui; 0.149.1)"
+		if a.accountID != "" {
+			h["Chatgpt-Account-Id"] = a.accountID
+		}
+	}
+	return h
+}
+
+// apiCall has the core send a GET to a provider with the account's token.
 func apiCall(ctx context.Context, s settings, authIndex, url string, h map[string]string) (body []byte, next time.Time, err error) {
+	return apiSend(ctx, httpClient, s, map[string]any{"auth_index": authIndex, "method": "GET", "url": url, "header": h})
+}
+
+// apiSend has the core send a request to a provider, and returns the
+// provider's answer. next is when a provider that answered HTTP 429 allows
+// another request, if it said so.
+func apiSend(ctx context.Context, client *http.Client, s settings, call map[string]any) (body []byte, next time.Time, err error) {
 	key, err := s.managementKey()
 	if err != nil {
 		return nil, next, err
 	}
-	payload, err := json.Marshal(map[string]any{"auth_index": authIndex, "method": "GET", "url": url, "header": h})
+	payload, err := json.Marshal(call)
 	if err != nil {
 		return nil, next, err
 	}
@@ -242,7 +272,7 @@ func apiCall(ctx context.Context, s settings, authIndex, url string, h map[strin
 	}
 	req.Header.Set("Authorization", "Bearer "+key)
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := httpClient.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, next, errors.New("Could not reach the core's api-call route")
 	}

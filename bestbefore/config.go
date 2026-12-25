@@ -23,6 +23,7 @@ type Config struct {
 	Gate7d              *float64 `yaml:"gate_7d"`
 	TieHours            *float64 `yaml:"tie_hours"`
 	HistoryFile         string   `yaml:"history_file"`
+	AutoUseResets       bool     `yaml:"auto_use_resets"`
 }
 
 const (
@@ -50,6 +51,7 @@ type settings struct {
 	refresh      time.Duration
 	usageRefresh time.Duration
 	rules        rules
+	autoUse      bool   // use banked resets that are about to expire
 	historyFile  string // absolute; empty when the default needs a home folder the core doesn't have
 }
 
@@ -95,6 +97,9 @@ func parseConfig(raw []byte) (settings, error) {
 			return settings{}, fmt.Errorf("bestbefore config: usage_refresh_seconds must be 0 or between 60 and 86400")
 		}
 		s.usageRefresh = time.Duration(n) * time.Second
+	}
+	if s.autoUse = c.AutoUseResets; s.autoUse && s.usageRefresh == 0 {
+		return settings{}, fmt.Errorf("bestbefore config: auto_use_resets needs provider checks, so usage_refresh_seconds can't be 0")
 	}
 	if c.Gate5h != nil {
 		if *c.Gate5h <= 0 || *c.Gate5h > 100 {

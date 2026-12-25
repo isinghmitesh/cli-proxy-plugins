@@ -116,6 +116,7 @@ function page({ narrow = false, session = {}, local = {}, responses, at = Date.p
     get waits() { return waits.filter(w => w.ms <= 150).length; },
     // timers are all waits in ms, and expire ends those of 30 seconds.
     get timers() { return waits.map(w => w.ms); },
+    settle: () => { for (const w of waits.splice(0)) if (!w.ms) w.fn(); },
     expire: () => { for (const w of waits.filter(w => w.ms === 30000)) w.fn(); },
     // hint is what the tooltip of an element says, by pointing at it.
     hint: e => { on.pointerover({ target: e, pointerType: "mouse", clientX: 1, clientY: 1 }); const h = els["#hint"], said = h.hidden ? [] : h.children.map(c => c.textContent); on.scroll(); return said; },
@@ -1550,6 +1551,7 @@ await test("the person picker comes before the arrows, and after them on a phone
   const p = await open(full), bar = p.els["#time"].children;
   assert.deepEqual([bar[0].tagName, bar[1].className], ["select", "seg"]);
   assert(!/\.time select\{[^}]*margin-left:auto/.test(src));
+  assert.match(src, /@media\(max-width:1120px\)\{\[data-embedded\] \.time\{top:82px\}\}/, "all of the bar needs 913 px beside the Management Center's 200");
   assert.match(src.slice(src.indexOf("@media(max-width:640px){.wrap")), /\.time select\{order:1;/);
 });
 
@@ -1595,13 +1597,27 @@ await test("the last report has room in its cell, and who stopped can be reached
 });
 
 await test("an explanation stays open for the focus on a time in it, and Escape closes it", async () => {
-  assert.match(src, /\.pop:focus-within[^{}]*\{display:block\}/);
+  assert.match(src, /\.about\.held \.pop[^{}]*\{display:block\}/);
   const p = await open(rich), about = () => tileOf(p, "Dead weight").find("about");
   about().children[0].listeners.click();
   const time = about().find("pop").find("when");
+  about().listeners.focusin({});
+  assert(!about().has("held"), "a click holds nothing");
+  p.on.keydown({ key: "Tab" });
+  about().listeners.focusin({});
   time.focus();
+  about().listeners.focusout({}); p.settle();
+  assert(about().has("held"), "the focus is still inside");
   about().children[1].listeners.keydown({ key: "Escape" });
-  assert(!about().has("open") && doc.activeElement !== time);
+  assert(!about().has("open") && !about().has("held") && doc.activeElement !== time);
+  about().listeners.focusin({});
+  about().listeners.focusout({}); p.settle();
+  assert(!about().has("held"), "the focus went on");
+});
+
+await test("a tooltip inside a tile keeps its own size", async () => {
+  assert.match(src, /\.tile b\{[^}]*font-size:24px/);
+  assert.match(src, /#hint b\{[^}]*font:inherit;[^}]*\}/);
 });
 
 await test("the person picked stands out in People", async () => {

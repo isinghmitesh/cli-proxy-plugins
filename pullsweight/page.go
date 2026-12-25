@@ -31,8 +31,9 @@ main{transition:opacity .15s}main:not(:empty){min-height:100vh}main.old{opacity:
 .time{position:sticky;top:8px;z-index:40;display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;margin:-10px -9px 8px;padding:7px 8px;border:1px solid transparent;border-radius:14px;transition:background .15s,box-shadow .15s}
 .time[hidden],.shown [hidden],.time select[hidden]{display:none}.time.stuck{background:color-mix(in srgb,var(--panel) 90%,transparent);border-color:var(--line);box-shadow:0 8px 24px -12px rgba(8,16,28,.35);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
 /* The Management Center's floating buttons are 24 to 76px from the top, and on a phone 12 to
-   60px. The bar shares their line where it's wide enough, and goes under them where it isn't. */
-[data-embedded] .time{top:22px}@media(max-width:900px){[data-embedded] .time{top:82px}}@media(max-width:640px){[data-embedded] .time{top:66px}}
+   60px, over its right 200px. The bar shares their line where the person, the longest name of a
+   time and "Back to now" fit beside them, and goes under them where they don't. */
+[data-embedded] .time{top:22px}@media(max-width:1120px){[data-embedded] .time{top:82px}}@media(max-width:640px){[data-embedded] .time{top:66px}}
 .time .seg{flex:none}.time .seg button{display:inline-flex;align-items:center;justify-content:center;min-width:38px;height:34px;padding:0 14px}.time .seg button[aria-disabled=true]{color:var(--other);cursor:default}
 .shown{display:flex;align-items:center;gap:8px;min-height:36px}.shown button{white-space:nowrap}.shown>span{position:relative;display:inline-flex}.shown .short{display:none}.shown [data-fk=tonow]{padding:4px 11px;color:var(--accent)}
 .shown input{position:absolute;left:0;bottom:0;width:100%;height:100%;padding:0;border:0;opacity:0;pointer-events:none}
@@ -88,7 +89,7 @@ details.table{margin-top:10px;overflow-x:auto}details.table td,details.table th{
 .foot{font-size:12px;color:var(--muted)}
 #words i{font-style:normal}.when{border-radius:3px}.when:hover,.when:focus-visible,.hinted:hover{cursor:help;text-decoration:underline dotted 1px;text-underline-offset:3px}.when:focus-visible{outline-offset:1px}
 #hint{position:fixed;z-index:60;left:0;top:0;width:max-content;max-width:min(300px,calc(100vw - 16px));padding:8px 11px;border-radius:8px;background:var(--ink);color:var(--panel);font-size:12px;font-weight:400;line-height:1.5;letter-spacing:0;text-align:left;white-space:normal}
-#hint[hidden]{display:none}#hint b,#hint span{display:block}#hint b{font-weight:600}#hint b+span,#hint span+span{opacity:.75}
+#hint[hidden]{display:none}#hint b,#hint span{display:block}#hint b{margin:0;font:inherit;font-weight:600;letter-spacing:0}#hint b+span,#hint span+span{opacity:.75}
 .deny-list{--cols:minmax(0,2fr) minmax(0,1.1fr) repeat(5,minmax(0,.75fr))}.quad{--cols:minmax(0,2fr) repeat(3,minmax(0,.8fr))}.kind.after{margin:0 0 0 7px}
 .dead{--cols:minmax(0,2.4fr) minmax(0,1.6fr) repeat(3,minmax(0,.8fr))}.sh{--cols:minmax(0,2fr) minmax(0,1.7fr) repeat(3,minmax(0,.8fr))}.saved{--cols:minmax(0,1.6fr) minmax(0,1.7fr) repeat(3,minmax(0,.7fr))}
 .lede{margin:2px 0 12px}.tile .change{color:var(--ink);font-weight:600;margin-bottom:2px}
@@ -102,7 +103,7 @@ details.table{margin-top:10px;overflow-x:auto}details.table td,details.table th{
 .ic{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .pop{display:none;position:absolute;z-index:30;top:100%;left:-6px;margin-top:6px;width:max-content;max-width:min(360px,82vw);padding:11px 13px;border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--ink);box-shadow:0 18px 44px -10px rgba(8,16,28,.35);text-align:left;white-space:normal}
 .pop::before{content:"";position:absolute;left:0;right:0;top:-8px;height:8px}
-.eye:focus-visible+.pop,.pop:focus-within,.about.open .pop{display:block}@media(hover:hover){.about:hover .pop{display:block}}
+.eye:focus-visible+.pop,.about.held .pop,.about.open .pop{display:block}@media(hover:hover){.about:hover .pop{display:block}}
 .pop p+p,.pop p+ol{margin-top:7px}.pop ol{margin:0;padding-left:18px}
 @media(max-width:900px){.trio{grid-template-columns:1fr}}
 @media(max-width:640px){.wrap{padding:18px 16px 36px}.panel,.signin{padding:16px}.version,#updated,#words i{display:none}.legend button,.th button{min-height:28px}details.table summary{padding:9px 0}h1{font-size:22px}
@@ -398,13 +399,19 @@ function about(topic, ...body) {
       if (over > 0) pop.style.left = -6 - Math.ceil(over) + "px";
     } catch (e) {}
   };
-  w.pin = on => { opened[fk] = on; w.className = "about" + (on ? " open" : ""); w.place(); };
+  let held = false;
+  const mark = () => { w.className = "about" + (opened[fk] ? " open" : "") + (held ? " held" : ""); };
+  w.pin = on => { opened[fk] = on; mark(); w.place(); };
+  // The Tab key goes on to the times in it. Chromium looks for the next one after the eye has
+  // lost the focus, so the popover stays until the focus is somewhere else.
+  w.addEventListener("focusin", () => { if (keyed) { held = true; mark(); } });
+  w.addEventListener("focusout", () => setTimeout(() => { if (!w.contains(document.activeElement)) { held = false; mark(); } }));
   w.addEventListener("pointerenter", w.place);
   b.addEventListener("focus", w.place);
   b.addEventListener("click", () => w.pin(!opened[fk]));
-  // The Tab key goes on to the times in it, and it stays open for them.
   for (const x of [b, pop]) x.addEventListener("keydown", e => {
     if (e.key !== "Escape") return;
+    held = false;
     w.pin(false);
     if (x.contains(document.activeElement)) document.activeElement.blur();
   });

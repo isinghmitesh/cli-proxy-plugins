@@ -111,6 +111,8 @@ import (
 
 const (
 	sqliteOK        = 0
+	sqliteCorrupt   = 11
+	sqliteNotADB    = 26
 	sqliteHasRow    = 100
 	sqliteDone      = 101
 	sqliteReadOnly  = 0x1
@@ -124,6 +126,20 @@ var (
 )
 
 var errNoSQLite = errors.New("this system has no SQLite library, so counts are kept in memory only and start over when the core restarts")
+
+type sqliteError struct {
+	code int
+	msg  string
+}
+
+func (e *sqliteError) Error() string { return e.msg }
+
+// unreadable says whether SQLite can never read the file. Any other error, such
+// as a lock or a full disk, can be gone the next time.
+func unreadable(err error) bool {
+	var e *sqliteError
+	return errors.As(err, &e) && (e.code == sqliteCorrupt || e.code == sqliteNotADB)
+}
 
 type sqliteDB struct{ p *C.pw_db }
 
@@ -155,10 +171,11 @@ func sqliteConnect(path string, flags C.int) (*sqliteDB, error) {
 }
 
 func (d *sqliteDB) err(what string, rc C.int) error {
-	if d.p == nil {
-		return fmt.Errorf("sqlite %s: code %d", what, int(rc))
+	msg := fmt.Sprintf("code %d", int(rc))
+	if d.p != nil {
+		msg = C.GoString(C.pw_errmsg(d.p))
 	}
-	return fmt.Errorf("sqlite %s: %s", what, C.GoString(C.pw_errmsg(d.p)))
+	return &sqliteError{int(rc), "sqlite " + what + ": " + msg}
 }
 
 func (d *sqliteDB) close() {

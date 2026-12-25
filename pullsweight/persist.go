@@ -442,10 +442,14 @@ func storedToolset(s *sqliteDB, id string) ([]offered, error) {
 	return out, err
 }
 
-// openDB opens the database at path and reads its last memorySpan into memory. A file the
-// plugin can't read, for example one cut short by a crash or written by a
-// newer version, is renamed aside and the plugin starts empty, so it never
-// keeps the plugin from loading. The returned note says what happened.
+// errNewer is a database from a later version of the plugin.
+var errNewer = errors.New("a newer version of the plugin wrote it")
+
+// openDB opens the database at path and reads its last memorySpan into memory. A
+// damaged file, or one from a newer version, is renamed aside and the plugin
+// starts empty, so it never keeps the plugin from loading. The returned note says
+// what happened. With any other error, such as a lock or a full disk, the file
+// stays and the plugin doesn't load, because the counts in it are fine.
 // Without a SQLite library the plugin keeps counts in memory only.
 func openDB(path string, now time.Time) (*db, string, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
@@ -459,13 +463,16 @@ func openDB(path string, now time.Time) (*db, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	if err := load(s, d, now); err != nil {
+	if bad := load(s, d, now); bad != nil {
 		s.close()
+		if !unreadable(bad) && !errors.Is(bad, errNewer) {
+			return nil, "", fmt.Errorf("pullsweight: open %s: %w", path, bad)
+		}
 		aside := fmt.Sprintf("%s.unreadable-%d", path, now.Unix())
 		for _, ext := range []string{"", "-wal", "-shm"} {
 			if _, serr := os.Stat(path + ext); serr == nil {
 				if rerr := os.Rename(path+ext, aside+ext); rerr != nil {
-					return nil, "", fmt.Errorf("%w, and moving it aside failed: %v", err, rerr)
+					return nil, "", fmt.Errorf("%w, and moving it aside failed: %v", bad, rerr)
 				}
 			}
 		}
@@ -478,7 +485,7 @@ func openDB(path string, now time.Time) (*db, string, error) {
 			return nil, "", err
 		}
 		d.store = s
-		return d, fmt.Sprintf("pullsweight: %s couldn't be read (%v). The plugin moved it to %s and started a new database", path, err, aside), nil
+		return d, fmt.Sprintf("pullsweight: %s couldn't be read (%v). The plugin moved it to %s and started a new database", path, bad, aside), nil
 	}
 	d.store = s
 	_ = os.Chmod(path, 0o600)
@@ -505,7 +512,7 @@ func load(s *sqliteDB, d *db, now time.Time) error {
 		}
 	case fmt.Sprint(schemaVersion):
 	default:
-		return fmt.Errorf("it has database version %s, and this plugin reads version %d", version, schemaVersion)
+		return fmt.Errorf("%w: it has database version %s, and this plugin reads version %d", errNewer, version, schemaVersion)
 	}
 	if err := s.query("SELECT value FROM meta WHERE key = 'since'", func(r sqliteRow) { fmt.Sscan(r.text(0), &d.since) }); err != nil {
 		return err

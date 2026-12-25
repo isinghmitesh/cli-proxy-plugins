@@ -56,11 +56,11 @@ class Node_ {
 }
 
 // page runs the script. at is the browser's clock, and storage replaces both storages.
-function page({ session = {}, local = {}, responses, at = Date.parse(now), storage }) {
+function page({ narrow = false, session = {}, local = {}, responses, at = Date.parse(now), storage }) {
   const els = {}, on = {};
   for (const [id, tag] of [["#signin", "form"], ["#key", "input"], ["#msg", "p"], ["#out", "main"], ["#updated", "span"], ["#refresh", "button"], ["#next", "span"], ["#words", "span"], ["#left", "span"], ["#ring", "circle"], ["#hint", "div"]]) els[id] = Object.assign(new Node_(tag), { id: id.slice(1), root: true });
   els["#signin"].hidden = els["#refresh"].hidden = els["#next"].hidden = els["#hint"].hidden = true;
-  els["#words"].textContent = src.match(/<span id="words">([^<]*)<\/span>/)[1];
+  els["#words"].textContent = src.match(/<span id="words">(.*?)<\/span>/)[1].replace(/<[^>]+>/g, "");
   const calls = [];
   const store = m => storage || { getItem: k => (k in m ? m[k] : null), setItem: (k, v) => { m[k] = String(v); }, removeItem: k => { delete m[k]; } };
   class Clock extends Date {
@@ -73,6 +73,7 @@ function page({ session = {}, local = {}, responses, at = Date.parse(now), stora
     document: doc = { createElement: t => new Node_(t), createElementNS: (ns, t) => new Node_(t), documentElement: new Node_("html"), body: Object.assign(new Node_("body"), { root: true }), hidden: false, activeElement: null,
       querySelectorAll: s => Object.values(els).flatMap(e => [...(matches(e, s) ? [e] : []), ...e.querySelectorAll(s)]), querySelector: s => els[s] || doc.querySelectorAll(s)[0] || null,
       addEventListener: listen, fire: (type, e) => on[type]?.(e) },
+    matchMedia: q => ({ matches: narrow && q.includes("max-width"), addEventListener() {} }),
     window: { addEventListener: listen, scrollY: 0, scrollTo() {}, scrollBy() {} },
     sessionStorage: store(session), localStorage: store(local), location: { host: "proxy.example:8317" }, navigator: { userAgent: "test-agent" }, Date: Clock,
     setInterval: (fn, ms) => { timer = fn; every = ms; },
@@ -157,6 +158,8 @@ const report = {
   health: { scanned: 40, dropped: 2, failed: 1, last_error: "unexpected end of JSON input", data_file: "/home/me/.config/pullsweight/usage.db" },
 };
 const fairshare = { status: 200, body: { users: [{ name: "alice" }, { name: "carol" }] } };
+// The rows of a panel's table, without its heading.
+const rowsOf = (p, title) => panel(p.out, title).findAll(n => n.has("grid") && !n.has("th"));
 const panel = (out, title) => out.findAll(n => n.has("panel")).find(p => p.tag("h2")[0] && p.tag("h2")[0].textContent === title);
 
 await test("signs in with the saved key, sends Fair Share names and the time zone, and shows the totals", async () => {
@@ -195,10 +198,10 @@ await test("the chart has 24 hourly bars that add up to the totals, a legend and
   assert.equal(plot.findAll(n => n.has("ylab")).length > 0, true);
   assert(!tip.hidden);
   assert.match(tip.textContent, /6 calls/);
-  assert.equal(tip.style.left, "121px", "left of the last bar, inside the chart");
+  assert.equal(tip.style.left, "140px", "above the bar on a small chart, and inside it");
   plot.find("area").listeners.pointermove({ clientX: 0 });
   assert.match(tip.textContent, /: 0 calls/);
-  assert.equal(tip.style.left, "19px");
+  assert.equal(tip.style.left, "0px");
   plot.find("area").listeners.pointerleave({ pointerType: "mouse" });
   assert(tip.hidden);
 });
@@ -207,14 +210,15 @@ await test("plugins and servers list their tools, mark unused ones and add up wh
   const p = page({ session: { "pullsweight-key": "k1" }, responses: [fairshare, { status: 200, body: report }] });
   await tick();
   const g = panel(p.out, "Plugins and MCP servers");
-  const groups = g.tag("details");
-  assert.equal(groups.length, 2, "built-in tools and slash commands have their own panels");
-  assert.match(groups[0].tag("summary")[0].textContent, /^context-mode Plugin 12 KB 3 2 of 3 6.0 KB/);
-  assert.match(groups[0].textContent, /skill ctx-stats 1.0 KB 1 1/);
-  assert.match(groups[1].textContent, /^github MCP server dead weight 0 0 of 3 16 KB/);
+  const groups = () => rowsOf(p, "Plugins and MCP servers");
+  assert.equal(groups().length, 2, "built-in tools and slash commands have their own panels");
+  assert.match(groups()[0].textContent, /^context-mode Plugin 12 KB 3 2 of 3 6.0 KB/);
+  assert.match(groups()[1].textContent, /^github MCP server dead weight 0 0 of 3 16 KB/);
   assert.match(g.find("pop").textContent, /1 is dead weight: offered but never called, adding 16 KB to each request/);
-  groups[0].open = true;
-  groups[0].listeners.toggle();
+  groups()[0].find("twist").listeners.click();
+  assert.deepEqual(groups().map(r => r.has("child")), [false, true, true, false]);
+  assert.match(groups()[2].textContent, /^skill ctx-stats 1.0 KB 1 1/);
+  assert.equal(groups()[0].find("twist").attrs["aria-expanded"], "true");
   const b = panel(p.out, "Built-in tools");
   assert.match(b.textContent, /Read dead weight 0 0 of 3/);
   assert.match(b.textContent, /Bash not approved 2 28 KB 4 2 of 3 4.0 KB 1 \(25%\)/);
@@ -343,7 +347,7 @@ await test("the key from EasyCLIProxyAPI signs in by itself, and a network error
   const p = page({ local: { "cli-proxy-auth": JSON.stringify({ state: { managementKey: "app-key" } }) }, responses: [{ throws: "offline" }, { throws: "offline" }] });
   await tick();
   assert.equal(p.calls[0].auth, "Bearer app-key");
-  assert.match(p.els["#msg"].textContent, /^Couldn't load the usage report: offline\. Next try at \d/);
+  assert.match(p.els["#msg"].textContent, /^Couldn't load the last 24 hours: offline\. Next try at \d/);
   assert.match(p.hint(p.els["#msg"].tag("time")[0]).join(" / "), /^Sun, Dec 20, .+ \/ The page tries again, in 1m$/);
 });
 
@@ -426,9 +430,9 @@ await test("saved per hour stacks rtk and context-mode in dollars, with tokens o
   assert.deepEqual(c.findAll(n => n.has("ylab")).map(n => n.textContent), ["$50", "$100"]);
   c.find("plot").listeners.keydown({ key: "ArrowLeft", preventDefault() {} });
   // 5.0M x 4.75 = 23.75, split 3.80 and 19.95.
-  assert.match(c.find("tip").textContent, /: \$24, 5\.0M tokens rtk \$3\.80, 800K tokens context-mode \$20, 4\.2M tokens/);
-  const [a, b] = c.tag("rect").slice(1).map(r => Number(r.attrs.height) + 2);
-  assert(Math.abs(b / a - 4.2 / 0.8) < 0.01, "heights follow the tokens");
+  assert.match(c.find("tip").textContent, /so far, 30 minutes in: \$24, 5\.0M tokens context-mode \$20, 4\.2M tokens rtk \$3\.80, 800K tokens/);
+  const [a, b] = c.tag("rect").slice(1).map(r => Number(r.attrs.height));
+  assert(Math.abs(b / (a + 2) - 4.2 / 0.8) < 0.01, "heights follow the tokens, with a gap between the two");
   const days = panel((await open(daily("7d"))).out, "Saved per day").tag("tr").slice(1);
   assert.deepEqual(days.map(r => r.children[0].textContent.match(/\d+/)[0]), ["19", "20"], "each bar is on its own day");
   const iso = { ...full.saved, bars: full.saved.bars.map(b => ({ ...b, start: new Date(b.start * 1000).toISOString() })) };
@@ -453,11 +457,12 @@ await test("dead weight comes from 30 days of use, with its cost", async () => {
   const p = await open(full), t = tileOf(p, "Dead weight");
   // 1M tokens x 4.75 + 50M tokens x 0.40 = 4.75 + 20.
   assert.equal(value(t), "$25");
-  assert.equal(t.find("sub").textContent, "in 30 days, adding 16 KB to each request");
-  const g = panel(p.out, "Plugins and MCP servers"), row = g.tag("summary").find(x => x.textContent.startsWith("github"));
+  assert.equal(t.find("sub").textContent, "in 30 days, about 16 KB in an average request");
+  const g = panel(p.out, "Plugins and MCP servers"), row = rowsOf(p, "Plugins and MCP servers").find(x => x.textContent.startsWith("github"));
   assert.match(row.textContent, /^github MCP server never used in 30 days 0/);
   // 0.9M x 4.75 + 45M x 0.40 = 4.28 + 18.
-  assert.match(p.hint(row.children[4])[0], /^16 KB in each request, about \$22 in /);
+  assert.equal(row.children[4].textContent, "$22");
+  assert.deepEqual(p.hint(row.children[4]), ["16 KB in each request", "About $22 in 30 days, at API prices"]);
   assert(row.children[4].find("bar").has("idle"));
   assert.match(panel(p.out, "Built-in tools").textContent, /Read last used 12 days ago 0/);
   assert(!p.out.textContent.includes("is dead weight: offered"));
@@ -473,7 +478,7 @@ await test("the main chart starts with bytes sent and switches to calls", async 
   const p = await open(full), c = panel(p.out, "Sent to the model per hour");
   assert.equal(c.find("legend").textContent, "Bash context-mode Other");
   c.find("plot").listeners.keydown({ key: "ArrowLeft", preventDefault() {} });
-  assert.match(c.find("tip").textContent, /: 29 KB Bash 20 KB context-mode 8\.0 KB Other 1\.0 KB/);
+  assert.match(c.find("tip").textContent, /: 29 KB Other 1\.0 KB context-mode 8\.0 KB Bash 20 KB/);
   const [sent, calls] = c.find("seg").tag("button");
   assert.deepEqual([sent.attrs["aria-pressed"], calls.attrs["aria-pressed"]], ["true", "false"]);
   calls.listeners.click();
@@ -510,7 +515,7 @@ await test("dragging across the chart zooms in, and Reset zoom goes back", async
   drag(225, 238); // the last two of 24 bars, 10px each
   assert(reset());
   assert.equal(rows(), 1, "the earlier hour is out of view");
-  assert.equal(panel(p.out, "Saved per hour").tag("tr").length - 1, 2, "the saved chart keeps the whole range");
+  assert.equal(panel(p.out, "Saved per hour").tag("tr").length - 1, 1, "the saved chart follows");
   reset().listeners.click();
   assert.equal(reset(), undefined);
   assert.equal(rows(), 2);
@@ -548,7 +553,7 @@ await test("tables sort by what was sent, with bars, averages on hover and failu
   assert.equal(sh[2].find("bar").children[0].style.width, "40%");
   const bash = panel(p.out, "Built-in tools").findAll(n => n.has("grid"))[1];
   assert.equal(cells(bash)[5], "1 (25%)");
-  assert.deepEqual(panel(p.out, "Plugins and MCP servers").tag("summary").map(x => x.children[1].textContent), ["12 KB", ""]);
+  assert.deepEqual(rowsOf(p, "Plugins and MCP servers").map(x => x.children[1].textContent), ["12 KB", ""]);
 });
 
 await test("eye buttons are labelled, stay open when tapped, and hold the old notes", async () => {
@@ -663,7 +668,240 @@ await test("the page asks for the exact time it shows, across a clock change and
   assert.equal(late.calls.length, 3, "that time was over, so it asks once more");
   assert.deepEqual(asked(late.calls[2].url), [(hour + 3600) * 1000 - 864e5, (hour + 3600) * 1000]);
   const bad = await visit({ ...app }, 0, [priced(rates), { status: 503, body: { error: "The usage file can't be read." } }]);
-  assert.match(bad.els["#msg"].textContent, /^Couldn't load the usage report: The usage file can't be read\. Next try at/);
+  assert.match(bad.els["#msg"].textContent, /^Couldn't load the last 24 hours: The usage file can't be read\. Next try at/);
+});
+
+// ---------- charts and tables ----------
+
+// The 30 days as a plugin with every field sends them, with a server that is used and has an
+// unused tool, one that is new, a tool with two spellings, and people who left or stopped.
+const tool = (key, name, more) => ({ key, name, kind: "tool", calls: 0, errors: 0, bytes: 0, chats: 0, offered: 3, def_bytes: 4000, idle: false, last_used: 0, def_first_bytes: 400000, def_resent_bytes: 4000000, ...more });
+const rich = {
+  ...live,
+  dead_weight: { from: unix("2026-11-20T12:30:00Z"), tools: 2, bytes_per_request: 6300, first_bytes: 1200000, resent_bytes: 40000000, list: [
+    { group: "mcp:github", server: "github", key: "mcp__github__get_issue", name: "get_issue", def_bytes: 15500, first_bytes: 200000, resent_bytes: 30000000, chats: 9, last_used: 0, first_offered: unix("2026-12-01T10:00:00Z") },
+    { group: "builtin", server: "Built-in tools", key: "Read", name: "Read", def_bytes: 2000, first_bytes: 1000000, resent_bytes: 10000000, chats: 12, last_used: unix("2026-10-30T10:00:00Z"), first_offered: unix("2026-10-01T10:00:00Z") }] },
+  groups: [
+    { ...full.groups[0], rows: [tool("Bash", "Bash", { calls: 4, errors: 1, bytes: 28000, chats: 2, agent: "Claude Code" }), tool("bash", "bash", { calls: 9, bytes: 900, chats: 1, agent: "OpenCode" })] },
+    { id: "mcp:github", kind: "mcp", name: "github", calls: 5, errors: 0, bytes: 7000, chats: 2, offered: 3, def_bytes: 15500, idle: false, last_used: daysAgo(0), def_first_bytes: 900000, def_resent_bytes: 40000000, rows: [
+      tool("mcp__github__search", "search", { calls: 5, bytes: 7000, chats: 2 }), tool("mcp__github__get_issue", "get_issue", { idle: true, first_offered: unix("2026-12-01T10:00:00Z") })] },
+    { id: "mcp:tracker", kind: "mcp", name: "tracker", calls: 0, errors: 0, bytes: 0, chats: 0, offered: 1, def_bytes: 900, idle: true, new: true, first_offered: unix("2026-12-20T11:30:00Z"), last_used: 0, rows: [tool("mcp__tracker__add", "add", { idle: true, new: true, first_offered: unix("2026-12-20T11:30:00Z") })] },
+  ],
+  sent_series: { groups: ["builtin:Bash", "builtin:bash", "mcp:github"], hours: [[hour, 20000, 900, 5000, 0], [hour - 7200, 8000, 0, 2000, 0]] },
+  people: [{ ...full.people[0], last_call: hour, rtk_commands: 40 }, { id: scope.bob, name: "bob", known: true, calls: 3, chats: 1, rtk_share: 0, rtk_report: "2026-12-12T09:00:00Z", saved_tokens: 0, last_call: hour },
+    { id: "d4".repeat(32), name: "hugo", known: true, former: true, calls: 2, chats: 1, rtk_share: 0 }],
+};
+const click = async e => { for (let n = e; n; n = n.parent) n.listeners?.click?.({ target: e }); await tick(); };
+const byFk = (p, fk) => p.out.findAll(n => n.dataset.fk === fk)[0];
+const chartOf = (p, id) => byFk(p, "chart:" + id);
+
+await test("the dead weight tile opens a list of the unused tools, the most expensive first", async () => {
+  const p = await open(rich), t = tileOf(p, "Dead weight");
+  assert.equal(t.find("sub").textContent, "in 30 days, about 6.3 KB in an average request");
+  assert.equal(panel(p.out, "Dead weight"), undefined);
+  assert.match(t.find("pop").textContent, /1 unused tool is less than 7 days old and not counted\./);
+  await click(byFk(p, "dead"));
+  assert.equal(byFk(p, "dead").attrs["aria-expanded"], "true");
+  // 0.05M x 4.75 + 7.5M x 0.40 = 3.24, and 0.25M x 4.75 + 2.5M x 0.40 = 2.19.
+  assert.deepEqual(rowsOf(p, "Dead weight").map(cells), [["get_issue github", "$3.24", "16 KB", "9", "never"], ["Read Built-in tools", "$2.19", "2.0 KB", "12", "Oct 30"]]);
+  await click(byFk(p, "dead"));
+  assert.equal(panel(p.out, "Dead weight"), undefined);
+});
+
+await test("rows say what is unused, new or another agent's, and every definition has a price", async () => {
+  const p = await open(rich), g = () => rowsOf(p, "Plugins and MCP servers");
+  assert.match(g()[0].textContent, /^github MCP server 1 unused tool 7\.0 KB 5 2 of 3 \$5\.07/);
+  assert.match(g()[1].textContent, /^tracker MCP server new, not used yet 0/);
+  await click(g()[0].find("twist"));
+  assert(!/unused tool/.test(g()[0].textContent), "an open row shows them");
+  assert.match(g()[2].textContent, /^get_issue never used since Dec 1 0/);
+  assert.deepEqual(rowsOf(p, "Built-in tools").map(r => r.children[0].textContent), ["Bash Claude Code", "bash OpenCode"]);
+  assert.match(chartOf(p, "main").attrs["aria-valuetext"], /Bash, Claude Code 20 KB/);
+  // In a time that is over nothing says anything about now.
+  const { dead_weight, ...rest } = rich, past = await open({ ...rest, groups: rest.groups.map(({ idle, ...x }) => ({ ...x, new: undefined, rows: x.rows.map(({ idle, ...r }) => ({ ...r, new: undefined })) })) });
+  assert(!/dead weight|unused|never used|last used/i.test(past.out.find("tables").textContent + past.out.find("tiles").textContent));
+});
+
+await test("a computer that stopped reporting says so, and someone who left needs no setup", async () => {
+  const p = await open(rich), sub = tileOf(p, "Saved, at API prices").find("sub");
+  assert.equal(sub.textContent, "20.8M tokens, reports from 2 of 2 people, 1 stopped");
+  assert.match(p.hint(sub.find("when"))[0], /^bob, last report 8 days ago$/);
+  const row = n => rowsOf(p, "People").find(r => r.textContent.includes(n));
+  assert.deepEqual(cells(row("bob")), ["bob", "last report 8 days ago", "3", "1", ""]);
+  assert.deepEqual(cells(row("hugo")), ["hugo removed", "", "2", "1", ""]);
+  const q = await open(full), sent = page({ session: { "pullsweight-key": "k1" }, responses: [{ status: 200, body: { ...fairshare.body, former: ["hugo", "alice"] } }, ok(rich)] });
+  await tick();
+  assert.match(sent.calls[1].url, /&name=carol&former=hugo$/, "names that are on the list again aren't former");
+  assert(q.out);
+});
+
+await test("the rtk tile tells nobody ever apart from nothing now", async () => {
+  const quiet = { ...rich, rtk: { rewritten: 0, passed: 0, saved_tokens: 0, chats: 0, programs: [] } }, p = await open(quiet, rates, [ok(quiet)]);
+  assert.match(tileOf(p, "rtk rewrote").textContent, /None shell commands in the last 24 hours$/);
+  await p.person("d4".repeat(32));
+  assert.match(tileOf(p, "rtk rewrote").textContent, /No reports from hugo yet$/);
+});
+
+await test("a tool keeps its color for the visit, and teal and yellow are only rtk's and context-mode's", async () => {
+  const group = (...ids) => ({ ...full, sent_series: { groups: ids, hours: [[hour, ...ids.map((_, i) => 100 - i), 0]] } });
+  const p = await open(group("builtin:Bash", "plugin:context-mode", "builtin:Grep"), rates, [ok({ ...group("mcp:a", "mcp:b", "mcp:c", "builtin:Grep", "mcp:d", "builtin:Bash"), range: "7d" })]);
+  const colors = () => Object.fromEntries(panel(p.out, /days/.test(p.out.find("seg").textContent) && panel(p.out, "Sent to the model per day") ? "Sent to the model per day" : "Sent to the model per hour").find("legend").children.map(b => [b.textContent, b.children[0].style.background + (b.children[0].style.opacity < 1 ? " lighter" : "")]));
+  const one = colors();
+  assert.deepEqual(one, { Bash: "var(--s2)", Grep: "var(--s1)", "context-mode": "var(--s4)" });
+  await p.pick("7 days");
+  const two = colors();
+  assert.equal(two.Grep, one.Grep);
+  assert.equal(new Set(Object.values(two)).size, Object.keys(two).length, "no two alike");
+  assert(!Object.values(two).some(c => /--s3|--s4/.test(c)));
+  await p.pick("24 hours");
+  assert.deepEqual(colors(), one);
+});
+
+await test("both charts share the zoom and the bar pointed at, and the label has the hours", async () => {
+  const p = await open(rich), on = chartOf(p, "saved").find("area").listeners;
+  assert.match(panel(p.out, "Saved per hour").textContent, /Drag to zoom/);
+  on.pointerdown({ clientX: 201, button: 0 });
+  on.pointermove({ clientX: 235 });
+  assert.equal(p.out.findAll(n => n.has("tip") && !n.hidden).length, 2, "a tooltip in each");
+  assert.deepEqual(p.out.findAll(n => n.has("band")).map(n => n.hidden), [false, false]);
+  on.pointerup({ clientX: 235 });
+  const label = title => panel(p.out, title).find("head").find("row").find("sub").textContent;
+  assert.equal(label("Saved per hour"), label("Sent to the model per hour"));
+  assert.match(label("Saved per hour"), /^Sun, Dec 20, \d\d:\d\d\s[AP]M to \d\d:\d\d\s[AP]M$/);
+  await click(byFk(p, "unzoom:saved"));
+  assert.equal(doc.activeElement.dataset.fk, "chart:saved");
+  assert(!byFk(p, "unzoom:main"));
+});
+
+await test("the running bar is lighter, time before the records is hatched, and a small bar is seen", async () => {
+  const p = await open({ ...rich, data_since: "2026-12-19T22:00:00Z", sent_series: { groups: ["builtin:Bash"], hours: [[hour, 1e6, 0], [hour - 3600, 10, 0]] } }), c = panel(p.out, "Sent to the model per hour");
+  assert.deepEqual(c.tag("g").map(g => Number(g.attrs.opacity)).filter(o => o < 1), [.5]);
+  assert.equal(c.find("hatch").style.width, "37.5%");
+  assert.match(c.find("hatch").textContent, /^No data before /);
+  assert.deepEqual(c.tag("rect").map(r => Number(r.attrs.height) >= 2), [true, true]);
+  const plot = chartOf(p, "main");
+  plot.listeners.keydown({ key: "Home", preventDefault() {} });
+  assert.match(plot.find("tip").textContent, /: No data before /);
+  assert.match(plot.attrs["aria-valuetext"], /No data before/, "a screen reader hears it too");
+  assert.equal(panel(p.out, "Saved per hour").find("hatch"), undefined, "savings began earlier");
+});
+
+await test("the legend shows one series alone from the base line, and a second click brings all back", async () => {
+  const p = await open(full), c = () => panel(p.out, "Sent to the model per hour"), rects = c().tag("rect").length;
+  c().find("legend").children[0].listeners.pointerenter({});
+  assert.deepEqual([...new Set(c().tag("rect").map(r => String(r.attrs.opacity)))].sort(), ["0.2", "1"]);
+  const fk = c().find("legend").children[1].dataset.fk;
+  await click(byFk(p, fk));
+  assert.equal(byFk(p, fk).attrs["aria-pressed"], "true");
+  assert(c().tag("rect").length < rects);
+  assert(c().tag("rect").every(r => Math.abs(Number(r.attrs.y) + Number(r.attrs.height) - 170) < 0.01));
+  await click(byFk(p, fk));
+  assert.equal(c().tag("rect").length, rects);
+});
+
+await test("tables sort by any column, remember it, and one field finds a tool in all of them", async () => {
+  const local = { "cli-proxy-auth": JSON.stringify({ state: { managementKey: "app-key" } }) }, p = await visit(local, 0, [priced(rates), ok(rich)]);
+  const names = () => rowsOf(p, "Built-in tools").map(r => r.children[0].textContent.split(" ")[0]);
+  await click(byFk(p, "sort:builtins:calls"));
+  assert.deepEqual(names(), ["bash", "Bash"]);
+  assert.equal(byFk(p, "sort:builtins:calls").parent.attrs["aria-sort"], "descending");
+  await click(byFk(p, "sort:builtins:calls"));
+  assert.deepEqual(names(), ["Bash", "bash"]);
+  assert.deepEqual(JSON.parse(local["pullsweight-sorts"]), { builtins: ["calls", 1] });
+  const field = p.out.tag("input")[0], find = t => { field.value = t; field.listeners.input({}); };
+  find("GET_ISS");
+  assert.deepEqual(rowsOf(p, "Plugins and MCP servers").map(r => r.children[0].find("twist") ? "server" : r.children[0].textContent.split(" ")[0]), ["server", "get_issue"]);
+  assert.equal(panel(p.out, "Shell commands"), undefined);
+  find("zzz");
+  assert.match(p.out.find("find").textContent, /No tool has “zzz” in its name/);
+  await p.refresh();
+  assert.equal(p.out.tag("input")[0], field, "a refresh leaves the field alone");
+  find("");
+  assert(panel(p.out, "Shell commands"));
+});
+
+await test("long lists end with how many more there are", async () => {
+  const p = await open({ ...rich, skills: Array.from({ length: 23 }, (_, i) => ({ name: "skill-" + i, calls: 40 - i, errors: 0, bytes: 0, chats: 1 })) });
+  assert.equal(rowsOf(p, "Skills").length, 15);
+  await click(p.out.tag("button").find(b => b.textContent === "Show 8 more"));
+  assert.equal(rowsOf(p, "Skills").length, 23);
+});
+
+await test("a phone shows the hidden columns of a row that opens", async () => {
+  const p = page({ session: { "pullsweight-key": "k1" }, narrow: true, responses: [priced(rates), ok(rich)] });
+  await tick();
+  const row = rowsOf(p, "Built-in tools")[0];
+  assert.equal(p.out.find("facts"), undefined);
+  await click(row.find("twist"));
+  assert.match(p.out.find("facts").textContent, /^Chats 2 of 3 Definition, 30 days \$0\.88 Failed 1 \(25%\)$/);
+  assert.equal(p.timer, "Next refresh in 10:00");
+  assert.match(src, /#words i\{display:none\}/, "a phone says \"in 10:00\"");
+});
+
+await test("the first read says that it is loading, and a failed one can be tried again", async () => {
+  let release;
+  const p = await visit({ ...app }, 0, [priced(rates), { status: 503, body: {}, wait: new Promise(r => { release = r; }) }, priced(rates), ok(rich)]);
+  assert.equal(p.els["#msg"].textContent, "Loading the usage report...");
+  assert(!p.els["#refresh"].hidden);
+  release();
+  await tick(); await tick();
+  assert.match(p.els["#msg"].textContent, /^Couldn't load the last 24 hours: the proxy answered HTTP 503\. Next try at .* Try again$/);
+  await click(p.els["#msg"].tag("button")[0]);
+  assert.equal(p.els["#msg"].textContent, "");
+  assert(tileOf(p, "Tool calls"));
+});
+
+await test("a picked range is pressed at once, over the old numbers, dimmed until the answer", async () => {
+  let release;
+  const p = await open(full, rates, [{ status: 502, wait: new Promise(r => { release = r; }) }]);
+  await p.pick("30 days");
+  const state = () => [p.out.className, p.out.attrs["aria-busy"], p.out.find("seg").children.map(b => b.attrs["aria-pressed"]).join()];
+  assert.deepEqual(state(), ["old", "true", "false,false,true"]);
+  release();
+  await tick(); await tick();
+  assert.deepEqual(state(), ["old", "false", "false,false,true"], "the old numbers never pass for the new time's");
+  assert.match(p.els["#msg"].textContent, /^Couldn't load the last 30 days: /);
+  await p.pick("24 hours");
+  assert.equal(p.out.className, "");
+});
+
+await test("someone without data in a time keeps their name, with a way back to everyone", async () => {
+  const none = { ...full, people: full.people.filter(x => x.name !== "carol"), totals: { calls: 0, errors: 0, denied: 0, bytes: 0, chats: 0, tool_chats: 0 }, saved: { rtk_tokens: 0, ctx_tokens: 0, bars: [] } };
+  const p = await open(full, rates, [ok(none), ok(full)]);
+  await p.person("c3".repeat(32));
+  assert.match(p.out.textContent, /No chats from carol in the last 24 hours Show everyone/);
+  assert.deepEqual(p.out.tag("option").filter(o => o.selected).map(o => o.textContent), ["carol"]);
+  assert(rowsOf(p, "People").some(r => r.find("current")?.textContent === "carol"));
+  await click(byFk(p, "everyone"));
+  assert(tileOf(p, "Tool calls"));
+});
+
+await test("focus and the moment under the keyboard survive a refresh", async () => {
+  const again = [priced(rates), ok(full)], p = await open(full, rates, [...again, ...again, ...again, ...again]);
+  byFk(p, "sort:shell:calls").focus();
+  await p.refresh();
+  assert.equal(doc.activeElement, byFk(p, "sort:shell:calls"));
+  byFk(p, "table-main").focus();
+  await p.refresh();
+  assert.equal(doc.activeElement, byFk(p, "table-main"));
+  byFk(p, "table-main").focus();
+  p.els["#updated"].tag("time")[0].focus();
+  await p.pass(600);
+  assert.equal(doc.activeElement, p.els["#updated"].tag("time")[0]);
+  const c = chartOf(p, "main");
+  c.focus();
+  c.listeners.keydown({ key: "ArrowLeft", preventDefault() {} });
+  const said = c.find("tip").textContent;
+  await p.refresh();
+  assert(chartOf(p, "main") !== c && doc.activeElement === chartOf(p, "main"));
+  assert.equal(chartOf(p, "main").find("tip").textContent, said);
+  c.listeners.keydown({ key: "ArrowLeft", shiftKey: true, preventDefault() { throw new Error("Shift and an arrow move the time shown"); } });
+});
+
+await test("hours are labelled at round local times, wherever the hours of the data begin", async () => {
+  const p = await open(live);
+  const labels = panel(p.out, "Sent to the model per hour").find("xaxis").children.map(x => x.textContent);
+  assert(labels.length >= 6 && labels.every(x => /^\d\d:00\s[AP]M$|^Dec 20$/.test(x)), labels.join());
 });
 
 // ---------- when the page reads ----------
@@ -705,7 +943,7 @@ await test("a click on Refresh reads at once and starts the 10 minutes again", a
 await test("a failed read tries again after a minute and keeps the report on screen", async () => {
   const p = await open(full, rates, [priced(rates), { status: 502 }, priced(rates), ok(full)]);
   await p.pass(600);
-  assert.match(p.els["#msg"].textContent, /^Couldn't load the usage report: the proxy answered HTTP 502\. Next try at /);
+  assert.match(p.els["#msg"].textContent, /^Couldn't load the last 24 hours: the proxy answered HTTP 502\. Next try at /);
   assert(tileOf(p, "Tool calls"));
   assert.deepEqual([p.timer, p.ring], ["Next refresh in 1:00", 10]);
   p.asked();
@@ -780,7 +1018,7 @@ await test("coming back after 10 minutes draws the old copy first and then reads
   assert.equal(p.els["#updated"].textContent, "Updated " + new Date(later(10)).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" }).replace(/\s(?=\p{L})/u, "\u00a0"));
   const old = await visit(await kept(), 3 * 1440, [{ throws: "offline" }, { throws: "offline" }]);
   assert.match(old.els["#updated"].textContent, /^Updated .*20.*, \d/, "a copy from another day says which");
-  assert.match(old.els["#msg"].textContent, /^Couldn't load the usage report: offline\. /);
+  assert.match(old.els["#msg"].textContent, /^Couldn't load the last 24 hours: offline\. /);
 });
 
 await test("the copy lives where its key does, with the version, the time and no key", async () => {

@@ -256,6 +256,12 @@ window 60 120
 [ "$CODE" = 400 ] && [ -n "$(js 'd.error')" ] || fail "a time that hasn't come yet: HTTP $CODE: ${BODY:0:400}"
 echo "ok: the plugin reads a stretch of the past from its database"
 
+# The open status page reads this route every 10 seconds.
+get /v0/management/bestbefore/rates
+[ "$CODE" = 200 ] && [ "$(js 'Object.values(d.accounts).some(a => a.week && a.week.used_percent > 0)')" = true ] \
+  || fail "rates: HTTP $CODE: ${BODY:0:400}"
+echo "ok: the plugin gives the rates for the page's cards"
+
 # Refresh on the status page. How many accounts it checks depends on how fast
 # this machine is, because the worker checks them by itself too, so the unit
 # tests count those.

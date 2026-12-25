@@ -344,6 +344,19 @@ func TestUsageStored(t *testing.T) {
 	}
 }
 
+// Switching the plugin off calls only the C function, and the core loads
+// another copy when it is switched on. The first copy must let go of the files.
+func TestCoreShutdownClosesTheDatabase(t *testing.T) {
+	setup(t, "")
+	if st.led.db == nil {
+		t.Skip("this system has no SQLite library")
+	}
+	cliproxyPluginShutdown()
+	if !st.led.closed || st.led.db != nil {
+		t.Error("the database is still open")
+	}
+}
+
 // The database keeps the time it started to get every key's requests, so a
 // restart doesn't move it.
 func TestLedgerSince(t *testing.T) {

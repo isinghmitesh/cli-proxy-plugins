@@ -486,9 +486,11 @@ function hint(e, lines) {
   e._hint = lines;
   return e;
 }
+// Kept here, because a redraw can take it off the page with the explanation it is in.
+const hintBox = $("#hint");
 let hinted = null, hintBy = "", hintTimer = 0, described = null;
 function showHint() {
-  const box = $("#hint"), lines = hinted._hint(serverNow()).filter(Boolean);
+  const box = hintBox, lines = hinted._hint(serverNow()).filter(Boolean);
   if (box._said !== lines.join("|")) box.replaceChildren(...lines.map((s, i) => el(i || lines.length < 2 ? "span" : "b", "", s)));
   box._said = lines.join("|");
   box.hidden = false;
@@ -507,7 +509,7 @@ function openHint(e, by) {
   hinted = e;
   hintBy = by;
   // Inside an explanation, so pointing at the tooltip doesn't close that.
-  (e.closest(".about") || document.body).append($("#hint"));
+  (e.closest(".about") || document.body).append(hintBox);
   showHint();
   if (by === "key") (described = document.activeElement).setAttribute("aria-describedby", "hint");
 }
@@ -515,7 +517,7 @@ function closeHint() {
   clearTimeout(hintTimer);
   if (described) described.removeAttribute("aria-describedby");
   hinted = described = null;
-  $("#hint").hidden = true;
+  hintBox.hidden = true;
 }
 function selected(p, d) {
   if (d.stale || (d.routing.read && !d.routing.session_affinity)) return null;
@@ -2785,7 +2787,7 @@ document.addEventListener("focusin", e => {
 });
 document.addEventListener("focusout", () => { if (hinted && hintBy === "key") closeHint(); });
 // The tooltip of one row can lie over the next one. Pointing there means that row.
-$("#hint").addEventListener("pointermove", e => {
+hintBox.addEventListener("pointermove", e => {
   if (hintBy !== "mouse") return;
   const under = document.elementsFromPoint(e.clientX, e.clientY).map(n => n.closest("[data-hint]")).find(Boolean);
   if (under && under !== hinted) openHint(under, "mouse");

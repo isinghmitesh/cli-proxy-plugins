@@ -136,10 +136,12 @@ function page({ session = {}, local = {}, stores = {}, responses = [], fair = { 
     (els[into] || body).append(els[id]);
   }
   els["#signin"].hidden = els["#next"].hidden = els["#refresh"].hidden = els["#hint"].hidden = els["#time"].hidden = true;
+  const onPage = n => { while (n.parent) n = n.parent; return n === body; };
   const many = {}, heard = (on, t, f) => { (many[t] = many[t] || []).push(f); on[t] = e => many[t].forEach(f => f(e)); };
   Object.assign(doc, {
     createElement: t => new Node_(t), createElementNS: (ns, t) => new Node_(t),
-    querySelector: s => els[s] || body.querySelector(s), querySelectorAll: s => body.querySelectorAll(s),
+    // Like a browser, it doesn't find what a redraw took off the page.
+    querySelector: s => els[s] ? (onPage(els[s]) ? els[s] : null) : body.querySelector(s), querySelectorAll: s => body.querySelectorAll(s),
     addEventListener: (t, f) => heard(doc.listeners, t, f),
   });
   const win = { self: 1, top: 1, innerWidth: 800, scrollY: 0, listeners: {}, addEventListener: (t, f) => { win.listeners[t] = f; } };
@@ -1826,6 +1828,17 @@ await test("every time on the page shows its moment in full", async () => {
   assert(out.findAll(n => n.has("mini")).every(m => m.tabIndex === 0), "the keyboard gets to these too");
 
   assert.match(hintOf(p, out.find("resets").find("rs-end")).join(" | "), /^\w+, \w+ \d+, .* GMT\S* \| This reset expires, in 2d 0h$/);
+});
+
+await test("a redraw after a tooltip inside an explanation leaves the page its tooltip", async () => {
+  const p = await loaded(everything), box = p.els["#hint"], over = target => p.doc.listeners.pointerover({ target, pointerType: "mouse" });
+  const inside = p.out.findAll(n => n.has("about")).map(a => a.findAll(n => n.attrs["data-hint"] !== undefined)[0]).find(Boolean);
+  over(inside);
+  assert(!box.hidden && box.closest(".about"), "the tooltip is in the explanation");
+  setSpan(p, "day");
+  assert(!box.isConnected && box.hidden, "the redraw took it off the page");
+  over(p.out.find("card").find("when"));
+  assert(!box.hidden && box.isConnected);
 });
 
 await test("the tooltip: hover, focus and tap open it; leaving, Escape, scrolling and a tap elsewhere close it", async () => {

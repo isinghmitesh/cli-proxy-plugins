@@ -73,6 +73,16 @@ type ctxKey struct {
 // bytes its tools returned].
 type ctxCount [3]int64
 
+// chatHour is one hour of one chat: a tool it called, or with an empty Tool that
+// it sent a request, or with rtkRewrote as the Detail that rtk rewrote a command
+// of its.
+type chatHour struct {
+	Hour               int64
+	Chat, Tool, Detail string
+}
+
+const rtkRewrote = "rtk"
+
 // chat is one client session: a Claude Code or Codex conversation with its
 // subagents.
 type chat struct {
@@ -85,6 +95,9 @@ type chat struct {
 	Tools    int            // how many tools that set has
 	Used     map[string]use // by tool + "\x00" + detail
 	RTK      use            // commands rtk rewrote in it, and when it last did
+	// Added has the tools the chat was offered only later, when the person had
+	// added a server, and the hour that began, in Unix time.
+	Added map[string]int64
 	// Stored says these counts include what the database has. A chat that
 	// isn't in memory may still have a row there from more than memorySpan
 	// ago, and the next write adds the two up.
@@ -105,6 +118,47 @@ func (c *chat) absorb(o *chat) {
 	for k, u := range o.Used {
 		c.Used[k] = c.Used[k].plus(u)
 	}
+}
+
+func (c *chat) clone() *chat {
+	cp := *c
+	cp.Used, cp.Added = maps.Clone(c.Used), maps.Clone(c.Added)
+	return &cp
+}
+
+// grew notes since when a chat was offered the tools that its new set adds.
+// Those the set loses keep their time, in case they come back.
+func (c *chat) grew(old, set []offered, at int64) {
+	had, has := map[string]bool{}, map[string]bool{}
+	for _, t := range old {
+		had[t.Name] = true
+	}
+	note := func(tool string, since int64) {
+		if c.Added == nil {
+			c.Added = map[string]int64{}
+		}
+		if _, ok := c.Added[tool]; !ok {
+			c.Added[tool] = since
+		}
+	}
+	for _, t := range set {
+		if has[t.Name] = true; !had[t.Name] {
+			note(t.Name, at/3600*3600)
+		}
+	}
+	for tool := range had {
+		if !has[tool] {
+			note(tool, c.First)
+		}
+	}
+}
+
+// offeredSince is when the chat's agent first sent a tool of its set.
+func (c *chat) offeredSince(tool string) int64 {
+	if t, ok := c.Added[tool]; ok {
+		return t
+	}
+	return c.First
 }
 
 // use is how often a chat did something, and when it last did, as
@@ -141,15 +195,33 @@ type db struct {
 	saved    map[savedKey]rtkCount // [tokens saved, commands]
 	ctx      map[ctxKey]ctxCount
 	rtkSeen  map[string]int64 // rtk's tool call IDs
-	reported map[string]int64 // each person's last local report
+	reported map[string]int64 // each person's last local report, however old
+	reports  map[string]int64 // the first hour, in Unix time, that each person's reports were about, as far as memory knows
 	late     []lateRow
 	dirty    dirtySet
+	writing  dirtySet // what the save that is running now writes
+
+	// exact is the first hour, in Unix time, from which chat_hours has every
+	// chat. 0 without a database.
+	exact int64
+	// history is guarded by looking, not by st.
+	history *history
+	// chatHours are the rows of chat_hours for one report, each with the chat's
+	// tool set at the time. nil in the plugin's own db.
+	chatHours map[chatHour]string
 }
 
 func newDB(path string) *db {
 	return &db{path: path, hours: map[aggKey]*agg{}, plugins: map[pluginKey]*agg{}, denials: map[denyKey]int64{}, chats: map[string]*chat{},
 		toolsets: map[string][]offered{}, seen: map[string]int64{}, rtk: map[rtkKey]*rtkCount{}, saved: map[savedKey]rtkCount{},
-		ctx: map[ctxKey]ctxCount{}, rtkSeen: map[string]int64{}, reported: map[string]int64{}, dirty: newDirtySet()}
+		ctx: map[ctxKey]ctxCount{}, rtkSeen: map[string]int64{}, reported: map[string]int64{}, reports: map[string]int64{}, dirty: newDirtySet()}
+}
+
+// reportOn notes that a person's computer reported on an hour.
+func (d *db) reportOn(person string, hour int64) {
+	if t, ok := d.reports[person]; !ok || hour*3600 < t {
+		d.reports[person] = hour * 3600
+	}
 }
 
 // chatKey is a chat's key: a hash of the person and the agent's session ID.
@@ -181,8 +253,14 @@ func (d *db) record(now time.Time, person, client string, s scanned) {
 			d.toolsets[h] = s.Tools
 			d.dirty.toolsets[h] = true
 		}
+		// Many chats begin with a request that has fewer tools or none. What
+		// comes in the same hour is as old as the chat.
+		if h != c.Toolset && t/3600 > c.First/3600 {
+			c.grew(d.toolsets[c.Toolset], s.Tools, t)
+		}
 		c.Toolset, c.Tools = h, len(s.Tools)
 	}
+	d.dirty.chatHours[chatHour{Hour: t / 3600, Chat: key}] = c.Toolset
 	add := func(id, tool, detail string, bytes int, failed bool, denied string) {
 		id = shortHash([]byte(key + "\x00" + id))
 		if _, dup := d.seen[id]; dup {
@@ -216,6 +294,7 @@ func (d *db) record(now time.Time, person, client string, s scanned) {
 		}
 		u := c.Used[tool+"\x00"+detail]
 		c.Used[tool+"\x00"+detail] = use{u[0] + 1, t}
+		d.dirty.chatHours[chatHour{k.Hour, key, tool, detail}] = ""
 	}
 	for _, x := range s.Calls {
 		if x.ID == "" || x.Name == "" {
@@ -316,6 +395,7 @@ func (d *db) recordReport(now time.Time, person string, r localReport) error {
 			p = "other"
 		}
 		k := rtkKey{Hour: at / 3600, Person: person, Program: strings.TrimPrefix(p, "rtk ")}
+		d.reportOn(person, k.Hour)
 		if k.Hour < d.from && d.store != nil {
 			d.late = append(d.late, lateRow{seen, at, k, rewritten == 1, chatKey(person, session)})
 			continue
@@ -334,6 +414,7 @@ func (d *db) recordReport(now time.Time, person string, r localReport) error {
 			if c := d.chats[key]; c != nil {
 				c.RTK = c.RTK.plus(use{1, at})
 				d.dirty.chats[key] = true
+				d.dirty.chatHours[chatHour{k.Hour, key, "", rtkRewrote}] = ""
 			}
 		} else {
 			n[1]++
@@ -348,6 +429,7 @@ func (d *db) recordReport(now time.Time, person string, r localReport) error {
 			k := savedKey{hour / 3600, person}
 			d.saved[k] = rtkCount{tokens, commands}
 			d.dirty.saved[k] = true
+			d.reportOn(person, k.Hour)
 		}
 	}
 	for _, raw := range r.C {
@@ -360,6 +442,7 @@ func (d *db) recordReport(now time.Time, person string, r localReport) error {
 			k := ctxKey{hour / 3600, person, session, clip(kind, 40)}
 			d.ctx[k] = ctxCount{events, kept, returned}
 			d.dirty.ctx[k] = true
+			d.reportOn(person, k.Hour)
 		}
 	}
 	d.reported[person] = t
@@ -387,11 +470,13 @@ func (d *db) prune(now time.Time) {
 	maps.DeleteFunc(d.saved, func(k savedKey, _ rtkCount) bool { return k.Hour < d.from && !d.dirty.saved[k] })
 	maps.DeleteFunc(d.ctx, func(k ctxKey, _ ctxCount) bool { return k.Hour < d.from && !d.dirty.ctx[k] })
 	maps.DeleteFunc(d.rtkSeen, func(id string, t int64) bool { return t < start && !d.dirty.rtkSeen[id] })
-	maps.DeleteFunc(d.reported, func(p string, t int64) bool { return t < start && !d.dirty.reported[p] })
 	maps.DeleteFunc(d.chats, func(id string, c *chat) bool { return c.Last < start && !d.dirty.chats[id] })
 	used := map[string]bool{}
 	for _, c := range d.chats {
 		used[c.Toolset] = true
+	}
+	for _, set := range d.dirty.chatHours {
+		used[set] = true // a report can still ask for it
 	}
 	maps.DeleteFunc(d.toolsets, func(h string, _ []offered) bool { return !used[h] && !d.dirty.toolsets[h] })
 	seenCut := now.Add(-seenTTL).Unix()

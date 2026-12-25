@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html"
 	"net/http"
@@ -49,6 +50,8 @@ var st = struct {
 	lastErr    string
 	lastErrAt  time.Time
 	saveErr    string
+	saveErrAt  time.Time // when saving began to fail
+	started    time.Time // when the core loaded the plugin, so when scanned began
 }{}
 
 // dropped counts requests skipped because the queue was full, and queued
@@ -126,6 +129,9 @@ func configure(body []byte) ([]byte, error) {
 	st.Lock()
 	st.cfg = cfg
 	st.configured = true
+	if st.started.IsZero() {
+		st.started = time.Now()
+	}
 	st.Unlock()
 	startWorker()
 	return okEnvelope(registration(min(req.SchemaVersion, maxSchema)))
@@ -389,10 +395,14 @@ func (d *db) save(now time.Time) {
 	st.Lock()
 	defer st.Unlock()
 	d.finish(b, err, now)
-	if err != nil {
+	switch {
+	case err == nil:
+		st.saveErr, st.saveErrAt = "", time.Time{}
+	case st.saveErr == "":
+		st.saveErrAt = now
+		fallthrough
+	default:
 		st.saveErr = err.Error()
-	} else {
-		st.saveErr = ""
 	}
 }
 
@@ -487,7 +497,7 @@ func ingestReport(value, person string, now time.Time) error {
 func registerManagement() ([]byte, error) {
 	return okEnvelope(map[string]any{
 		"routes": []map[string]string{
-			{"Method": "GET", "Path": "pullsweight/report", "Description": "Tool, MCP server, plugin, skill and shell command usage over the last 24 hours, 7 days or 30 days."},
+			{"Method": "GET", "Path": "pullsweight/report", "Description": "Tool, MCP server, plugin, skill and shell command usage for any time of up to 32 days."},
 		},
 		"resources": []map[string]string{
 			{"Path": "usage", "Menu": "Pulls Weight", "Description": "Tool usage page. Signs in with the management key."},
@@ -510,14 +520,15 @@ func handleManagement(body []byte, now time.Time) ([]byte, error) {
 	switch {
 	case strings.HasPrefix(path, "/v0/management/") && strings.HasSuffix(path, "/"+pluginID+"/report"):
 		// The core checked the management key before calling the plugin.
-		st.Lock()
-		stopped := st.db == nil
-		st.Unlock()
-		if stopped {
-			// An empty report would look as if the counts were gone.
-			return jsonResponse(http.StatusServiceUnavailable, map[string]string{"error": "the core is loading another version of the plugin"})
+		out, err := answerReport(req.Query, now)
+		if err != nil {
+			code := http.StatusServiceUnavailable
+			if errors.As(err, new(badWindow)) {
+				code = http.StatusBadRequest
+			}
+			return jsonResponse(code, map[string]string{"error": err.Error()})
 		}
-		return jsonResponse(http.StatusOK, buildReport(req.Query, now))
+		return jsonResponse(http.StatusOK, out)
 	case strings.HasSuffix(path, "/plugins/"+pluginID+"/usage"):
 		// Resource routes need no key, so the page is static. Its script
 		// fetches the report with the management key.

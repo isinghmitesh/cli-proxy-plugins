@@ -111,8 +111,11 @@ import (
 
 const (
 	sqliteOK        = 0
+	sqliteCorrupt   = 11
+	sqliteNotADB    = 26
 	sqliteHasRow    = 100
 	sqliteDone      = 101
+	sqliteReadOnly  = 0x1
 	sqliteReadWrite = 0x2
 	sqliteCreate    = 0x4
 )
@@ -124,10 +127,31 @@ var (
 
 var errNoSQLite = errors.New("this system has no SQLite library, so counts are kept in memory only and start over when the core restarts")
 
+type sqliteError struct {
+	code int
+	msg  string
+}
+
+func (e *sqliteError) Error() string { return e.msg }
+
+// unreadable says whether SQLite can never read the file. Any other error, such
+// as a lock or a full disk, can be gone the next time.
+func unreadable(err error) bool {
+	var e *sqliteError
+	return errors.As(err, &e) && (e.code == sqliteCorrupt || e.code == sqliteNotADB)
+}
+
 type sqliteDB struct{ p *C.pw_db }
 
 // sqliteOpen opens or creates the database at path.
 func sqliteOpen(path string) (*sqliteDB, error) {
+	return sqliteConnect(path, sqliteReadWrite|sqliteCreate)
+}
+
+// sqliteOpenReader opens the database at path for reading only.
+func sqliteOpenReader(path string) (*sqliteDB, error) { return sqliteConnect(path, sqliteReadOnly) }
+
+func sqliteConnect(path string, flags C.int) (*sqliteDB, error) {
 	sqliteOnce.Do(func() { sqliteAvailable = C.pw_load() == 1 })
 	if !sqliteAvailable {
 		return nil, errNoSQLite
@@ -135,7 +159,7 @@ func sqliteOpen(path string) (*sqliteDB, error) {
 	cpath := C.CString(path)
 	defer C.free(unsafe.Pointer(cpath))
 	var db *C.pw_db
-	rc := C.pw_open(cpath, sqliteReadWrite|sqliteCreate, &db)
+	rc := C.pw_open(cpath, flags, &db)
 	d := &sqliteDB{db}
 	if rc != sqliteOK {
 		err := d.err("open", rc)
@@ -147,10 +171,11 @@ func sqliteOpen(path string) (*sqliteDB, error) {
 }
 
 func (d *sqliteDB) err(what string, rc C.int) error {
-	if d.p == nil {
-		return fmt.Errorf("sqlite %s: code %d", what, int(rc))
+	msg := fmt.Sprintf("code %d", int(rc))
+	if d.p != nil {
+		msg = C.GoString(C.pw_errmsg(d.p))
 	}
-	return fmt.Errorf("sqlite %s: %s", what, C.GoString(C.pw_errmsg(d.p)))
+	return &sqliteError{int(rc), "sqlite " + what + ": " + msg}
 }
 
 func (d *sqliteDB) close() {

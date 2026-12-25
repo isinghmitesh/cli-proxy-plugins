@@ -264,7 +264,7 @@ func TestDatabaseRoundTrip(t *testing.T) {
 
 	// Two weeks on, the older chat is past memorySpan. It leaves memory, now
 	// and after a restart, and every table still has its rows.
-	tables := []string{"tool_calls", "plugin_usage", "denials", "rtk_commands", "rtk_savings", "ctx_savings", "chats", "chat_tools", "toolsets", "rtk_seen", "reporters"}
+	tables := []string{"tool_calls", "plugin_usage", "denials", "rtk_commands", "rtk_savings", "ctx_savings", "chats", "chat_tools", "chat_hours", "toolsets", "rtk_seen", "reporters"}
 	rows := func(d *db) (out []int64) {
 		for _, name := range tables {
 			out = append(out, count(t, d, "SELECT count(*) FROM "+name))
@@ -415,6 +415,97 @@ func TestOldDatabaseVersion(t *testing.T) {
 	}
 }
 
+// chat_hours has a row for each chat, hour and tool, and one for each hour in
+// which the chat sent a request.
+func TestChatHours(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "usage.db")
+	now := time.Date(2026, 12, 20, 12, 30, 0, 0, time.UTC)
+	d, noon := reopen(t, path, now), now.Unix()-1800
+	if d.exact != noon {
+		t.Errorf("a new database counts chats from this hour on: %d, want %d", d.exact, noon)
+	}
+	turn := func(at time.Time, id, name, input string, tools ...string) {
+		t.Helper()
+		d.record(at, "ann", "Claude Code", mustScan(t, claudeTurn(id, name, input, 5, tools...), http.Header{"X-Claude-Code-Session-Id": {"s"}}))
+	}
+	rewrote := func(at time.Time, ids ...string) {
+		t.Helper()
+		for _, id := range ids {
+			row := json.RawMessage(fmt.Sprintf(`[%d, "s", 1, "git status", %q]`, at.Unix(), id))
+			if err := d.recordReport(now, "ann", localReport{V: 1, D: []json.RawMessage{row}}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	turn(now, "1", "Bash", `{"command": "git status"}`, "Bash")
+	rewrote(now, "a", "b")
+
+	// A save that fails keeps the rows for the next one. Meanwhile the chat
+	// gets a tool more.
+	if err := d.store.exec("ALTER TABLE reporters RENAME TO gone"); err != nil {
+		t.Fatal(err)
+	}
+	b := d.takeBatch(now)
+	turn(now, "2", "Bash", `{"command": "git diff"}`, "Bash", "Read")
+	turn(now.Add(time.Hour), "", "", "", "Bash") // a subagent has fewer
+	err := writeBatch(d.store, b)
+	d.finish(b, err, now)
+	if err == nil || count(t, d, "SELECT count(*) FROM chat_hours") != 0 {
+		t.Fatalf("the save should have failed: %v", err)
+	}
+	if err := d.store.exec("ALTER TABLE gone RENAME TO reporters"); err != nil {
+		t.Fatal(err)
+	}
+	turn(now.Add(time.Hour), "3", "Read", `{}`, "Bash", "Read")
+	persist(t, d, now)
+	small, big := toolsetHash(mustScan(t, claudeTurn("", "", "", 0, "Bash"), nil).Tools), d.chats[chatKey("ann", "s")].Toolset
+	rows := func() string {
+		t.Helper()
+		var out []string
+		if err := d.store.query("SELECT hour, tool, detail, toolset FROM chat_hours ORDER BY hour, tool, detail", func(r sqliteRow) {
+			set := map[string]string{small: "small", big: "big", "": "-"}[r.text(3)]
+			out = append(out, strings.TrimSpace(fmt.Sprintf("%+d %s %s", (r.int(0)-noon)/3600, r.text(1)+"/"+r.text(2), set)))
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return strings.Join(out, ", ")
+	}
+	want := "+0 / big, +0 /rtk -, +0 Bash/git -, +1 / big, +1 Read/ -"
+	if got := rows(); got != want {
+		t.Errorf("rows: %s\nwant  %s", got, want)
+	}
+
+	// The same version goes on where it was.
+	since := d.exact
+	now = now.Add(60 * 24 * time.Hour)
+	if d = reopen(t, path, now); d.exact != since {
+		t.Errorf("after a restart chats are exact since %d, want %d", d.exact, since)
+	}
+	// A command from two months ago, which only a report could tell. The chat
+	// has left memory.
+	rewrote(now.Add(-60*24*time.Hour+3*time.Hour), "late")
+	persist(t, d, now)
+	if got := rows(); got != want+", +3 /rtk -" {
+		t.Errorf("rows after a late report: %s", got)
+	}
+
+	// An older version saved, so its requests are missing. Counting starts over
+	// with the next full hour.
+	if err := d.store.exec(fmt.Sprintf("INSERT OR REPLACE INTO meta VALUES ('since', '%d')", d.since)); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 { // the second time after a save
+		if d = reopen(t, path, now); d.exact != now.Unix()+1800 {
+			t.Errorf("after an older version chats are exact since %d, want %d", d.exact, now.Unix()+1800)
+		}
+		persist(t, d, now)
+	}
+	// The clock was a day ahead.
+	if d = reopen(t, path, now.Add(-24*time.Hour)); d.exact != now.Unix()+1800-86400 {
+		t.Errorf("with the clock set right chats are exact since %d, want %d", d.exact, now.Unix()+1800-86400)
+	}
+}
+
 func TestUnreadableDatabaseIsMovedAside(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "usage.db")
@@ -431,13 +522,54 @@ func TestUnreadableDatabaseIsMovedAside(t *testing.T) {
 	}
 	for _, p := range []string{path, newer} {
 		d, note, err := openDB(p, now)
-		if err != nil || d.store == nil || !strings.Contains(note, ".unreadable-") {
+		if err != nil || d.store == nil || !strings.Contains(note, ".unreadable-") || strings.Contains(note, "nil") {
 			t.Fatalf("%s: %v, note %q", p, err, note)
 		}
 		d.store.close()
 		if _, err := os.Stat(p + fmt.Sprintf(".unreadable-%d", now.Unix())); err != nil {
 			t.Errorf("%s should have been moved aside: %v", p, err)
 		}
+	}
+}
+
+// The first start after an update adds a table. A disk that is full at that
+// moment, or another program that has the database locked, must not cost the
+// team its counts.
+func TestDatabaseThatCannotBeWrittenStays(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "usage.db")
+	now := time.Date(2026, 12, 20, 12, 30, 0, 0, time.UTC)
+	d := reopen(t, path, now)
+	// As version 0.4.0 left it.
+	if err := d.store.exec("DROP TRIGGER chat_hours_gap; DROP TABLE chat_hours; PRAGMA journal_mode = DELETE"); err != nil {
+		t.Fatal(err)
+	}
+	fails := func(why string) {
+		t.Helper()
+		d, note, err := openDB(path, now)
+		if err == nil {
+			d.store.close()
+			t.Errorf("%s: the database opened, note %q", why, note)
+		}
+		if aside, _ := filepath.Glob(path + ".unreadable-*"); len(aside) > 0 {
+			t.Fatalf("%s: the database was moved to %s", why, aside)
+		}
+	}
+	if err := d.store.exec("BEGIN IMMEDIATE"); err != nil {
+		t.Fatal(err)
+	}
+	fails("locked")
+	d.store.close()
+	if err := os.Chmod(path, 0o400); err != nil {
+		t.Fatal(err)
+	}
+	fails("read-only")
+	if err := os.Chmod(path, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if d, note, err := openDB(path, now); err != nil || note != "" {
+		t.Errorf("with the database free again: %v, note %q", err, note)
+	} else {
+		d.store.close()
 	}
 }
 

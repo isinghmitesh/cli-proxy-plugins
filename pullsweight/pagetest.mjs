@@ -1427,13 +1427,14 @@ await test("chat numbers that aren't exact say so, with the range and why", asyn
 await test("a panel without data in a past time stays, with one line", async () => {
   const nothing = { totals: { calls: 0, errors: 0, denied: 0, bytes: 0, chats: 0, tool_chats: 0 }, series: { groups: [], hours: [] }, sent_series: { groups: [], hours: [] }, groups: [], shell: [], skills: [], agents: [], commands: [], denied: [], people: [{ ...full.people[0], rtk_report: undefined, calls: 0, chats: 0, saved_tokens: 0 }], clients: [],
     rtk: { rewritten: 0, passed: 0, saved_tokens: 0, chats: 0, programs: [] }, context_mode: { bytes_kept_out: 0, bytes_returned: 0, chats: 0, kinds: [] }, saved: { rtk_tokens: 0, ctx_tokens: 0, hours: [] } };
-  const p = await open({ ...full, agents: [], people: full.people.slice(0, 1) }, rates, [past(nothing), past({ ...nothing, data_since: "2026-12-19T09:00:00Z" })]), titles = () => p.out.tag("h2").map(h => h.textContent), before = titles();
+  const p = await open({ ...full, agents: [], people: full.people.slice(0, 2) }, rates, [past(nothing), past({ ...nothing, data_since: "2026-12-19T09:00:00Z" })]), titles = () => p.out.tag("h2").map(h => h.textContent), before = titles();
   await goBack(p);
   assert.deepEqual(titles(), before.filter(t => t !== "People"));
   for (const [title, says] of [["Saved per hour", "Nothing saved on Sat, Dec 19."], ["Sent to the model per hour", "No tool calls on Sat, Dec 19."], ["Not approved", "Every call was approved on Sat, Dec 19."], ["rtk", "rtk saw no shell commands on Sat, Dec 19."], ["Skills", "None used on Sat, Dec 19."]])
     assert.equal(panel(p.out, title).findAll(n => n.has("sub")).at(-1).textContent, says);
   assert.equal(titles().includes("Subagents"), false, "one that was never there doesn't turn up");
   assert.match(p.out.textContent, /^No chats on Sat, Dec 19/);
+  assert.equal(p.els["#time"].tag("select")[0].hidden, false, "or the arrows would move");
   await goBack(p);
   assert.match(tileOf(p, "Tool calls").textContent, /No data before Dec 19/, "that isn't zero");
   for (const title of ["Sent to the model per hour", "Not approved", "Skills"]) assert.match(panel(p.out, title).textContent, /No data before Dec 19\./);
@@ -1550,7 +1551,7 @@ await test("a clock that is ahead costs one more request", async () => {
 await test("the person picker comes before the arrows, and after them on a phone", async () => {
   const p = await open(full), bar = p.els["#time"].children;
   assert.deepEqual([bar[0].tagName, bar[1].className], ["select", "seg"]);
-  assert(!/\.time select\{[^}]*margin-left:auto/.test(src));
+  assert.match(src, /\.time select\{width:160px;/, "a longer name in another time doesn't move the arrows");
   assert.match(src, /@media\(max-width:1120px\)\{\[data-embedded\] \.time\{top:82px\}\}/, "all of the bar needs 913 px beside the Management Center's 200");
   assert.match(src.slice(src.indexOf("@media(max-width:640px){.wrap")), /\.time select\{order:1;/);
 });

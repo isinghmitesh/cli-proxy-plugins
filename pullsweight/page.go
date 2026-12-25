@@ -37,7 +37,7 @@ main{transition:opacity .15s}main:not(:empty){min-height:100vh}main.old{opacity:
 .time .seg{flex:none}.time .seg button{display:inline-flex;align-items:center;justify-content:center;min-width:38px;height:34px;padding:0 14px}.time .seg button[aria-disabled=true]{color:var(--other);cursor:default}
 .shown{display:flex;align-items:center;gap:8px;min-height:36px}.shown button{white-space:nowrap}.shown>span{position:relative;display:inline-flex}.shown .short{display:none}.shown [data-fk=tonow]{padding:4px 11px;color:var(--accent)}
 .shown input{position:absolute;left:0;bottom:0;width:100%;height:100%;padding:0;border:0;opacity:0;pointer-events:none}
-#name{display:inline-flex;align-items:center;gap:7px;padding:5px 8px;border-color:transparent;background:none;font-size:15px}#name .ic{color:var(--muted)}.time select{max-width:200px;text-overflow:ellipsis}
+#name{display:inline-flex;align-items:center;gap:7px;padding:5px 8px;border-color:transparent;background:none;font-size:15px}#name .ic{color:var(--muted)}.time select{width:160px;text-overflow:ellipsis}
 .turn{position:relative;display:inline-flex}.turn i{position:absolute;inset:0;border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%;opacity:0}
 .busy .turn .ic{opacity:0;transition:opacity 0s .3s}.busy .turn i{opacity:1;transition:opacity 0s .3s;animation:turn .8s linear infinite}@keyframes turn{to{transform:rotate(1turn)}}
 @media(prefers-reduced-motion:reduce){.busy .turn i{animation:none}}
@@ -107,7 +107,7 @@ details.table{margin-top:10px;overflow-x:auto}details.table td,details.table th{
 .pop p+p,.pop p+ol{margin-top:7px}.pop ol{margin:0;padding-left:18px}
 @media(max-width:900px){.trio{grid-template-columns:1fr}}
 @media(max-width:640px){.wrap{padding:18px 16px 36px}.panel,.signin{padding:16px}.version,#updated,#words i{display:none}.legend button,.th button{min-height:28px}details.table summary{padding:9px 0}h1{font-size:22px}
-.time{gap:4px 6px;margin:-8px -8px 4px;padding:7px}.time .seg{width:100%}.time .seg button{flex:1;min-width:0;height:40px;padding:0}.shown{flex:1 1 0;gap:4px;min-height:40px}.shown button,.time select{min-height:38px}.shown .long{display:none}.shown .short{display:inline}#name{padding:0 6px;font-size:14px;line-height:1.25;text-align:left}.shown #name{white-space:normal;overflow-wrap:normal}.time select{order:1;flex:0 1 auto;max-width:44%}
+.time{gap:4px 6px;margin:-8px -8px 4px;padding:7px}.time .seg{width:100%}.time .seg button{flex:1;min-width:0;height:40px;padding:0}.shown{flex:1 1 0;gap:4px;min-height:40px}.shown button,.time select{min-height:38px}.shown .long{display:none}.shown .short{display:inline}#name{padding:0 6px;font-size:14px;line-height:1.25;text-align:left}.shown #name{white-space:normal;overflow-wrap:normal}.time select{order:1;flex:0 1 auto;width:auto;max-width:44%}
 .list,.short,.deny-list,.dead{--cols:minmax(0,2fr) repeat(2,minmax(0,1fr))}.wide{display:none}.tile b{font-size:20px}
 .amt{flex-direction:column-reverse;align-items:flex-end;gap:3px}.bar{flex:none;width:100%}}
 /* A contrast theme paints backgrounds over, and some of them are the charts. */
@@ -571,6 +571,7 @@ toNow.hidden = picker.hidden = true;
 picker.dataset.fk = "person";
 picker.setAttribute("aria-label", "Person");
 // The person comes first, because the Management Center's buttons float over the bar's other end.
+// So it has a fixed width and stays once it is there, or the arrows would move with the names.
 $("#time").append(picker, div("seg", back, ...spans.values(), forth), div("shown", el("span", "", nameButton, dateInput), toNow));
 
 // live is the last report up to now. It says since when there are records: calls, or what
@@ -641,7 +642,7 @@ function nameTime() {
   if (picker._all !== all) picker.replaceChildren(...[{ id: "", name: "Everyone" }, ...list].map(p => { const o = el("option", "", p.name); o.value = p.id; return o; }));
   picker._all = all;
   if (picker.value !== person) picker.value = person; // it may be open
-  picker.hidden = last.people.length < 2 && !person;
+  picker.hidden = met.size < 2 && !person;
 }
 
 // ---------- loading ----------

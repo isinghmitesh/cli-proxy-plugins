@@ -164,7 +164,7 @@ summary{font-size:15px}details details{margin-top:12px}.choices summary{font-siz
 .sum>.tc{margin-top:12px}
 .sum-order{margin-top:16px}
 .sum-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:27px;margin-bottom:6px}
-.sum-bar h3{font-size:14px;white-space:nowrap}.sum-name{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 10px}.rates-age{white-space:nowrap}
+.sum-bar h3{font-size:14px;white-space:nowrap}.sum-name{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 10px}.rates-age{white-space:nowrap}.sum-more{flex:none}
 .sum-legend{display:flex;gap:22px;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x proximity}
 .sum-legend.more{padding-bottom:10px}.sum-legend.more::-webkit-scrollbar{height:6px}.sum-legend.more::-webkit-scrollbar-thumb{background:var(--axis);border-radius:3px}
 @supports not selector(::-webkit-scrollbar){.sum-legend.more{scrollbar-width:thin}}

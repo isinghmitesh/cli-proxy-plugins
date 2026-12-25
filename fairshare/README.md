@@ -72,7 +72,7 @@ A time in the past fills the whole page:
 
 - The total, how it compares with the same length of time before it, and what caching saved. The comparison is missing when that earlier time wasn't recorded in full.
 - The chart, and the split by person and by model. People you removed keep their names.
-- The burn-up, with what the 5-hour or 7-day limit counted at each moment, against today's limits. The cards give each person's highest use and when it was. They say who reached which limit and when, in the view of either limit, and those people come first. In the table each row has the highest use since the row above.
+- The burn-up, with what the 5-hour or 7-day limit counted at each moment, against today's limits. The cards give each person's highest use and when it was. They say who reached which limit and when, in the view of either limit, and those people come first. In the table each row has the highest use since the row above, for the 7-day limit by the full hour.
 - For a month that was recorded in full, admins see how many times over it would have paid for the subscriptions.
 
 The people list and the model prices are about now, so they don't show in the past. Time before the first record is hatched. Teammates have the same control over their own history, and never see anyone else's.

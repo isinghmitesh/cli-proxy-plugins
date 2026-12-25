@@ -1518,6 +1518,8 @@ function timeChart({ name, about, full, height: low, frame, least, fit = r => r,
     const px = e => Math.max(L, Math.min(W - R, e.clientX - root.getBoundingClientRect().left));
     root.onpointerdown = e => { if (e.button) return; dragging = true; drag = px(e); dragged = false; root.setPointerCapture?.(e.pointerId); show(snap(time(drag))); };
     root.onpointermove = e => {
+      // No button is down, so a menu took the end of the drag.
+      if (drag !== null && e.buttons === 0) { root.onpointercancel(); dropped(); return; }
       if (rests(e)) return;
       const x = px(e);
       if (least && drag !== null && Math.abs(x - drag) > 4) {
@@ -2017,6 +2019,7 @@ function burnChart(lines, span, pct, full, now) {
 
 // The same as a table. now has a row of its own, and the table opens there. In a past time each
 // row has the highest since the row above, because a peak is over long before the next row.
+// For 7 days that is the highest at the full hours, so it says about.
 function burnTable(lines, span, pct, full, now) {
   const every = now === null ? full[1] - full[0] <= 2 * DAY ? full[1] - full[0] <= 6 * HOUR ? 30 : 60 : full[1] - full[0] <= 8 * DAY ? 360 : 1440 : span === "7d" ? 720 : 60;
   const times = [...hourTicks(...full, every).filter(t => now === null || Math.abs(t - now) >= MIN), ...(now === null ? [] : [now])].sort((a, b) => a - b);
@@ -2024,7 +2027,7 @@ function burnTable(lines, span, pct, full, now) {
   if (now === null) {
     const ends = [...new Set([...times.filter(t => t > full[0]), full[1]])];
     const rows = ends.map((to, i) => ({ from: i ? ends[i - 1] : full[0], to }));
-    return tableOf((lines.some(l => l.about) ? "About the highest" : "Highest") + " since the row above", lines, rows.map(b => el("tr", {}, el("td", {}, stretch(b, { now: Infinity })), ...lines.map(l => el("td", {}, cell(l, l.most(b.from, b.to), b.from))))));
+    return tableOf((span === "7d" || lines.some(l => l.about) ? "About the highest" : "Highest") + " since the row above", lines, rows.map(b => el("tr", {}, el("td", {}, stretch(b, { now: Infinity })), ...lines.map(l => el("td", {}, cell(l, l.most(b.from, b.to), b.from))))));
   }
   return tableOf("Time", lines, times.map(t => el("tr", { className: t === now ? "now" : "" },
     el("td", {}, ...(t === now ? [el("span", { className: "nowrow" }, nowRow())] : []), longWhen(t) + (t > now ? " (" + goingOn(lines) + ")" : "")), ...lines.map(l => el("td", {}, cell(l, l.at(t), t))))));

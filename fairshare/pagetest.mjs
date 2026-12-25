@@ -1929,6 +1929,20 @@ await run("a refresh waits for a drag across a chart", { ...crewOpts, timers: tr
     all(chart(ids), n => n.fk === "unzoom:" + name)[0].onclick();
   }
 });
+await run("a drag whose end a menu took is over when the pointer moves again", { ...crewOpts, timers: true }, async ({ ids, faults, clock }) => {
+  for (const [chart, name] of [[use, "use"], [burnOf, "burn"]]) {
+    let go; clock.now += 1000;
+    faults[USAGE] = new Promise(r => { go = r; });
+    ids.refresh.listeners.click(); await flush();
+    const box = boxIn(chart(ids)), root = box.children[0], at = (x, buttons) => ({ button: 0, buttons, pointerId: 1, pointerType: "mouse", clientX: x, clientY: 40 });
+    root.onpointerdown(at(300, 1)); root.onpointermove(at(400, 1));
+    go(); for (let i = 0; i < 20; i++) await flush();
+    assert(boxIn(chart(ids)) === box, name + ": redrawn while someone drags");
+    root.onpointermove(at(500, 0));
+    assert(boxIn(chart(ids)) !== box, name + ": the new numbers never came");
+    assert(all(chart(ids), n => n.fk === "unzoom:" + name)[0].hidden, name + ": it zoomed");
+  }
+});
 await run("keyboard focus on a card shows each time in it", { ...crewOpts, users: [burner("alice", { order: 0, since_ms: SINCE }), burner("bob", { order: 1, since_ms: SINCE, blocked_until: new Date(NOON + HR).toISOString(), spend_5h: 99, limit_5h: 12 })] }, async ({ ids, env }) => {
   env.document.listeners.keydown({ key: "Tab", target: ids.out });
   const times = pickOf(ids, "bob").querySelectorAll("time"), lines = hintText(ids, pickOf(ids, "bob"));
@@ -2142,6 +2156,10 @@ await run("a past table has the highest since the row above", { ...crewOpts, use
     assert(shown(trs[0]).startsWith("Highest since the row above") && trs.length === rows + 1, span + ": " + trs.length + " rows, " + shown(trs[0]));
     assert(bob.length === (inMonth ? 1 : 0), span + ": the peak is in " + bob.length + " rows");
     if (span === "week") assert(shown(trs[5]).includes("15%"), "alice's highest between two full hours: " + shown(trs[5]));
+    burnButton(ids, "7-day limit").onclick();
+    const seven = shown(all(burnOf(ids).find(n => n.className === "tc-table"), n => n.tagName === "tr")[0]);
+    assert(seven.startsWith("About the highest since the row above"), "only the full hours are known: " + seven);
+    burnButton(ids, "5-hour limit").onclick();
     if (span === "week") assert(shown(bob[0]).startsWith(fullDate(stoppedAt) + ", " + hm(midnightOf(NOON, -9) + 12 * HR) + " to " + hm(midnightOf(NOON, -9) + 18 * HR)), shown(bob[0]));
   }
 });

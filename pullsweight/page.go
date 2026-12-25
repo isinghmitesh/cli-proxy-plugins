@@ -36,7 +36,7 @@ main{transition:opacity .15s}main:not(:empty){min-height:100vh}main.old{opacity:
 .time .seg{flex:none}.time .seg button{display:inline-flex;align-items:center;justify-content:center;min-width:38px;height:34px;padding:0 14px}.time .seg button[aria-disabled=true]{color:var(--other);cursor:default}
 .shown{display:flex;align-items:center;gap:8px;min-height:36px}.shown button{white-space:nowrap}.shown>span{position:relative;display:inline-flex}.shown .short{display:none}.shown [data-fk=tonow]{padding:4px 11px;color:var(--accent)}
 .shown input{position:absolute;left:0;bottom:0;width:100%;height:100%;padding:0;border:0;opacity:0;pointer-events:none}
-#name{display:inline-flex;align-items:center;gap:7px;padding:5px 8px;border-color:transparent;background:none;font-size:15px}#name .ic{color:var(--muted)}.time select{margin-left:auto;max-width:200px}
+#name{display:inline-flex;align-items:center;gap:7px;padding:5px 8px;border-color:transparent;background:none;font-size:15px}#name .ic{color:var(--muted)}.time select{max-width:200px;text-overflow:ellipsis}
 .turn{position:relative;display:inline-flex}.turn i{position:absolute;inset:0;border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%;opacity:0}
 .busy .turn .ic{opacity:0;transition:opacity 0s .3s}.busy .turn i{opacity:1;transition:opacity 0s .3s;animation:turn .8s linear infinite}@keyframes turn{to{transform:rotate(1turn)}}
 @media(prefers-reduced-motion:reduce){.busy .turn i{animation:none}}
@@ -54,7 +54,7 @@ main>*+*,.tables>*+*{margin-top:16px}
 .head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:10px}
 .link{border:0;background:none;padding:0;color:var(--accent);font-weight:600;font-size:13px;text-align:left}
 .tile .link{color:var(--accent);margin-top:4px;white-space:nowrap}.tile .twist::before{margin-right:3px;border-width:4px 0 4px 5px}.tile.opens{cursor:pointer}.tile.opens:hover{border-color:var(--accent)}
-.legend{gap:2px 4px}.legend button{display:inline-flex;align-items:center;gap:6px;border:0;background:none;padding:3px 7px;margin-left:-3px;font-size:13px;font-weight:400;color:var(--muted);border-radius:6px}.legend button:hover{color:var(--ink)}.legend button[aria-pressed=true]{background:var(--soft);color:var(--ink);font-weight:600}.legend i,.tip i{display:inline-block;width:10px;height:10px;border-radius:3px}
+.legend{gap:2px 4px}.legend button{display:inline-flex;align-items:center;gap:6px;border:0;background:none;padding:3px 7px;margin-left:-3px;font-size:13px;font-weight:400;color:var(--muted);border-radius:6px}.legend button:hover{color:var(--ink)}.legend button[aria-pressed=true]{background:var(--soft);color:var(--ink);font-weight:600}.legend b{font-weight:600;color:var(--ink)}.legend i,.tip i{display:inline-block;width:10px;height:10px;border-radius:3px}
 .plot{position:relative;margin-top:12px;padding-right:44px;outline-offset:6px}.area{position:relative}.area.drag{cursor:crosshair;touch-action:pan-y;-webkit-user-select:none;user-select:none}
 .band{position:absolute;top:0;bottom:0;background:var(--grid);border-radius:4px;pointer-events:none}
 .hatch{position:absolute;top:0;bottom:0;left:0;display:flex;align-items:center;justify-content:center;overflow:hidden;font-size:12px;color:var(--muted);pointer-events:none;background:repeating-linear-gradient(135deg,var(--line) 0 1px,transparent 1px 7px)}.hatch span{margin:0 4px;padding:1px 7px;border-radius:5px;background:var(--panel);text-align:center;overflow-wrap:normal}
@@ -68,7 +68,7 @@ main>*+*,.tables>*+*{margin-top:16px}
 .grid{display:grid;grid-template-columns:var(--cols);column-gap:14px}
 .th button{border:0;background:none;padding:0;font-size:12px;color:inherit;text-align:inherit}.th button:hover{color:var(--accent)}.th [aria-sort] button{color:var(--ink)}.th [aria-sort] button::after{content:"\2193";margin-left:3px}.th [aria-sort=ascending] button::after{content:"\2191"}
 .cell{padding:8px 0;border-top:1px solid var(--line);text-align:right;white-space:nowrap}
-.cell.name{text-align:left;white-space:normal}
+.cell.name{text-align:left;white-space:normal}.cell.wraps{white-space:normal}
 .th .cell{font-size:12px;color:var(--muted);font-weight:600;border-top:0;padding-top:0;white-space:normal;align-self:end}
 .opens{cursor:pointer}.twist{display:inline-flex;align-items:flex-start;border:0;background:none;padding:0;color:inherit;font-weight:inherit;text-align:left}
 .twist::before{content:"";flex:none;border:4px solid transparent;border-left:6px solid var(--muted);margin:6px 7px 0 0}
@@ -82,8 +82,8 @@ main>*+*,.tables>*+*{margin-top:16px}
 .trio{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
 .note{margin-top:10px}
 .people [role=cell] [aria-pressed]{border:0;background:none;padding:0;color:var(--accent);font-weight:600;text-align:left}
-.people .current{color:var(--ink)}
-table{border-collapse:collapse;font-size:12px;margin-top:8px;width:100%}th,td{text-align:right;padding:4px 8px;border-top:1px solid var(--line)}th:first-child,td:first-child{text-align:left}
+.people .current{color:var(--ink)}.people .picked{background:var(--soft);box-shadow:-8px 0 var(--soft),8px 0 var(--soft)}.people .picked .cell{font-weight:600}
+table{border-collapse:collapse;font-size:12px;margin-top:8px;width:100%}th,td{text-align:right;padding:4px 8px;border-top:1px solid var(--line)}th:first-child,td:first-child{text-align:left}.total td{font-weight:600}
 details.table{margin-top:10px;overflow-x:auto}details.table td,details.table th{white-space:nowrap}details.table summary{font-size:13px;color:var(--accent);padding:4px 0}
 .foot{font-size:12px;color:var(--muted)}
 #words i{font-style:normal}.when{border-radius:3px}.when:hover,.when:focus-visible,.hinted:hover{cursor:help;text-decoration:underline dotted 1px;text-underline-offset:3px}.when:focus-visible{outline-offset:1px}
@@ -102,15 +102,15 @@ details.table{margin-top:10px;overflow-x:auto}details.table td,details.table th{
 .ic{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .pop{display:none;position:absolute;z-index:30;top:100%;left:-6px;margin-top:6px;width:max-content;max-width:min(360px,82vw);padding:11px 13px;border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--ink);box-shadow:0 18px 44px -10px rgba(8,16,28,.35);text-align:left;white-space:normal}
 .pop::before{content:"";position:absolute;left:0;right:0;top:-8px;height:8px}
-.eye:focus-visible+.pop,.about.open .pop{display:block}@media(hover:hover){.about:hover .pop{display:block}}
+.eye:focus-visible+.pop,.pop:focus-within,.about.open .pop{display:block}@media(hover:hover){.about:hover .pop{display:block}}
 .pop p+p,.pop p+ol{margin-top:7px}.pop ol{margin:0;padding-left:18px}
 @media(max-width:900px){.trio{grid-template-columns:1fr}}
 @media(max-width:640px){.wrap{padding:18px 16px 36px}.panel,.signin{padding:16px}.version,#updated,#words i{display:none}.legend button,.th button{min-height:28px}details.table summary{padding:9px 0}h1{font-size:22px}
-.time{gap:4px 6px;margin:-8px -8px 4px;padding:7px}.time .seg{width:100%}.time .seg button{flex:1;min-width:0;height:40px;padding:0}.shown{flex:1 1 0;gap:4px;min-height:40px}.shown button,.time select{min-height:38px}.shown .long{display:none}.shown .short{display:inline}#name{padding:0 6px;font-size:14px;line-height:1.25;text-align:left}.shown #name{white-space:normal;overflow-wrap:normal}.time select{flex:0 1 auto;max-width:44%}
+.time{gap:4px 6px;margin:-8px -8px 4px;padding:7px}.time .seg{width:100%}.time .seg button{flex:1;min-width:0;height:40px;padding:0}.shown{flex:1 1 0;gap:4px;min-height:40px}.shown button,.time select{min-height:38px}.shown .long{display:none}.shown .short{display:inline}#name{padding:0 6px;font-size:14px;line-height:1.25;text-align:left}.shown #name{white-space:normal;overflow-wrap:normal}.time select{order:1;flex:0 1 auto;max-width:44%}
 .list,.short,.deny-list,.dead{--cols:minmax(0,2fr) repeat(2,minmax(0,1fr))}.wide{display:none}.tile b{font-size:20px}
 .amt{flex-direction:column-reverse;align-items:flex-end;gap:3px}.bar{flex:none;width:100%}}
 /* A contrast theme paints backgrounds over, and some of them are the charts. */
-@media(forced-colors:active){.legend i,.tip i,.bar,.bar i,.hatch,.band,.brush,.turn i{forced-color-adjust:none}[aria-pressed=true]{outline:2px solid Highlight;outline-offset:-3px}.tip,#hint{border:1px solid CanvasText}.seg button[aria-disabled=true]{color:GrayText!important}}
+@media(forced-colors:active){.legend i,.tip i,.bar,.bar i,.hatch,.band,.brush,.turn i{forced-color-adjust:none}[aria-pressed=true]{outline:2px solid Highlight;outline-offset:-3px}.twist::before{forced-color-adjust:none;border-color:transparent transparent transparent CanvasText}.tip,#hint{border:1px solid CanvasText}.seg button[aria-disabled=true]{color:GrayText!important}}
 </style>
 </head>
 <body>
@@ -295,8 +295,10 @@ function hint(e, lines) {
   return e;
 }
 let hinted = null, hintBy = "", hintTimer = 0, described = null;
+// Kept here, because a redraw can take it off the page with the explanation it is in.
+const hintBox = $("#hint");
 function showHint() {
-  const box = $("#hint"), lines = hinted._hint(serverNow()).filter(Boolean), said = lines.join("|");
+  const box = hintBox, lines = hinted._hint(serverNow()).filter(Boolean), said = lines.join("|");
   if (box._said !== said) box.replaceChildren(...lines.map((s, i) => el(i || lines.length < 2 ? "span" : "b", "", s)));
   box._said = said;
   box.hidden = false;
@@ -314,7 +316,7 @@ function openHint(e, by) {
   hinted = e;
   hintBy = by;
   // Inside an explanation, so pointing at the tooltip doesn't close that.
-  (e.closest(".about") || document.body).append($("#hint"));
+  (e.closest(".about") || document.body).append(hintBox);
   showHint();
   if (by === "key") (described = document.activeElement).setAttribute("aria-describedby", "hint");
 }
@@ -322,7 +324,7 @@ function closeHint() {
   clearTimeout(hintTimer);
   if (described) described.removeAttribute("aria-describedby");
   hinted = described = null;
-  $("#hint").hidden = true;
+  hintBox.hidden = true;
 }
 // It shows at once on hover, on keyboard focus and on a tap. Leaving, Escape, scrolling
 // and a tap elsewhere close it. The pointer can move onto it.
@@ -400,7 +402,12 @@ function about(topic, ...body) {
   w.addEventListener("pointerenter", w.place);
   b.addEventListener("focus", w.place);
   b.addEventListener("click", () => w.pin(!opened[fk]));
-  b.addEventListener("keydown", e => { if (e.key === "Escape") { w.pin(false); b.blur(); } });
+  // The Tab key goes on to the times in it, and it stays open for them.
+  for (const x of [b, pop]) x.addEventListener("keydown", e => {
+    if (e.key !== "Escape") return;
+    w.pin(false);
+    if (x.contains(document.activeElement)) document.activeElement.blur();
+  });
   return w;
 }
 document.addEventListener("pointerdown", e => {
@@ -457,9 +464,10 @@ function change(d, is, was, text) {
   const by = Math.round((is / was - 1) * 100), than = BEFORE[d.win.span];
   const said = !was ? is ? "None " + than : "" : !by ? "The same as " + than : by >= 900 ? num(Math.round(is / was)) + " times " + than : Math.abs(by) + "% " + (by > 0 ? "more" : "less") + " than " + than;
   if (!said) return null;
-  const e = el("span", "when", said), from = windowOf(d)[0];
+  // The plugin compares with as many hours, also when the clocks changed in between.
+  const e = el("span", "when", said), [from, to] = windowOf(d);
   e.setAttribute("tabindex", "0");
-  return el("p", "sub change", hint(e, () => [text(was) + " " + than, ends(midnight(from, -DAYS[d.win.span]), from)]));
+  return el("p", "sub change", hint(e, () => [text(was) + " " + than, ends(2 * from - to, from)]));
 }
 // "No data before Dec 19" for a time that was over before since, in ms.
 const lacking = (d, since) => since && windowOf(d)[1] <= since ? "No data before " + dateOf(since) : "";
@@ -481,11 +489,13 @@ function chatsText(d, n, max, all, allMax) {
 }
 // The same in a table, where a cell with a tooltip is one stop for the Tab key.
 function chatsCell(d, cls, r) {
-  const c = cell(cls, countOf(r.chats, r.chats_max) + (r.offered ? " of " + num(r.offered) : ""));
-  if (!wide(r.chats, r.chats_max) && !wide(r.offered, r.offered_max)) return c;
+  // A chat that called a tool was offered it, also where the records don't say so for certain.
+  const had = r.offered || r.offered_max, all = had ? Math.max(r.offered || 0, r.chats) : 0, most = had ? Math.max(all, r.offered_max || 0, r.chats_max || 0) : 0;
+  const c = cell(cls, countOf(r.chats, r.chats_max) + (had ? " of " + (all ? "" : "up to ") + num(all || most) : ""));
+  if (!wide(r.chats, r.chats_max) && !wide(all, most)) return c;
   c.className += " hinted";
   c.setAttribute("tabindex", "0");
-  return hint(c, () => [between(r.chats, r.chats_max) + (r.offered ? " of " + between(r.offered, r.offered_max) : "") + " chats", whyWide(d)]);
+  return hint(c, () => [between(r.chats, r.chats_max) + (had ? " of " + between(all, most) : "") + " chats", whyWide(d)]);
 }
 
 // ---------- the time shown ----------
@@ -553,13 +563,15 @@ toNow.setAttribute("aria-label", "Back to now");
 toNow.hidden = picker.hidden = true;
 picker.dataset.fk = "person";
 picker.setAttribute("aria-label", "Person");
-$("#time").append(div("seg", back, ...spans.values(), forth), div("shown", el("span", "", nameButton, dateInput), toNow), picker);
+// The person comes first, because the Management Center's buttons float over the bar's other end.
+$("#time").append(picker, div("seg", back, ...spans.values(), forth), div("shown", el("span", "", nameButton, dateInput), toNow));
 
 // live is the last report up to now. It says since when there are records: calls, or what
 // a teammate's computer saved before that. 0 while there are none.
 let live = null;
 function began() {
-  const all = live ? [live.data_since && ms(live.data_since), live.saved_since * 1000].filter(Boolean) : [];
+  // A person picked in the past is only in the report on screen.
+  const own = last && isPast(last) ? last : live, all = live ? [live.data_since && ms(live.data_since), own.saved_since * 1000].filter(Boolean) : [];
   return all.length ? Math.min(...all) : 0;
 }
 // A window that already reaches the first records is the last one.
@@ -621,7 +633,7 @@ function nameTime() {
   const list = everyone(last), all = JSON.stringify(list.map(p => [p.id, p.name]));
   if (picker._all !== all) picker.replaceChildren(...[{ id: "", name: "Everyone" }, ...list].map(p => { const o = el("option", "", p.name); o.value = p.id; return o; }));
   picker._all = all;
-  picker.value = person;
+  if (picker.value !== person) picker.value = person; // it may be open
   picker.hidden = last.people.length < 2 && !person;
 }
 
@@ -697,10 +709,12 @@ function findKey() {
   if (!key) { forget(); signedIn(false); }
   return key;
 }
+// The browser's own words for a failed read differ from browser to browser.
+const inWords = said => e => { throw new Error(e.name === "TimeoutError" ? "the proxy didn't answer within 30 seconds" : said); };
 async function get(path, signal) {
   const opts = { headers: { Authorization: "Bearer " + key } };
   try { opts.signal = signal || AbortSignal.timeout(30000); } catch (e) {}
-  return fetch(path, opts);
+  return fetch(path, opts).catch(inWords("the proxy didn't answer"));
 }
 
 // show draws the picked report up to now if the page has a copy, and reads it unless
@@ -791,6 +805,7 @@ function arrived(c) {
 // Fair Share knows people's names and the prices. The core gives this plugin
 // only a hash of each name, so the page sends the names to have them matched.
 async function askFairShare() {
+  const knew = names && JSON.stringify([names, former]);
   try {
     const r = await get("/v0/management/fairshare/usage"), f = r.ok ? await r.json() : {};
     // 404 is a proxy without Fair Share. After any other error the last answer stands.
@@ -801,6 +816,8 @@ async function askFairShare() {
     }
   } catch (e) {}
   names = names || [];
+  // Reports read with other names show keys in place of them.
+  if (knew && JSON.stringify([names, former]) !== knew) pasts.clear();
 }
 // readReport reads one report, or signs out and returns nothing.
 async function readReport(w, person, signal) {
@@ -813,9 +830,17 @@ async function readReport(w, person, signal) {
     for (const n of names) q.push("name=" + encodeURIComponent(n));
     for (const n of former) q.push("former=" + encodeURIComponent(n));
     const r = await get("/v0/management/pullsweight/report?" + q.join("&"), signal);
+    // The browser's clock can be so wrong that this was another time by the plugin's clock,
+    // for example one that is still to come. Its clock is known now, so ask once more.
+    const another = () => !again && w.end === null && bounds(w, serverNow())[1] / 1000 !== to;
+    if (r.status === 400) {
+      const told = Date.parse(r.headers.get("Date"));
+      if (told) drift = told - Date.now();
+      if (another()) continue;
+    }
     if (r.status === 401 || r.status === 403) { signOut("The proxy refused that management key."); return null; }
     if (!r.ok) throw new Error(await reasonOf(r));
-    const data = await r.json(), at = Date.now();
+    const data = await r.json().catch(inWords("the proxy's answer isn't a usage report")), at = Date.now();
     data.win = w;
     if (w.end !== null) {
       // Numbers of another time never show under this one.
@@ -824,9 +849,7 @@ async function readReport(w, person, signal) {
       return { at, data };
     }
     drift = ms(data.now) - at;
-    // With the browser's clock behind, the time asked for was over already, and the report
-    // of a time that is over leaves out what is about now. The clock is known now.
-    if (again || !data.window || data.window.to * 1000 > ms(data.now)) return { at, data };
+    if (!data.window || !another()) return { at, data };
   }
 }
 // The plugin says what is wrong in a sentence.
@@ -948,18 +971,20 @@ let tableBox = null;
 // A panel that had something on this visit stays in its place for a past time without
 // anything, so the page doesn't jump from step to step.
 const seen = new Set();
-function orNothing(d, title, made, nothing, since) {
+// none is why that isn't zero, if it isn't.
+function orNothing(d, title, made, nothing, none) {
   if (made) seen.add(title);
   if (made || !isPast(d) || query || !seen.has(title)) return made;
-  const none = lacking(d, since);
   return div("panel", div("head", el("h2", "", title)), el("p", "sub", ...(none ? [none] : [nothing + " ", ...during(d)]), "."));
 }
+const noCalls = d => lacking(d, d.data_since && ms(d.data_since));
 function fillTables(d) {
-  const parts = [["denied", orNothing(d, "Not approved", notApproved(d), "Every call was approved")], ["groups", orNothing(d, "Plugins and MCP servers", groups(d), "Nobody used one")],
-    ["builtins", orNothing(d, "Built-in tools", builtins(d), "Nobody used one")], ["shell", orNothing(d, "Shell commands", shell(d), "No commands")],
-    ["rtk", rtkPanel(d)], ["context-mode", orNothing(d, "context-mode", ctxPanel(d), "It kept nothing out")], ["extras", extras(d)]].filter(p => p[1]);
+  const none = noCalls(d);
+  const parts = [["denied", orNothing(d, "Not approved", notApproved(d), "Every call was approved", none)], ["groups", orNothing(d, "Plugins and MCP servers", groups(d), "Nobody used one", none)],
+    ["builtins", orNothing(d, "Built-in tools", builtins(d), "Nobody used one", none)], ["shell", orNothing(d, "Shell commands", shell(d), "No commands", none)],
+    ["rtk", rtkPanel(d)], ["context-mode", orNothing(d, "context-mode", ctxPanel(d), "It kept nothing out", silence(d))], ["extras", extras(d)]].filter(p => p[1]);
   tableBox.replaceChildren(...parts.map(([name, e]) => { e.dataset.part = name; return e; }));
-  found.textContent = query && !parts.length ? "No tool has “" + finder.value.trim() + "” in its name" : "";
+  found.textContent = query && !parts.length ? "No tool has \"" + finder.value.trim() + "\" in its name" : "";
 }
 function render(d) {
   aboutId = 0;
@@ -985,7 +1010,7 @@ const everyone = d => !person || d.people.some(p => p.id === person) ? d.people 
 
 function agents(d) {
   if (d.clients.length) return el("p", "sub", "Chats by agent: ", ...d.clients.flatMap((c, i) => [(i ? ", " : "") + c.name + " ", chatsText(d, c.chats, c.chats_max)]));
-  return isPast(d) ? el("p", "sub", "No chats ", ...during(d)) : null;
+  return isPast(d) ? el("p", "sub", ...(noCalls(d) ? [noCalls(d)] : ["No chats ", ...during(d)])) : null;
 }
 
 // ---------- dollars ----------
@@ -1012,12 +1037,30 @@ function usdRange(t) {
   const a = usd(low(t)), b = usd(high(t));
   return a === b ? a : a + " to " + b;
 }
+// Saved tokens in dollars, as in the first tile, with the tokens on hover.
+function worth(t, more) {
+  if (!rates) return tokens(t) + " tokens";
+  const e = el("span", "when", usdRange(t));
+  e.setAttribute("tabindex", "0");
+  return hint(e, () => [tokens(t) + " tokens", more]);
+}
 const savedOf = d => d.saved ? (d.saved.rtk_tokens || 0) + (d.saved.ctx_tokens || 0) : 0;
 const reports = p => p.saved_tokens != null || !!p.rtk_report;
 // A computer has stopped reporting when its person went on for more than a day after its last
 // report. Someone on holiday hasn't stopped.
 const stopped = p => !!p.rtk_report && !!p.last_call && p.last_call * 1000 - ms(p.rtk_report) > DAY;
 const lastReport = p => moment(p.rtk_report, (t, now) => "last report " + daysAgo(t, now), "The last report of this person's computer");
+// "1 stopped", with who and when on hover.
+function quitters(people) {
+  const e = el("span", "when", people.length + " stopped");
+  e.setAttribute("tabindex", "0");
+  return hint(e, now => people.map(p => p.name + ", " + lastReport(p).say(ms(p.rtk_report), now) + ", " + exact(p.rtk_report, now)));
+}
+// "No reports from Ben yet" when nothing saved means that nobody reported, or "".
+function silence(d) {
+  const one = person && everyone(d).find(p => p.id === person);
+  return lacking(d, d.saved_since * 1000) || ((one ? [one] : d.people).some(reports) ? "" : "No reports from " + (one ? one.name : "anyone") + (isPast(d) ? " by then" : " yet"));
+}
 const setupSteps = () => el("ol", "",
   el("li", "", "Install sqlite3 if the computer doesn't have it."),
   el("li", "", "Run the setup command of Fair Share 0.12.0 or newer. Run it again if that was before both plugins were on this proxy."),
@@ -1036,7 +1079,7 @@ function savedTile(d) {
   const pool = one ? [one] : d.people.filter(p => (p.known && !p.former) || reports(p)), sent = pool.filter(reports).length, quit = pool.filter(stopped);
   if (!t && !sent) return isPast(d) ? tile("Saved", "No reports", "from " + (one ? one.name : "anyone") + " by then", null, "big") : tile("Saved", "No reports", "from " + (one ? one.name : "anyone") + " yet", about("saved", whySetup, setupSteps()), "big");
   const from = one ? ["for " + one.name, ...(quit.length ? [", ", lastReport(one)] : [])]
-    : ["reports from " + sent + " of " + pool.length + (pool.length === 1 ? " person" : " people"), ...(quit.length ? [", ", hint(el("span", "when", quit.length + " stopped"), now => quit.map(p => p.name + ", " + lastReport(p).say(ms(p.rtk_report), now)))] : [])];
+    : ["reports from " + sent + " of " + pool.length + (pool.length === 1 ? " person" : " people"), ...(quit.length ? [", ", quitters(quit)] : [])];
   const b = d.before, was = b && b.rtk_tokens != null ? b.rtk_tokens + (b.ctx_tokens || 0) : null, changed = change(d, t, was, v => (rates ? usdRange(v) + ", " : "") + tokens(v) + " tokens");
   if (!rates) return tile("Saved", tokens(t) + " tokens", from, about("saved", "Tokens rtk and context-mode kept out of requests, by their own count. context-mode counts everything it kept out, so this can be too high.", needPrices), "big", changed);
   return tile("Saved, at API prices", usdRange(t), [tokens(t) + " tokens, ", ...from],
@@ -1051,13 +1094,17 @@ const history = d => period(inDays(daysKept(d)), deadFrom(d), ms(d.now), "What d
 function deadTile(d) {
   const w = d.dead_weight;
   if (!w) return null;
-  if (!w.tools) return tile("Dead weight", "None", ["no unused tools found in ", history(d)]);
-  const fresh = d.groups.flatMap(g => g.rows).filter(r => r.new).length;
+  const price = (first, resent) => rates ? usd(deadCost(first, resent)) : tokens(Math.round((first + resent) / 4)) + " tokens";
+  // Tools without a call that aren't sure to be unused. A plugin older than 0.5.0 doesn't say.
+  const u = w.unseen && w.unseen.tools ? w.unseen : null;
+  const maybe = u ? num(u.tools) + (w.tools ? " more" : u.tools === 1 ? " tool" : " tools") + " had no call the plugin saw, and cost " + price(u.first_bytes, u.resent_bytes) + ". Codex and the model's provider can call a tool without the plugin seeing it, so " + (u.tools === 1 ? "it isn't" : "they aren't") + " in the sum." : null;
+  if (!w.tools) return tile("Dead weight", "None", ["no unused tools found in ", history(d)], maybe && about("dead weight", maybe));
+  const fresh = d.groups.flatMap(g => g.rows).filter(r => r.new && r.idle).length;
   const first = w.first_bytes || 0, resent = w.resent_bytes || 0, each = size(w.bytes_per_request);
   const why = about("dead weight", [num(w.tools) + (w.tools === 1 ? " tool was" : " tools were") + " never used in ", history(d), ", but agents send their definitions with every request. No request carries all of them, so the size is an average."],
-    fresh ? num(fresh) + (fresh === 1 ? " unused tool is" : " unused tools are") + " less than 7 days old and not counted." : null,
+    fresh ? num(fresh) + (fresh === 1 ? " unused tool is" : " unused tools are") + " less than 7 days old and not counted." : null, maybe,
     rates ? "The cost is an estimate at API prices: 4 bytes per token, at the new input price the first time and the re-read price after that." : needPrices);
-  const cost = first || resent, box = cost ? tile("Dead weight", rates ? usd(deadCost(first, resent)) : tokens(Math.round((first + resent) / 4)) + " tokens", ["in ", history(d), ", about " + each + " in an average request"], why)
+  const cost = first || resent, box = cost ? tile("Dead weight", price(first, resent), ["in ", history(d), ", about " + each + " in an average request"], why)
     : tile("Dead weight", each, "in an average request", why);
   if (!w.list || !w.list.length) return box;
   const b = button("link twist", "dead", num(w.tools) + (w.tools === 1 ? " unused tool" : " unused tools"));
@@ -1084,13 +1131,13 @@ function deadList(d) {
   return div("panel", div("head", el("h2", "", "Dead weight"), el("span", "sub", "Tools nobody called in ", history(d))), t);
 }
 function tiles(d) {
-  const t = d.totals, one = person && everyone(d).find(p => p.id === person), b = d.before || {}, none = lacking(d, d.data_since && ms(d.data_since));
+  const t = d.totals, one = person && everyone(d).find(p => p.id === person), b = d.before || {}, none = noCalls(d);
   if (none) return div("tiles", savedTile(d), ...["Tool calls", "Results sent to the model", "Not approved"].map(name => tile(name, "No data", none.slice(8))));
   return div("tiles", savedTile(d), deadTile(d),
     tile("Tool calls", num(t.calls), ["in ", chatsText(d, t.tool_chats, t.tool_chats_max, t.chats, t.chats_max), " chats, " + num(t.errors) + " failed"], null, "", change(d, t.calls, b.calls, v => num(v) + " calls")),
     tile("Results sent to the model", size(t.bytes), t.calls ? size(Math.round(t.bytes / t.calls)) + " per call on average" : "", null, "", change(d, t.bytes, b.bytes, size)),
     tile("Not approved", num(t.denied), pct(t.denied, t.calls) + " of calls didn't run", null, "", change(d, t.denied, b.denied, v => num(v) + " calls")),
-    rtkSeen(d) ? tile("rtk rewrote", pct(d.rtk.rewritten, d.rtk.rewritten + d.rtk.passed), "of shell commands, saving " + tokens(d.rtk.saved_tokens) + " tokens")
+    rtkSeen(d) ? tile("rtk rewrote", pct(d.rtk.rewritten, d.rtk.rewritten + d.rtk.passed), ["of shell commands, saving ", worth(d.rtk.saved_tokens)])
       : (one ? [one] : d.people).some(reports) ? tile("rtk rewrote", "None", ["shell commands ", ...during(d)])
       : tile("rtk rewrote", "No reports", "from " + (one ? one.name : "any teammate") + (isPast(d) ? " by then" : " yet")));
 }
@@ -1116,7 +1163,10 @@ function unzoom() { if (zoom) { zoom = null; redraw(); } }
 // slots are a chart's bars: hours for up to two days, local days otherwise.
 function slots(d) {
   const [a, b] = zoomOf(d) || windowOf(d), bars = [], hourly = b - a <= 49 * HOUR;
-  if (hourly) for (let t = Math.ceil(a / HOUR) * HOUR; t < Math.min(b, hourEnd(ms(d.now))); t += HOUR) bars.push({ start: t, end: t + HOUR });
+  // Hours that are still to come have no bar, but there is always one. Where a day starts at
+  // half past an hour, today has none before that.
+  const first = Math.ceil(a / HOUR) * HOUR, stop = Math.min(b, Math.max(hourEnd(ms(d.now)), first + HOUR));
+  if (hourly) for (let t = first; t < stop; t += HOUR) bars.push({ start: t, end: t + HOUR });
   else for (let i = 0, t = a; t < b; t = midnight(a, ++i)) bars.push({ start: t, end: midnight(a, i + 1) });
   return { bars, hourly };
 }
@@ -1177,8 +1227,8 @@ function point(t, by) {
 }
 // barChart draws stacked bars. o: id, label, bars, hourly, series [{id, name, color, dim}] from
 // the bottom up, text(v) for a value, tick(v, step) for the axis, k to turn a value into the
-// axis's unit, least (the smallest axis step), noun after a total, and since, when the records
-// began in ms.
+// axis's unit, least (the smallest axis step), noun after a total, since, when the records
+// began in ms, and sum(v), the text and the tooltip of a series' total for the legend.
 function barChart(d, o) {
   const bars = o.bars, n = bars.length, a = bars[0].start, z = bars[n - 1].end, now = ms(d.now);
   // One series alone stands on the base line, with an axis of its own.
@@ -1302,10 +1352,12 @@ function barChart(d, o) {
     else return;
     e.preventDefault();
   });
+  const totals = o.series.map((s, i) => bars.reduce((t, b) => t + b.vals[i], 0));
   // Pointing at a name in the legend dims the others. A click shows that one alone.
   const fade = id => { for (const [r, s] of drawn) r.setAttribute("opacity", id == null || id === s ? 1 : .2); };
   const legend = o.series.length < 2 ? null : div("legend", ...o.series.map((s, i) => {
-    const b = button("", "series:" + o.id + ":" + s.id, swatch(s), s.name);
+    const [text, more] = o.sum ? o.sum(totals[i]) : [], b = button("", "series:" + o.id + ":" + s.id, swatch(s), s.name, text && el("b", "", text));
+    if (more) hint(b, () => [more]);
     b.setAttribute("aria-pressed", String(i === alone));
     b.addEventListener("pointerenter", () => fade(s.id));
     b.addEventListener("pointerleave", () => fade());
@@ -1314,6 +1366,7 @@ function barChart(d, o) {
   }));
   const table = el("table", "", el("tr", "", el("th", "", o.hourly ? "Hour" : "Day"), ...o.series.map(s => el("th", "", s.name)), el("th", "", "Total")));
   for (const b of bars) if (b.total) table.append(el("tr", "", el("td", "", bucketName(d, b)), ...o.series.map((s, i) => el("td", "", o.text(b.vals[i]))), el("td", "", o.text(b.total))));
+  if (bars.filter(b => b.total).length > 1) table.append(el("tr", "total", el("td", "", "Total"), ...totals.map(v => el("td", "", o.text(v))), el("td", "", o.text(totals.reduce((a, b) => a + b, 0)))));
   return [legend, wrap, axis(bars, o.hourly, now), disclose("table-" + o.id, "Show as a table", table)];
 }
 function swatch(s) {
@@ -1348,18 +1401,18 @@ function savedChart(d) {
     const noon = d.win.span === "day" ? 0 : 12 * 3600;
     fold(bars, d.saved.bars.map(b => [(typeof b.start === "string" ? ms(b.start) / 1000 : b.start) + noon, b.rtk_tokens, b.ctx_tokens]), 2);
   }
-  const none = lacking(d, d.saved_since * 1000);
   if (!savedOf(d) && !d.people.some(reports) && !(isPast(d) && seen.has("saved"))) return null;
   seen.add("saved");
   const title = about("saved per " + unit,
     rates ? "Counts each token once, at Fair Share's average price for new input, like the low number in the Saved tile. Point at a bar for the tokens." + (isPast(d) ? " " + thisWeek(d) : "")
       : "Tokens rtk and context-mode kept out of requests, by their own count.", rates ? null : needPrices);
-  if (!savedOf(d)) return div("panel", div("head", titled("h2", "Saved per " + unit, title)), el("p", "sub", ...(none ? [none] : ["Nothing saved ", ...during(d)]), "."));
+  if (!savedOf(d)) return div("panel", div("head", titled("h2", "Saved per " + unit, title)), el("p", "sub", ...(silence(d) ? [silence(d)] : ["Nothing saved ", ...during(d)]), "."));
   const series = [{ id: "rtk", name: "rtk", color: "var(--s3)" }, { id: "context-mode", name: "context-mode", color: "var(--s4)" }];
   const exact = v => v >= 1e6 ? +(v / 1e6).toFixed(2) + "M" : v >= 1e3 ? +(v / 1e3).toFixed(2) + "K" : num(v);
   return div("panel", div("head", titled("h2", "Saved per " + unit, title), div("row", ...zoomNote(d, "saved"))),
     ...barChart(d, { id: "saved", label: "Saved per " + unit, bars, hourly, series, since: d.saved_since ? d.saved_since * 1000 : 0,
       text: v => (rates ? usd(low(v)) + ", " : "") + tokens(v) + " tokens",
+      sum: v => rates ? [usd(low(v)), tokens(v) + " tokens"] : [tokens(v) + " tokens"],
       tick: rates ? (v, step) => "$" + (step < 1 ? v.toFixed(2) : num(v)) : exact,
       k: rates ? rates.new_per_m / 1e6 : 1, least: rates ? 0.01 : 1 }));
 }
@@ -1412,6 +1465,7 @@ function disclose(id, title, ...body) {
 //   name   { head, of(row) the name, notes(row) what stands behind it, link(row) a button in its place }
 //   cols   { id, head, v(row) to sort by, show(row) a cell, wide if phones have no room for it }
 //   kids   (row) the rows under one that opens
+//   picked (row) whether it stands out
 // On a phone every row opens, to show the columns that have no room.
 function table(o) {
   const cols = [{ id: "name", head: o.name.head, v: o.name.of }, ...o.cols], narrow = narrowed.matches && o.cols.some(c => c.wide);
@@ -1446,7 +1500,7 @@ function table(o) {
       if (e._hint) e.dataset.fk = "cell:" + id + ":" + c.id;
       return e;
     })];
-    const row = role(line(cls + (opens ? " opens" : ""), ...cells.map(c => role(c, "cell"))), "row");
+    const row = role(line(cls + (opens ? " opens" : "") + (o.picked && o.picked(r) ? " picked" : ""), ...cells.map(c => role(c, "cell"))), "row");
     if (opens) row.addEventListener("click", e => { if (!up(e, narrowed.matches ? "button,.about,.when,.hinted" : "button,.about,.when")) turn(); });
     t.append(row);
     if (open && narrow) t.append(div("facts", ...o.cols.filter(c => c.wide).map(c => { const e = c.show(r); e.className = "fact"; return e.textContent ? div("fact", c.head, e) : null; })));
@@ -1489,7 +1543,9 @@ const failed = r => r.errors ? num(r.errors) + " (" + pct(r.errors, r.calls) + "
 const isIdle = r => typeof r.idle === "boolean" ? r.idle : !r.calls;
 function useNote(d, r) {
   if (typeof r.idle !== "boolean") return r.calls || d.window ? null : pill("dead weight", "idle");
-  if (r.new) return pill(r.first_offered ? moment(r.first_offered * 1000, () => "new, not used yet", "An agent first offered it") : "new, not used yet");
+  const fresh = r.unseen ? "new, no call seen" : "new, not used yet";
+  if (r.new) return pill(r.first_offered ? moment(r.first_offered * 1000, () => fresh, "An agent first offered it") : fresh);
+  if (r.unseen) return pill(r.last_used ? moment(r.last_used * 1000, t => "no call seen since " + shortDate(t), "The last call") : "no call seen");
   if (r.idle && d.window && r.last_used) return pill(moment(r.last_used * 1000, t => "not used since " + shortDate(t), "The last call"), "idle");
   if (r.idle && r.first_offered * 1000 > deadFrom(d) + DAY) return pill(moment(r.first_offered * 1000, t => "never used since " + shortDate(t), "An agent first offered it"), "idle");
   if (r.idle) return pill(["never used in ", history(d)], "idle");
@@ -1580,7 +1636,8 @@ function ctxPanel(d) {
   const rows = c ? c.kinds.filter(k => hit(k.name, ctxNames[k.name])) : [];
   if (!rows.length) return null;
   return div("panel", div("head", titled("h2", "context-mode", about("context-mode", "Its calls show under Plugins and MCP servers. These numbers come from its own log on each computer, which the reporter that rtk uses sends too.")), el("span", "sub", "What it kept out of the model's context, on teammates' computers")),
-    el("p", "lede", "context-mode kept " + size(c.bytes_kept_out) + " out of the model's context in " + num(c.chats) + (c.chats === 1 ? " chat" : " chats") + ", by its own count."),
+    el("p", "lede", ...(rates && d.saved ? ["context-mode saved about ", worth(d.saved.ctx_tokens || 0, size(c.bytes_kept_out) + " kept out of the model's context")] : ["context-mode kept " + size(c.bytes_kept_out) + " out of the model's context"]),
+      " in " + num(c.chats) + (c.chats === 1 ? " chat" : " chats") + ", by its own count."),
     table({ id: "ctx", cls: "short", label: "context-mode", rows, by: "kept", name: { head: "What", of: k => ctxNames[k.name] || k.name }, cols: [
       { id: "times", head: "Times", v: k => k.events, show: k => cell("", num(k.events)) },
       { id: "kept", head: "Kept out", v: k => k.bytes_kept_out, show: k => cell("", k.bytes_kept_out ? size(k.bytes_kept_out) : "") },
@@ -1610,11 +1667,11 @@ function rtkPanel(d) {
     silent.length ? "No reports from " + silent.map(p => p.name).join(", ") + "." : null, ...(silent.length || !reporting.length ? [whySetup, setupSteps()] : []));
   if (query && !d.rtk.programs.some(p => hit(p.name))) return null;
   if (!rtkSeen(d)) {
-    return div("panel", div("head", titled("h2", "rtk", why)), el("p", "sub", ...(past || reporting.length ? ["No rtk reports ", ...during(d), "."] : ["No rtk reports yet."])));
+    return div("panel", div("head", titled("h2", "rtk", why)), el("p", "sub", ...((past || person) && silence(d) ? [silence(d), "."] : past || reporting.length ? ["rtk saw no shell commands ", ...during(d), "."] : ["No rtk reports yet."])));
   }
   const r = d.rtk, all = r.rewritten + r.passed;
   return div("panel", div("head", titled("h2", "rtk", why), el("span", "sub", "Shell commands rtk rewrote on teammates' computers")),
-    el("p", "lede", "rtk rewrote " + num(r.rewritten) + " of " + num(all) + " shell commands (" + pct(r.rewritten, all) + ") in ", chatsText(d, r.chats, r.chats_max), (r.chats === 1 && !wide(1, r.chats_max) ? " chat" : " chats") + " and saved about " + tokens(r.saved_tokens) + " tokens, by rtk's own count."),
+    el("p", "lede", "rtk rewrote " + num(r.rewritten) + " of " + num(all) + " shell commands (" + pct(r.rewritten, all) + ") in ", chatsText(d, r.chats, r.chats_max), (r.chats === 1 && !wide(1, r.chats_max) ? " chat" : " chats") + " and saved about ", worth(r.saved_tokens), ", by rtk's own count."),
     table({ id: "rtk", cls: "short", label: "rtk", rows: r.programs.filter(p => hit(p.name)), by: "rewritten", limit: 15, name: { head: "Program", of: p => p.name }, cols: [
       { id: "rewritten", head: "Rewritten", v: p => p.rewritten, show: p => cell("", num(p.rewritten)) },
       { id: "passed", head: "Passed through", v: p => p.passed, show: p => cell("", num(p.passed)) },
@@ -1628,7 +1685,7 @@ function mini(d, id, title, list, label) {
 }
 function extras(d) {
   const parts = [["skills", "Skills", d.skills, "Skill"], ["subagents", "Subagents", d.agents, "Type"], ["commands", "Slash commands", d.commands, "Command"]]
-    .map(([id, title, list, label]) => orNothing(d, title, mini(d, id, title, list, label), "None used")).filter(Boolean);
+    .map(([id, title, list, label]) => orNothing(d, title, mini(d, id, title, list, label), "None used", noCalls(d))).filter(Boolean);
   return parts.length ? div("trio", ...parts) : null;
 }
 
@@ -1637,14 +1694,14 @@ function savedCell(d, p, max) {
   if (!reports(p) && isPast(d)) return cell("", "no reports");
   if (!reports(p)) return cell("", "not set up ", about("setting up " + p.name, p.known ? null : "This key belongs to no Fair Share person. It can be one of the core's own API keys, or of someone who was removed.", whySetup, setupSteps()));
   const t = p.saved_tokens;
-  return t ? barCell("", t, max, rates ? usd(low(t)) : tokens(t), tokens(t) + " tokens" + (rates ? ", " + usdRange(t) + " at API prices" : ""), "") : cell("", stopped(p) ? lastReport(p) : "0 tokens");
+  return t ? barCell("", t, max, rates ? usd(low(t)) : tokens(t), tokens(t) + " tokens" + (rates ? ", " + usdRange(t) + " at API prices" : ""), "") : stopped(p) ? cell("wraps", lastReport(p)) : cell("", "0 tokens");
 }
 function people(d) {
   if (d.people.length < 2 && !person) return null;
   // Phones have room for two columns beside the name.
   const share = p => pct(Math.round(p.rtk_share * 1000), 1000), past = isPast(d);
   const has = !!d.saved, rows = everyone(d), max = most(rows, "saved_tokens"), ran = p => p.rtk_commands ?? (p.rtk_share ? 1 : d.window ? 0 : 1);
-  const t = table({ id: "people", cls: "people " + (has ? "saved" : "quad"), label: "People", rows, by: has ? "saved" : "calls",
+  const t = table({ id: "people", cls: "people " + (has ? "saved" : "quad"), label: "People", rows, by: has ? "saved" : "calls", picked: p => !!person && p.id === person,
     name: { head: "Person", of: p => p.name, notes: p => [p.former ? pill("removed") : null], link: p => {
       const b = button(p.id === person ? "current" : "", "person:" + p.id, p.name);
       b.setAttribute("aria-pressed", String(p.id === person));

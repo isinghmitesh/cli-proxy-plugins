@@ -918,18 +918,18 @@ function needs() {
 const KEPT = 24, answers = new Map(), recent = new Map(), keyOf = q => q.from + "-" + q.to;
 const have = () => win.end === null ? recent.get(win.span)?.asOf === asOf : answers.has(keyOf(needs()));
 const answered = () => win.end === null ? recent.get(win.span)?.h : answers.get(keyOf(needs()));
-let turning = 0, asking = null, missed = null;
+let turning = 0, asking = null, missed = null, drawnOf = 0;
 function forgetTimes() {
   clearTimeout(turning);
   if (asking) asking.abort();
   asking = missed = usage = null;
-  turning = 0;
+  turning = drawnOf = 0;
   answers.clear(); recent.clear();
   dim(false);
 }
 // Reads what is missing, unless that is on its way already.
 function fetchMissing() {
-  if (!turning && !have() && (!asking || asking.now)) readTime(needs());
+  if (!turning && !have() && (!asking || asking.now)) return readTime(needs());
 }
 function moveTo(w) {
   win = w;
@@ -993,6 +993,7 @@ function couldnt(what) {
 function draw() {
   const h = answered();
   if (win.end !== null && !h && !missed) return; // still loading
+  drawnOf = asOf;
   render(admin ? usage.users : [usage], h, usage.prices);
 }
 // Where to scroll after a redraw. The part that the viewer looks at stays where it is,
@@ -1028,8 +1029,8 @@ function signedIn(label) {
   $("#who").textContent = label; $("#who").hidden = false;
 }
 
-// Puts an answer on the page, from a read or a copy. at is when it was read.
-function show(data, at) {
+// Takes an answer in, from a read or a copy. at is when it was read.
+function take(data, at) {
   readAt = at; nextAt = at + AUTO;
   asOf = (admin ? data.users[0]?.as_of_ms : data.as_of_ms) || at;
   drift = asOf - at;
@@ -1040,9 +1041,15 @@ function show(data, at) {
   signedIn(admin ? "Admin" : data.name || "Teammate");
   listPeople();
   nameTime();
-  // A past page stays as it is, because this answer is about now.
-  if (win.end == null) draw();
-  fetchMissing();
+}
+// Draws a new answer once, together with the history that belongs to it, unless that takes
+// long. A second redraw would take the focus that a closed dialog has just given back. A past
+// page stays as it is, because this answer is about now.
+async function showBoth() {
+  const w = win, read = fetchMissing();
+  if (w.end !== null) return;
+  if (read) await Promise.race([read, new Promise(go => setTimeout(go, 2000))]);
+  if (win === w && usage && drawnOf !== asOf) draw();
 }
 function forget() { try { localStorage.removeItem(LAST); } catch (e) {} }
 // Draws the last answer if this version of the page kept one.
@@ -1050,7 +1057,9 @@ function showLast() {
   try {
     const c = JSON.parse(localStorage.getItem(LAST));
     if (c.version !== VERSION || !(c.at <= Date.now())) return false;
-    show(c.data, c.at);
+    take(c.data, c.at);
+    draw();
+    fetchMissing();
     return true;
   } catch (e) { readAt = 0; return false; }
 }
@@ -1108,10 +1117,13 @@ async function load(all = true) {
       }
       const data = await r.json(), at = Date.now();
       if (requestKey !== key) return;
-      refreshing = lost = false;
+      lost = false;
       known = true; refusals = 0;
       if (!fromApp) try { sessionStorage.setItem(TYPED, JSON.stringify({ key, admin })); } catch (e) {}
-      show(data, at);
+      take(data, at);
+      await showBoth();
+      if (requestKey !== key) return;
+      refreshing = false;
       tick();
       if (fromApp) try { localStorage.setItem(LAST, JSON.stringify({ version: VERSION, at, data })); } catch (e) { forget(); }
     }

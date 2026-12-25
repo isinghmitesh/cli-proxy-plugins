@@ -1440,3 +1440,10 @@ await test("two names of one tool are told apart, and rtk's share is empty witho
   assert.deepEqual(rowsOf(p, "Plugins and MCP servers").slice(1).map(r => r.children[0].textContent), ["get_issue mcp__github__get_issue", "get_issue github__get_issue", "list"]);
   assert(!/75%|0%/.test(rowsOf(p, "People")[0].textContent));
 });
+
+await test("the hatch ends before the bar of the day the records began", async () => {
+  const since = new Date(2026, 11, 10, 15), p = await open(daily("7d"), rates, [past({ data_since: since.toISOString(), saved_since: since / 1000 })]);
+  await p.press("back"); await p.later();
+  assert.equal(p.name, "Dec 7 to Dec 13");
+  for (const title of ["Saved per day", "Sent to the model per day"]) assert.equal(Math.round(parseFloat(panel(p.out, title).find("hatch").style.width)), 43, "three days of seven");
+});

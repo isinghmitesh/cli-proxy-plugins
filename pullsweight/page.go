@@ -47,8 +47,8 @@ main>*+*,.tables>*+*{margin-top:16px}
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:9px;overflow:hidden;background:var(--panel)}
 .seg button{border:0;border-radius:0;padding:6px 14px;font-weight:600;color:var(--muted)}.seg button+button{border-left:1px solid var(--line)}
 .seg button[aria-pressed=true]{background:var(--soft);color:var(--accent)}.seg button:focus-visible{outline-offset:-3px}
-.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,130px),1fr));gap:12px}
-.tile{border-radius:12px;background:var(--panel);border:1px solid var(--line);padding:14px 16px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,124px),1fr));gap:12px}
+.tile{border-radius:12px;background:var(--panel);border:1px solid var(--line);padding:14px 13px 14px 14px}
 .tile b{display:block;font-size:24px;letter-spacing:-.5px;line-height:1.25;margin:2px 0}
 .tile h3{font-size:13px;font-weight:600;color:var(--muted)}.tile.big{grid-column:span 2}.tile.big b{font-size:28px}
 .head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:10px}
@@ -57,7 +57,7 @@ main>*+*,.tables>*+*{margin-top:16px}
 .legend{gap:2px 4px}.legend button{display:inline-flex;align-items:center;gap:6px;border:0;background:none;padding:3px 7px;margin-left:-3px;font-size:13px;font-weight:400;color:var(--muted);border-radius:6px}.legend button:hover{color:var(--ink)}.legend button[aria-pressed=true]{background:var(--soft);color:var(--ink);font-weight:600}.legend i,.tip i{display:inline-block;width:10px;height:10px;border-radius:3px}
 .plot{position:relative;margin-top:12px;padding-right:44px;outline-offset:6px}.area{position:relative}.area.drag{cursor:crosshair;touch-action:pan-y;-webkit-user-select:none;user-select:none}
 .band{position:absolute;top:0;bottom:0;background:var(--grid);border-radius:4px;pointer-events:none}
-.hatch{position:absolute;top:0;bottom:0;left:0;display:flex;align-items:center;justify-content:center;overflow:hidden;font-size:12px;color:var(--muted);pointer-events:none;background:repeating-linear-gradient(135deg,var(--line) 0 1px,transparent 1px 7px)}.hatch span{padding:1px 7px;border-radius:5px;background:var(--panel);white-space:nowrap}
+.hatch{position:absolute;top:0;bottom:0;left:0;display:flex;align-items:center;justify-content:center;overflow:hidden;font-size:12px;color:var(--muted);pointer-events:none;background:repeating-linear-gradient(135deg,var(--line) 0 1px,transparent 1px 7px)}.hatch span{margin:0 4px;padding:1px 7px;border-radius:5px;background:var(--panel);text-align:center;overflow-wrap:normal}
 .brush{position:absolute;top:0;bottom:0;background:var(--accent);opacity:.16;border-radius:4px;pointer-events:none}
 .plot svg{position:relative;display:block;width:100%;height:170px;overflow:visible}
 .ylab{position:absolute;right:0;width:38px;text-align:right;font-size:11px;line-height:1;color:var(--muted);transform:translateY(-50%);white-space:nowrap}
@@ -1201,8 +1201,10 @@ function barChart(d, o) {
   plot.append(svg("line", { x1: 0, x2: W, y1: H, y2: H, stroke: "var(--line)", "stroke-width": 1, "vector-effect": "non-scaling-stroke" }));
   // Hatched, so nobody takes a time before the records for one without use.
   const empty = b => o.since && b.end <= o.since, before = o.since ? "No data before " + (z - a <= 2 * DAY ? dayTime(o.since) : shortDate(o.since)) : "";
-  if (o.since > a) {
-    const part = Math.min(1, (o.since - a) / (z - a)), h = div("hatch", part > .3 ? el("span", "", before) : null);
+  // The bar in which they began has data, so the hatch ends before it.
+  const begins = bars.find(b => !empty(b)), to = begins ? begins.start : z;
+  if (o.since > a && to > a) {
+    const part = (to - a) / (z - a), h = div("hatch", part > .2 ? el("span", "", before) : null);
     h.style.width = part * 100 + "%";
     area.append(h);
   }

@@ -167,7 +167,7 @@ func TestNamesAgainst050(t *testing.T) {
 						part.Agent = ""
 						if part.Recent != nil {
 							rec := *part.Recent
-							rec.UnusedIn, part.Recent = "", &rec
+							rec.UnusedIn, rec.UnseenIn, part.Recent = "", "", &rec
 							// A name without a definition had no 30 days in 0.5.0.
 							if was != nil && was.Recent == nil && rec == (Recent{LastUsed: rec.LastUsed}) {
 								part.Recent = nil
@@ -347,6 +347,11 @@ func TestDeadWeightOfTwoNames(t *testing.T) {
 	check("first")
 	restart(t, path, now)
 	check("after a restart")
+	// A page older than 0.5.0 gets each name on its own, as always.
+	old := buildReport(url.Values{"range": {"30d"}}, now)
+	if raw := asJSON(t, old); old.DeadWeight.Tools != 6 || strings.Contains(raw, "unused_in") || strings.Contains(raw, "names") {
+		t.Errorf("a range: %s", raw)
+	}
 
 	// Codex may have called it. Then nobody can say it is unused, and the cost
 	// is among those of the calls the plugin can't see.
@@ -355,7 +360,7 @@ func TestDeadWeightOfTwoNames(t *testing.T) {
 	if len(d.Part) != 0 || d.Tools != 3 || *d.Unseen != (unseen{Part: 1, First: 2 * defSize("linear__find"), Resent: defSize("linear__find")}) {
 		t.Errorf("with Codex: %+v, unseen %+v", d, d.Unseen)
 	}
-	if x := rowOf(buildReport(lastDay(now), now), "mcp:linear", "mcp__linear__find"); x == nil || x.Unseen || x.UnusedIn != "Codex, Gemini CLI" {
+	if x := rowOf(buildReport(lastDay(now), now), "mcp:linear", "mcp__linear__find"); x == nil || x.Unseen || x.UnusedIn != "" || x.UnseenIn != "Codex, Gemini CLI" {
 		t.Errorf("with Codex: %s", asJSON(t, x))
 	}
 }
@@ -367,7 +372,7 @@ func TestTwoNamesOfOneAgent(t *testing.T) {
 	now := time.Date(2026, 12, 20, 12, 30, 0, 0, time.UTC)
 	recordAt(t, now.Add(-5*24*time.Hour), "ann", "Codex", "a", claudeTurn("t1", "mcp__github__get_issue", `{}`, 5, "github__get_issue"))
 	x := rowOf(buildReport(lastDay(now), now), "mcp:github", "mcp__github__get_issue")
-	if x == nil || x.Unseen || x.UnusedIn != "" || x.LastUsed != now.Add(-5*24*time.Hour).Unix() || names(x) != "github__get_issue Codex; mcp__github__get_issue Codex" {
+	if x == nil || x.Unseen || x.UnusedIn+x.UnseenIn != "" || x.LastUsed != now.Add(-5*24*time.Hour).Unix() || names(x) != "github__get_issue Codex; mcp__github__get_issue Codex" {
 		t.Errorf("a tool Codex called by its other name: %s", asJSON(t, x))
 	}
 }
@@ -396,6 +401,7 @@ func TestNamesSideBySide(t *testing.T) {
 	}
 	// Without the old chat in the history nothing says that they are two.
 	d.path, d.history = path+".gone", nil
+	clear(d.apart)
 	if g, _ := findRow(buildReport(between(hour-3600, now.Unix()+3600), now), "mcp:github", ""); len(g.Rows) != 1 || g.Rows[0].Chats != 2 {
 		t.Errorf("one tool: %s", asJSON(t, g))
 	}
@@ -416,5 +422,86 @@ func TestChatWithBothNames(t *testing.T) {
 		if x == nil || x.Calls != 3 || x.Chats != 1 || x.ChatsMax != 0 || x.Offered != 1 || x.OfferedMax != 0 || len(x.Names) != 2 || x.Names[1].Chats != 1 {
 			t.Errorf("%s: %s", what, asJSON(t, x))
 		}
+	}
+	// A page older than 0.5.0 gets a row for each name, as always.
+	if g, _ := findRow(buildReport(url.Values{"range": {"30d"}}, now), "mcp:github", ""); len(g.Rows) != 2 || g.Rows[0].Names != nil {
+		t.Errorf("a range: %s", asJSON(t, g))
+	}
+}
+
+// Codex can write a tool's - as _ when it calls it. That is no name anyone sends,
+// so the rows stay apart, and still the tool isn't dead weight.
+func TestUnusedNameCalledWithUnderscores(t *testing.T) {
+	now := time.Date(2026, 12, 20, 12, 30, 0, 0, time.UTC)
+	const page, call = "mcp__docs__get-page", "docs__get_page"
+	for _, c := range []struct {
+		client string
+		tools  []string // that the caller sends
+		rows   int
+	}{{"Codex", nil, 2}, {"Codex", []string{"docs__get-page"}, 2}, {"OpenCode", []string{"docs__get-page"}, 2}} {
+		register(t, "")
+		recordAt(t, now.Add(-10*24*time.Hour), "ann", "Claude Code", "a", claudeTurn("", "", "", 0, page))
+		recordAt(t, now.Add(-2*time.Hour), "ann", c.client, "b", claudeTurn("t1", call, `{}`, 5, c.tools...))
+		r := buildReport(lastDay(now), now)
+		d := r.DeadWeight
+		if d.Tools != 0 || len(d.List) != 0 || d.Unseen.Tools != 0 || len(d.Part)+int(d.Unseen.Part) != 1 || d.First+d.Unseen.First != defSize(page) {
+			t.Errorf("%+v: %+v, unseen %+v", c, d, d.Unseen)
+		}
+		g, x := findRow(r, "mcp:docs", page)
+		if x == nil || x.Idle || x.Unseen || x.UnusedIn+x.UnseenIn != "Claude Code" || x.LastUsed != now.Add(-2*time.Hour).Unix() || len(g.Rows) != c.rows {
+			t.Errorf("%+v: %s", c, asJSON(t, g))
+		}
+	}
+}
+
+// Nobody can say yet that an agent doesn't need what it has for less than a week.
+func TestNewNameOfAUsedTool(t *testing.T) {
+	register(t, "")
+	now := time.Date(2026, 12, 20, 12, 30, 0, 0, time.UTC)
+	recordAt(t, now.Add(-10*24*time.Hour), "ann", "Claude Code", "a", claudeTurn("t1", "mcp__docs__find", `{}`, 5, "mcp__docs__find"))
+	recordAt(t, now.Add(-2*time.Hour), "ann", "Gemini CLI", "b", claudeTurn("", "", "", 0, "docs__find"))
+	r := buildReport(lastDay(now), now)
+	if x := rowOf(r, "mcp:docs", "mcp__docs__find"); x == nil || x.UnusedIn != "" || x.New || x.Idle || len(x.Names) != 2 || len(r.DeadWeight.Part) != 0 {
+		t.Errorf("%s, %+v", asJSON(t, x), r.DeadWeight)
+	}
+}
+
+// Only the last 30 days and the person picked say who doesn't use a tool.
+func TestUnusedInCountsTheRightChats(t *testing.T) {
+	path := register(t, "")
+	now := time.Date(2026, 12, 20, 12, 30, 0, 0, time.UTC)
+	const day = 24 * time.Hour
+	const long, short = "mcp__docs__find", "docs__find"
+	restart(t, path, now.Add(-40*day))
+	// Gemini CLI called it by the other name, but long ago.
+	recordAt(t, now.Add(-40*day), "ann", "Gemini CLI", "a", claudeTurn("t1", long, `{}`, 5, long))
+	recordAt(t, now.Add(-9*day), "ann", "Gemini CLI", "a", claudeTurn("", "", "", 0, short))
+	recordAt(t, now.Add(-9*day), "ann", "Claude Code", "b", claudeTurn("t2", long, `{}`, 5, long))
+	recordAt(t, now.Add(-9*day), "ben", "OpenCode", "c", claudeTurn("", "", "", 0, short))
+	for person, want := range map[string]string{"": "Gemini CLI, OpenCode", "ann": "Gemini CLI"} {
+		if x := rowOf(buildReport(lastDay(now, "person", person), now), "mcp:docs", long); x == nil || x.UnusedIn != want {
+			t.Errorf("person %q: %s, want %q", person, asJSON(t, x), want)
+		}
+	}
+}
+
+// A report about the past also knows which names memory has seen side by side.
+func TestNamesSideBySideInMemory(t *testing.T) {
+	now := time.Date(2026, 12, 20, 12, 30, 0, 0, time.UTC)
+	d := reopen(t, filepath.Join(t.TempDir(), "usage.db"), now).use(t)
+	const long, short = "mcp__github__get_issue", "github__get_issue"
+	for i, name := range []string{long, short} {
+		d.record(now.Add(-48*time.Hour), "ann", []string{"Claude Code", "Codex"}[i], scanned{Session: name, Tools: definitions([]string{name}), Calls: []call{{ID: name, Name: name, Bytes: 5}}})
+	}
+	persist(t, d, now)
+	past := between(now.Unix()/3600*3600-50*3600, now.Unix()/3600*3600-40*3600)
+	rows := func() int { g, _ := findRow(buildReport(past, now), "mcp:github", ""); return len(g.Rows) }
+	if n := rows(); n != 1 {
+		t.Errorf("%d rows for one tool", n)
+	}
+	d.record(now, "ann", "my-agent", scanned{Session: "both", Tools: definitions([]string{long, short})})
+	persist(t, d, now)
+	if n := rows(); n != 2 {
+		t.Errorf("%d rows for two tools", n)
 	}
 }

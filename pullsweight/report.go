@@ -136,12 +136,8 @@ type deadTool struct {
 	UnusedIn string `json:"unused_in,omitempty"` // as in Recent
 }
 
-// add joins the entry of a tool's other name. The key is the longer one, as in
-// the groups.
+// add joins the entry of a tool's other name.
 func (x *deadTool) add(o deadTool) {
-	if len(o.Key) > len(x.Key) {
-		x.Key = o.Key
-	}
 	x.Defs, x.LastUsed, x.Offered = max(x.Defs, o.Defs), max(x.LastUsed, o.LastUsed), min(x.Offered, o.Offered)
 	x.First, x.Resent, x.Chats = x.First+o.First, x.Resent+o.Resent, x.Chats+o.Chats
 }
@@ -169,8 +165,10 @@ type Recent struct {
 	// it can't follow for certain was offered the row. So it isn't idle.
 	Unseen bool `json:"unseen,omitempty"`
 	// UnusedIn has the agents that sent the definition and didn't call the tool,
-	// while others called it by its other name.
+	// while others called it by its other name. UnseenIn has them if the plugin
+	// can't be sure, as with Unseen. A definition for less than newFor has neither.
 	UnusedIn string `json:"unused_in,omitempty"`
+	UnseenIn string `json:"unseen_in,omitempty"`
 }
 
 // deniedRow is one tool's calls that one agent didn't run, by reason.
@@ -522,7 +520,7 @@ func (d *db) report(a *asked) report {
 	}
 	if w.rng == "" {
 		nameAgents(d, a, rows)
-		joinNames(d, a, rows, out.DeadWeight)
+		joinNames(rows)
 	}
 	for _, g := range rows.groups {
 		for _, t := range g.rows {
@@ -1127,21 +1125,24 @@ func fillRecent(d *db, a *asked, rows *sheet) *deadWeight {
 			offered(name, t)
 		}
 		// A tool that was called by its other name needs the row of that name too,
-		// so that its own can't look unused.
+		// so that its own can't look unused. Codex can have called it with _ for -,
+		// and nobody has that name.
 		other := rows.same(name)
-		if lastName[other] == 0 || lastTool[plainName(name)] != 0 && !rows.has(name) {
+		had, sent, used := rows.has(other), defs[other], lastTool[plainName(other)]
+		if used == 0 || sent == nil && lastName[other] == 0 || lastTool[plainName(name)] != 0 && !rows.has(name) {
 			continue
 		}
-		had, sent := rows.has(other), defs[other]
 		if _, t := addRow(other); sent == nil {
-			t.Recent = &Recent{LastUsed: lastName[other]}
+			t.Recent = &Recent{LastUsed: used}
 		} else if !had {
 			t.Defs = sent.bytes
 		}
 	}
 	listed, unseenTools := map[string]int{}, map[string]bool{} // by shortName, because a tool counts once
+	wasted := map[string]bool{}                                // definitions of tools that were called by their other name
 	for name, x := range defs {
 		r, other := place(name, ""), rows.same(name)
+		elsewhere := lastTool[plainName(other)]
 		recent := &Recent{LastUsed: lastTool[plainName(name)]}
 		if !forRange {
 			recent.DefFirst, recent.DefResent, recent.Offered = x.first, x.resent, since[name]
@@ -1158,7 +1159,7 @@ func fillRecent(d *db, a *asked, rows *sheet) *deadWeight {
 		}
 		if !forRange {
 			recent.LastUsed = a.history.tools.of(plainName(name), a.person, later)
-			if other != "" && defs[other] == nil && lastName[other] == 0 {
+			if other != "" && defs[other] == nil && elsewhere == 0 {
 				// Nobody sends the other name anymore, so it has no row to say this.
 				recent.LastUsed = max(recent.LastUsed, a.history.tools.of(plainName(other), a.person, later))
 			}
@@ -1169,17 +1170,23 @@ func fillRecent(d *db, a *asked, rows *sheet) *deadWeight {
 			t.Defs = x.bytes
 		}
 		t.Recent = recent
+		if elsewhere != 0 {
+			wasted[name] = true
+		}
 		if recent.New {
 			continue
 		}
-		id := name
+		id, key := name, name
 		if other != "" {
 			id = shortName(name)
+		}
+		if elsewhere == 0 && defs[other] != nil {
+			key = "mcp__" + id // as the row of both
 		}
 		if !sure {
 			dead.Unseen.First += x.first
 			dead.Unseen.Resent += x.resent
-			if lastName[other] != 0 {
+			if elsewhere != 0 {
 				dead.Unseen.Part++
 			} else if !unseenTools[id] {
 				unseenTools[id] = true
@@ -1194,10 +1201,10 @@ func fillRecent(d *db, a *asked, rows *sheet) *deadWeight {
 			dead.Tools++
 			continue
 		}
-		tool := deadTool{Group: g.ID, Server: g.Name, Key: t.Key, Name: t.Name, Defs: x.bytes, First: x.first, Resent: x.resent,
+		tool := deadTool{Group: g.ID, Server: g.Name, Key: key, Name: t.Name, Defs: x.bytes, First: x.first, Resent: x.resent,
 			Chats: x.chats, LastUsed: recent.LastUsed, Offered: recent.Offered}
-		if lastName[other] != 0 {
-			tool.LastUsed = lastName[other]
+		if elsewhere != 0 {
+			tool.LastUsed = elsewhere
 			dead.Part = append(dead.Part, tool)
 			continue
 		}
@@ -1207,6 +1214,28 @@ func fillRecent(d *db, a *asked, rows *sheet) *deadWeight {
 		}
 		listed[id] = len(dead.List)
 		dead.List = append(dead.List, tool)
+	}
+	if len(wasted) > 0 {
+		unused, users := wasteful(d, a, wasted, rows.same)
+		for name := range wasted {
+			r, other := place(name, ""), rows.same(name)
+			t := rows.groups[r.Group].rows[r.Key]
+			switch {
+			case t.New: // too early to say
+			case t.Idle:
+				t.UnusedIn = unused[name]
+			default:
+				t.UnseenIn = unused[name]
+			}
+			if rows.has(other) {
+				rows.groups[r.Group].rows[other].Agent = users[other]
+			} else { // the row stands alone, and the tool is used
+				t.Idle, t.Unseen, t.New, t.First, t.Resent, t.LastUsed = false, false, false, nil, nil, lastTool[plainName(other)]
+			}
+		}
+		for i := range dead.Part {
+			dead.Part[i].UnusedIn = unused[dead.Part[i].Key]
+		}
 	}
 	if !forRange {
 		// No request carries the unused tools of everyone.
@@ -1315,7 +1344,9 @@ func nameAgents(d *db, a *asked, rows *sheet) {
 		}
 	}
 	for tool, by := range agents {
-		double[tool].Agent = agentList(by)
+		if len(by) > 0 {
+			double[tool].Agent = agentList(by)
+		}
 	}
 }
 

@@ -763,6 +763,10 @@ await test("the search finds a tool by each of its full names", async () => {
   assert.deepEqual(await found("linear__find"), ["linear", "find", "mcp__linear__find", "linear__find"]);
   assert.deepEqual(await found("mcp__linear__find"), ["linear", "find", "mcp__linear__find", "linear__find"]);
   assert.deepEqual(await found("find"), ["linear", "find"], "the short name needs no explanation");
+  assert.deepEqual(await found("linear"), ["linear", "find", "save"], "a server's name opens the server and not its tools");
+  const q = await open(rich), f = q.out.findAll(n => n.dataset.fk === "find")[0];
+  f.value = "mcp__github__search"; f.listeners.input(); await tick();
+  assert.deepEqual(rowsOf(q, "Plugins and MCP servers").map(r => r.children[0].textContent.split(" ")[0]), ["github", "search"], "a tool with one name too");
   await type("mcp__nothing");
   assert.equal(panel(p.out, "Plugins and MCP servers"), undefined);
   await type("mcp");
@@ -779,9 +783,10 @@ await test("dead weight has the cost of a definition that only some agents send 
   // Without a tool that nobody uses there is still something to see.
   const q = await open({ ...twoNames, dead_weight: { ...twoNames.dead_weight, tools: 0, list: [] } });
   assert.equal(byFk(q, "dead").textContent, "1 tool unused in some agents");
+  assert(!/0 tools/.test(tileOf(q, "Dead weight").textContent));
   assert.match(tileOf(q, "Dead weight").textContent, /\$/);
   // Codex may have called it.
-  const c = await open({ ...twoNames, groups: [rich.groups[0], { ...linear, rows: [pairOf("find", { calls: 5, last_used: hour }, { unseen: true }, { calls: 5, last_used: hour, unused_in: "Codex" })] }],
+  const c = await open({ ...twoNames, groups: [rich.groups[0], { ...linear, rows: [pairOf("find", { calls: 5, last_used: hour }, { unseen: true }, { calls: 5, last_used: hour, unseen_in: "Codex" })] }],
     dead_weight: { from: rich.dead_weight.from, tools: 0, bytes_per_request: 0, first_bytes: 0, resent_bytes: 0, list: [], unseen: { tools: 2, part: 1, first_bytes: 400000, resent_bytes: 4000000 } } });
   assert.match(tileOf(c, "Dead weight").textContent, /2 tools had no call the plugin saw, 1 tool had none in some agents, and cost \$0\.88\. .* None no unused tools/);
   await click(rowsOf(c, "Plugins and MCP servers")[0].find("twist"));

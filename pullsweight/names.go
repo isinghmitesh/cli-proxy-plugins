@@ -37,22 +37,35 @@ func otherName(tool string) string {
 // shortName is what both names of a tool have in common.
 func shortName(tool string) string { return strings.TrimPrefix(tool, "mcp__") }
 
+// sideBySide has the names without mcp__ that an agent sent beside the one with
+// it. A set never changes, so each is looked at once. The caller holds st if d
+// is the plugin's own.
+func (d *db) sideBySide() map[string]bool {
+	for h, set := range d.toolsets {
+		if d.checked[h] {
+			continue
+		}
+		d.checked[h] = true
+		long := map[string]bool{}
+		for _, t := range set {
+			if strings.HasPrefix(t.Name, "mcp__") {
+				long[t.Name] = true
+			}
+		}
+		for _, t := range set {
+			if long["mcp__"+t.Name] {
+				d.apart[t.Name] = true
+			}
+		}
+	}
+	return d.apart
+}
+
 // sameTool returns a function that gives the other name of a tool, or an empty
 // one if it has none. An agent that sends both names in one request has two
 // tools, so those are apart. apart has the ones that the history knows of.
 func (d *db) sameTool(apart map[string]bool) func(tool string) string {
-	here := map[string]bool{}
-	for _, set := range d.toolsets {
-		for _, t := range set {
-			if strings.HasPrefix(t.Name, "mcp__") || !strings.Contains(t.Name, "__") || here[t.Name] {
-				continue
-			}
-			long := "mcp__" + t.Name
-			if slices.ContainsFunc(set, func(o offered) bool { return o.Name == long }) {
-				here[t.Name] = true
-			}
-		}
-	}
+	here := d.sideBySide()
 	return func(tool string) string {
 		if short := shortName(tool); here[short] || apart[short] {
 			return ""
@@ -81,15 +94,8 @@ func (s *sheet) pairs() (out []pair) {
 
 // joinNames makes one row of the two that a tool with two names has. Every
 // group and total is added up by then, and stays as it is.
-func joinNames(d *db, a *asked, rows *sheet, dead *deadWeight) {
-	pairs := rows.pairs()
-	if len(pairs) == 0 {
-		return
-	}
-	if dead != nil {
-		noteUnused(d, a, pairs, dead)
-	}
-	for _, p := range pairs {
+func joinNames(rows *sheet) {
+	for _, p := range rows.pairs() {
 		delete(p.group.rows, p.short.Key)
 		p.group.rows[p.long.Key] = p.join(rows.both[p.short.Key])
 	}
@@ -141,33 +147,20 @@ func (r *Recent) with(o *Recent) *Recent {
 			out.First, out.Resent = &first, &resent
 		}
 	case unused(r):
-		out.LastUsed, out.UnusedIn = o.LastUsed, r.UnusedIn
+		out.LastUsed, out.UnusedIn, out.UnseenIn = o.LastUsed, r.UnusedIn, r.UnseenIn
 	case unused(o):
-		out.LastUsed, out.UnusedIn = r.LastUsed, o.UnusedIn
+		out.LastUsed, out.UnusedIn, out.UnseenIn = r.LastUsed, o.UnusedIn, o.UnseenIn
 	}
 	return out
 }
 
-// noteUnused says which agents sent a definition for nothing while others called
-// the tool by its other name.
-func noteUnused(d *db, a *asked, pairs []pair, dead *deadWeight) {
-	unused, used := map[string]*toolRow{}, map[string]*toolRow{} // by the name nobody called, and by the other
-	for _, p := range pairs {
-		for _, x := range [][2]*toolRow{{p.long, p.short}, {p.short, p.long}} {
-			if r, o := x[0].Recent, x[1].Recent; r != nil && o != nil && (r.Idle || r.Unseen) && !o.Idle && !o.Unseen {
-				unused[x[0].Key], used[x[1].Key] = x[0], x[1]
-			}
-		}
-	}
-	if len(unused) == 0 {
-		return
-	}
+// wasteful lists the agents that sent each of these definitions in the last 30
+// days and didn't call the tool, while others called it by its other name. It
+// also says who those others were.
+func wasteful(d *db, a *asked, names map[string]bool, same func(string) string) (unused, users map[string]string) {
 	sent, called := map[string]map[string]bool{}, map[string]map[string]bool{} // agents by name
-	note := func(m map[string]map[string]bool, name, client string) {
-		if m[name] == nil {
-			m[name] = map[string]bool{}
-		}
-		m[name][client] = true
+	for name := range names {
+		sent[name], called[plainName(same(name))] = map[string]bool{}, map[string]bool{}
 	}
 	sets := map[[2]string]bool{} // by agent
 	for _, c := range d.chats {
@@ -176,32 +169,26 @@ func noteUnused(d *db, a *asked, pairs []pair, dead *deadWeight) {
 		}
 		sets[[2]string{c.Client, c.Toolset}] = true
 		for k, u := range c.Used {
-			if tool, _, _ := strings.Cut(k, "\x00"); u[1] >= a.recent && used[tool] != nil {
-				note(called, tool, c.Client)
+			tool, _, _ := strings.Cut(k, "\x00")
+			if by := called[plainName(tool)]; by != nil && u[1] >= a.recent {
+				by[c.Client] = true
 			}
 		}
 	}
 	for by := range sets {
 		for _, t := range d.toolsets[by[1]] {
-			if unused[t.Name] != nil {
-				note(sent, t.Name, by[0])
+			if sent[t.Name] != nil {
+				sent[t.Name][by[0]] = true
 			}
 		}
 	}
-	for name, t := range used {
-		if t.Agent == "" { // called in the 30 days, but neither offered nor called in the window
-			t.Agent = agentList(called[name])
-		}
+	unused, users = map[string]string{}, map[string]string{}
+	for name, by := range sent {
+		callers := called[plainName(same(name))]
+		maps.DeleteFunc(by, func(client string, _ bool) bool { return callers[client] })
+		unused[name], users[same(name)] = agentList(by), agentList(callers)
 	}
-	for name, t := range unused {
-		by := sent[name]
-		maps.DeleteFunc(by, func(client string, _ bool) bool { return called[otherName(name)][client] })
-		t.UnusedIn = agentList(by)
-	}
-	for i := range dead.Part {
-		x := &dead.Part[i]
-		x.UnusedIn = unused[x.Key].UnusedIn
-	}
+	return unused, users
 }
 
 func agentList(by map[string]bool) string { return strings.Join(slices.Sorted(maps.Keys(by)), ", ") }

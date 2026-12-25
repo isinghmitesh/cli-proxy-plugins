@@ -1113,7 +1113,7 @@ function deadTile(d) {
   if (!some) return tile("Dead weight", "None", ["no unused tools found in ", history(d)], maybe && about("dead weight", maybe));
   const fresh = d.groups.flatMap(g => g.rows).filter(r => r.new && r.idle).length;
   const first = w.first_bytes || 0, resent = w.resent_bytes || 0, each = size(w.bytes_per_request);
-  const why = about("dead weight", [num(w.tools) + (w.tools === 1 ? " tool was" : " tools were") + " never used in ", history(d), ", but agents send their definitions with every request. No request carries all of them, so the size is an average."],
+  const why = about("dead weight", w.tools ? [num(w.tools) + (w.tools === 1 ? " tool was" : " tools were") + " never used in ", history(d), ", but agents send their definitions with every request. No request carries all of them, so the size is an average."] : null,
     part.length ? tools(part.length) + (part.length === 1 ? " is" : " are") + " used in one agent, while others send a definition of their own for nothing. Only those definitions are in the sum." : null,
     fresh ? num(fresh) + (fresh === 1 ? " unused tool is" : " unused tools are") + " less than 7 days old and not counted." : null, maybe,
     rates ? "The cost is an estimate at API prices: 4 bytes per token, at the new input price the first time and the re-read price after that." : needPrices);
@@ -1503,7 +1503,7 @@ function table(o) {
   const add = (r, cls, path) => {
     const id = path + ":" + (r.key || r.id || o.name.of(r)), kids = o.kids ? o.kids(r) : null, opens = !!kids || narrow, name = o.name.of(r);
     // A search opens what it found something in: a server, or a tool by one of its full names.
-    const open = opens && (!!opened[id] || !!(kids && query && (!cls || !hit(name)))), turn = () => { opened[id] = !opened[id]; redraw(); };
+    const open = opens && (!!opened[id] || !!(kids && query && (!cls || query.includes("__") && !hit(name)))), turn = () => { opened[id] = !opened[id]; redraw(); };
     let twist = null;
     if (opens) {
       twist = o.name.link ? button("twist", id) : button("twist", id, name);
@@ -1570,8 +1570,8 @@ function useNote(d, r) {
 }
 // The agents that send a used tool's definition for nothing, because they call it by another name.
 function partNote(r) {
-  if (!r.unused_in || r.idle || r.unseen) return null;
-  return (r.names || []).some(n => n.unseen) ? pill("no call seen in " + r.unused_in) : pill("unused in " + r.unused_in, "idle");
+  if (r.idle || r.unseen) return null; // the row of one of the names, which says it itself
+  return r.unused_in ? pill("unused in " + r.unused_in, "idle") : r.unseen_in ? pill("no call seen in " + r.unseen_in) : null;
 }
 // What agents paid in 30 days to send a definition, or null without prices or the numbers.
 function carry(r) {
@@ -1604,7 +1604,7 @@ function groups(d) {
   const all = d.groups.filter(g => g.kind === "plugin" || g.kind === "mcp"), full = r => query.includes("__") ? [r.key, ...(r.names || []).map(n => n.key)] : [];
   const under = g => !query || hit(g.name) ? g.rows : g.rows.filter(r => hit(r.name, ...full(r)));
   // A server opens to its tools, and a tool with two names to those.
-  const kids = r => r.rows ? under(r) : r.names ? r.names.map(n => ({ ...n, name: n.key, unused_in: "" })) : null;
+  const kids = r => r.rows ? under(r) : r.names ? r.names.map(n => ({ ...n, name: n.key })) : null;
   const list = all.filter(g => !query || hit(g.name) || under(g).length);
   if (!list.length) return null;
   // One agent can have two such tools, and an older plugin has a row for each name of a tool.

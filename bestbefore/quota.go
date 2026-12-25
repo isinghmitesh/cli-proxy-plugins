@@ -323,6 +323,24 @@ var poller struct {
 // back while it swaps versions, for up to 10 seconds.
 var stopWait = 5 * time.Second
 
+// While a status page is open, the loop rereads the account list this often, so
+// the rates there come from new readings. The core answers from memory, and the
+// provider checks keep their own times.
+const (
+	watchedRefresh = 10 * time.Second
+	watchLasts     = 30 * time.Second // after the page's last read of the rates
+)
+
+// pollWait is the time from one read of the account list to the next.
+func pollWait(refresh time.Duration, now time.Time) time.Duration {
+	st.Lock()
+	defer st.Unlock()
+	if now.Sub(st.watched) < watchLasts {
+		return min(refresh, watchedRefresh)
+	}
+	return refresh
+}
+
 // startPoller starts the poll loop, or restarts it when the address, key or
 // interval changed. Ranking settings don't need a restart.
 func startPoller(s settings) {
@@ -393,7 +411,7 @@ func pollLoop(s settings, stop <-chan struct{}, done chan<- struct{}) {
 				workers.Go(func() { pollUsage(ctx, s) })
 			}
 		}
-		wait := s.refresh
+		wait := pollWait(s.refresh, time.Now())
 		// The core starts its HTTP server after it registers plugins, so the
 		// first polls retry quickly until one works.
 		if !ok && !everFetched() {

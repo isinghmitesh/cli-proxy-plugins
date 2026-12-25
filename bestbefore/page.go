@@ -164,7 +164,7 @@ summary{font-size:15px}details details{margin-top:12px}.choices summary{font-siz
 .sum>.tc{margin-top:12px}
 .sum-order{margin-top:16px}
 .sum-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:27px;margin-bottom:6px}
-.sum-bar h3{font-size:14px;white-space:nowrap}
+.sum-bar h3{font-size:14px;white-space:nowrap}.sum-name{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 10px}.rates-age{white-space:nowrap}.sum-more{flex:none}
 .sum-legend{display:flex;gap:22px;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x proximity}
 .sum-legend.more{padding-bottom:10px}.sum-legend.more::-webkit-scrollbar{height:6px}.sum-legend.more::-webkit-scrollbar-thumb{background:var(--axis);border-radius:3px}
 @supports not selector(::-webkit-scrollbar){.sum-legend.more{scrollbar-width:thin}}
@@ -351,10 +351,11 @@ function button(cls, fk, ...kids) {
   const b = el("button", cls, ...kids);
   b.type = "button";
   b.dataset.fk = fk;
-  // The button takes the focus, and shows the tooltip of the time in it.
-  for (const t of b.querySelectorAll("time")) t.removeAttribute("tabindex");
+  untab(b);
   return b;
 }
+// A button takes the focus itself, and shows the tooltip of the time in it.
+function untab(b) { for (const t of b.querySelectorAll("time")) t.removeAttribute("tabindex"); }
 function disclose(cls, title, ...body) {
   const s = el("summary", "", title);
   s.dataset.fk = "details:" + cls;
@@ -1535,6 +1536,8 @@ const weeksOf = (h, a) => h.weeks.filter(w => w.account === a.id);
 const atEnd = (weeks, t) => weeks.some(w => Math.abs(ms(w.reset_at) - t) < H);
 // The height of the plot itself. Each account adds a status strip under it.
 const PLOT = 250;
+// Accounts that lose quota within a day, held back or not.
+const urgent = l => warnsOf(l.x, l.loss) && l.loss.lv === "r";
 // The main chart, with a card for each line under it. In a past time it has only what was
 // measured, and the cards say how that went instead of who comes next.
 function weekUse(ctx) {
@@ -1542,8 +1545,6 @@ function weekUse(ctx) {
   // Routing order: by provider, the next account first.
   const entries = past ? [] : ranked.flatMap(p => all(p).map(x => ({ p, x })));
   const lines = (past ? ctx.h.accounts.map(a => pastLine(ctx, a)) : entries.map(e => lineOf(ctx, e.p, e.x))).filter(Boolean);
-  // Accounts that lose quota within a day, held back or not.
-  const urgent = l => warnsOf(l.x, l.loss) && l.loss.lv === "r";
   const idle = entries.filter(e => !lines.some(l => l.id === e.x.id));
   const sec = el("section", "panel sum");
   ctx.drawn = new Set(lines.map(l => l.id));
@@ -1659,7 +1660,7 @@ function weekUse(ctx) {
   // The strip scrolls sideways when the cards don't fit. The button counts the
   // cards past its right edge, and turns purple when one of them loses quota within a day.
   const moreText = el("span"), more = button("sum-more", "more-accounts", moreText, icon("next"));
-  const order = div("sum-order", div("sum-bar", el("h3", "", past ? "Highest use, and what expired" : "Order for new sessions"), more), legend);
+  const order = div("sum-order", div("sum-bar", div("sum-name", el("h3", "", past ? "Highest use, and what expired" : "Order for new sessions"), past ? null : ratesAge(now)), more), legend);
   const fits = () => legend.scrollWidth <= legend.clientWidth + 2;
   const atEnd = () => legend.scrollLeft + legend.clientWidth >= legend.scrollWidth - 2;
   const label = () => {
@@ -1712,7 +1713,7 @@ function weekUse(ctx) {
     lines.some(l => l.ended.some(e => e.lost > 0) && ctx.worth.get(l.id)) ? MONEY : null,
     "Drag across a chart to zoom in on all of them, and click to pin a moment. Shift-click compares accounts.",
   ] : [
-    "Pace is use over the last 24 hours, or over the time that's left on a week's last day.",
+    "Pace is use over the last 24 hours, or over the time that's left on a week's last day. The cards work it out again every 10 seconds.",
     lines.some(l => l.loss && l.loss.worth) ? MONEY : null,
     "Drag across the chart to zoom in, and click to pin a moment. Shift-click compares accounts.",
   ];
@@ -1744,6 +1745,33 @@ function orderItem(ctx, l, n) {
     bar,
     div("n m", el("span", "", el("strong", "", l.used == null ? "?" : l.used + "%"), " used", ...readAge(w, d)), el("span", "left", l.run ? weekEnds(w, (t, now) => t > now ? duration(t - now) + " left" : "reset " + ago(t, now)) : "no week running")),
     l.loss ? div("n need", needText(l.loss)) : null];
+}
+// When the plugin worked out the numbers on the cards.
+const ratesAge = t => el("span", "sub rates-age", "Rates updated ", moment(t, ago, "The plugin worked out the rates on the cards"));
+// Writes newer rates into the cards, and leaves everything else on the page alone. A card
+// that says the same stays as it is, and so do the tooltip and the press on it.
+function freshen() {
+  const d = newest(), now = ms(d.now), [from, to] = nowBounds(win.span, now), ctx = { d, now, from, to, ids: identities(d), names: namesOf(d) };
+  const items = new Map([...document.querySelectorAll("#out .sum-item")].map(i => [i.dataset.k, i]));
+  for (const p of d.providers) for (const x of all(p)) {
+    const item = items.get(x.id), l = item && lineOf(ctx, p, x);
+    if (!l) continue;
+    // The first part is the name and the place in the order, which rates don't change.
+    const pick = item.querySelector(".sum-pick"), [head, ...old] = pick.children, [, ...parts] = orderItem(ctx, l, 0).filter(Boolean);
+    const text = list => list.map(e => e.textContent).join("|");
+    if (text(old) !== text(parts)) {
+      pick.replaceChildren(head, ...parts);
+      untab(pick);
+    }
+    item.classList.toggle("lose-r", urgent(l));
+  }
+  const age = document.querySelector("#out .rates-age time");
+  if (age) {
+    age._moment.at = now;
+    age.setAttribute("datetime", new Date(now).toISOString());
+  }
+  if (hinted && !hinted.isConnected) closeHint();
+  tickTimes($("#out"));
 }
 // A card for a past time: how high the account went, and what its weeks lost.
 function pastItem(ctx, l) {
@@ -2382,7 +2410,7 @@ function draw() {
   const q = needs(), got = q && answers.get(keyOf(q));
   pending = false;
   holding = 0;
-  if (win.end == null) render(last, got);
+  if (win.end == null) render(newest(), got);
   else if (got) renderPast(got);
   else if (failed) replace(out => out.append(el("section", "panel", el("h2", "", "Weekly use"), couldnt(failed))));
 }
@@ -2523,6 +2551,34 @@ function goodFor(d) {
     ...all(p).flatMap(x => [x.retry_at, ...[x.week, x.five_hour].flatMap(w => w ? [w.resets_at, w.gate_at] : [])])]);
   return Math.min(AUTO, Math.max(M, Math.min(...next.filter(Boolean).map(t => ms(t) - now).filter(n => n > 0)) + 2000));
 }
+// Every 10 seconds the page reads each account's use and pace, while it's visible and
+// shows now, and writes them into the cards. The plugin answers from memory, so this asks
+// no provider for anything. The charts and the rest wait for the next full read.
+const RATES = 1e4;
+let rates = null, ratesAt = 0, rating = false;
+// The last answer with the newest rates in it.
+function newest() {
+  if (!rates) return last;
+  const mix = x => ({ ...x, ...rates.accounts[x.id] });
+  return { ...last, now: rates.now, providers: last.providers.map(p => ({ ...p, places: p.places.map(mix), not_offered: (p.not_offered || []).map(mix) })) };
+}
+async function readRates() {
+  const k = key, base = last;
+  rating = true;
+  ratesAt = Date.now();
+  try {
+    const r = await ask("bestbefore/rates");
+    // A key that stopped working isn't sent again: the core locks out an address that keeps trying.
+    if (r.status === 401 || r.status === 403) { if (k === key) refused(); return; }
+    const d = r.ok ? await r.json() : null;
+    // A full read that came in the meantime is newer.
+    if (!d || !d.accounts || k !== key || base !== last) return;
+    rates = d;
+    if (win.end == null) freshen();
+  } catch (e) {
+    // The old rates stay, with their age. The next try is 10 seconds away.
+  } finally { rating = false; }
+}
 const seconds = (t, now) => Math.max(0, Math.ceil((t - now) / 1000));
 function countdown(t, now) {
   const s = seconds(t, now);
@@ -2573,7 +2629,7 @@ function recall() {
     last = c.data;
     lost = Date.now() - c.at > AUTO;
     render(last);
-    gotAt = triedAt = c.at;
+    gotAt = triedAt = ratesAt = c.at;
     nameTime();
     fetchMissing();
     // A copy from the middle of the checks is out of date already.
@@ -2611,7 +2667,7 @@ async function readSpend() {
 // The key doesn't work any more: back to the sign-in form, with nothing left behind.
 function refused() {
   key = "";
-  last = null;
+  last = rates = null;
   pending = false;
   spend = undefined;
   follow = drift = 0;
@@ -2645,7 +2701,8 @@ async function refresh(check) {
     const d = await r.json();
     follow = !(d.checking > 0) ? 0 : step ? follow - 1 : FOLLOW;
     last = d;
-    gotAt = Date.now();
+    rates = null;
+    gotAt = ratesAt = Date.now();
     drift = ms(d.now) - gotAt;
     lost = false;
     // While it follows the checks, a read is due at the second tick, which can come a little early.
@@ -2753,12 +2810,14 @@ else {
 // that comes due in a hidden tab waits until the tab is shown.
 function beat() {
   if (dueAt - Date.now() > AUTO) dueAt = 0; // the computer's clock was set back
+  if (ratesAt > Date.now()) ratesAt = 0;
   head();
   if (document.hidden) return;
   tickTimes($("#out"));
   nameTime(); // midnight turns "Yesterday" into a date
   if (pending) show();
   if (Date.now() >= dueAt) refresh();
+  else if (last && win.end == null && !busy && !follow && !rating && Date.now() >= ratesAt + RATES) readRates();
 }
 beat();
 setInterval(beat, 1000);

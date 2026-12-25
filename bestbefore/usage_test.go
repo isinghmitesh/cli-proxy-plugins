@@ -465,6 +465,80 @@ func TestRefreshReachesTheWorker(t *testing.T) {
 	}
 }
 
+// The open page reads the rates every 10 seconds. They are the ranking's
+// numbers, and however often they are read, no provider hears of it.
+func TestRatesAskNoProvider(t *testing.T) {
+	core := startFakeCore(t, quotaFile("a", time.Now()), func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"status_code":200,"body":"{\"five_hour\":{\"utilization\":30},\"seven_day\":{\"utilization\":40}}"}`)
+	})
+	register(t, core.config())
+	// Each account is checked once after a start.
+	waitFor(t, "the first check", func() bool { return manage(t, "GET", "ranking", time.Now()).Checking == 0 && core.checks.Load() == 1 })
+	now := time.Now()
+	for i := range 360 {
+		at := now.Add(time.Duration(i) * time.Second)
+		body, _ := json.Marshal(map[string]any{"Method": "GET", "Path": "/v0/management/bestbefore/rates"})
+		raw, err := handleManagement(body, at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var e struct {
+			Result struct {
+				StatusCode int
+				Body       []byte
+			}
+		}
+		if err := json.Unmarshal(raw, &e); err != nil || e.Result.StatusCode != 200 {
+			t.Fatalf("rates: %v %s", err, raw)
+		}
+		want, _ := json.Marshal(rates(report(at)))
+		if string(e.Result.Body) != string(want) || !strings.Contains(string(want), `"a":{"week":{`) || strings.Contains(string(want), "history") {
+			t.Fatalf("rates %s, want %s", e.Result.Body, want)
+		}
+		st.Lock()
+		a, waiting := nextUsage(at)
+		st.Unlock()
+		if a.id != "" || waiting != 0 {
+			t.Fatalf("%v of reading rates has account %q checked, and %d wait", at.Sub(now), a.id, waiting)
+		}
+	}
+	// The worker looks for work every 2 seconds. A round later there is still only the
+	// check from the start.
+	time.Sleep(2100 * time.Millisecond)
+	if n := core.checks.Load(); n != 1 {
+		t.Errorf("the provider was asked %d times, want 1", n)
+	}
+}
+
+// While a page reads the rates, the core's account list is reread every 10
+// seconds, and as often as before once it's closed.
+func TestWatchedPollsSooner(t *testing.T) {
+	now := time.Now()
+	wait := func(refresh, ago time.Duration) time.Duration {
+		st.Lock()
+		st.watched = now.Add(-ago)
+		st.Unlock()
+		return pollWait(refresh, now)
+	}
+	for _, c := range []struct{ refresh, ago, want time.Duration }{
+		{30 * time.Second, 0, 10 * time.Second},
+		{30 * time.Second, 29 * time.Second, 10 * time.Second},
+		{30 * time.Second, 30 * time.Second, 30 * time.Second},
+		{time.Hour, 5 * time.Second, 10 * time.Second},
+		{5 * time.Second, 0, 5 * time.Second},
+	} {
+		if got := wait(c.refresh, c.ago); got != c.want {
+			t.Errorf("refresh_seconds %v, read %v ago: %v, want %v", c.refresh, c.ago, got, c.want)
+		}
+	}
+	st.Lock()
+	st.watched = time.Time{}
+	st.Unlock()
+	if got := pollWait(30*time.Second, now); got != 30*time.Second {
+		t.Errorf("without a page: %v", got)
+	}
+}
+
 func TestUsageDoesNotLiftClaudeRefusal(t *testing.T) {
 	now := at("Dec 19 20:00")
 	a := account{id: "a", provider: "claude", short: window{known: true, blocked: true, observedAt: now, resetAt: now.Add(time.Hour), source: "headers"}}

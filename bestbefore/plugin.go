@@ -48,6 +48,7 @@ var st = struct {
 	stopped    bool // by stop, until the next register
 	cfg        settings
 	clicked    time.Time // when someone last clicked Refresh on the status page
+	watched    time.Time // when an open status page last read the rates
 	snap       *snapshot
 	lastErr    string
 	lastErrAt  time.Time
@@ -272,6 +273,7 @@ func registerManagement() ([]byte, error) {
 	return okEnvelope(map[string]any{
 		"routes": []map[string]string{
 			{"Method": "GET", "Path": "bestbefore/ranking", "Description": "Each provider's accounts in the order new sessions get them, with the reasons."},
+			{"Method": "GET", "Path": "bestbefore/rates", "Description": "Each account's windows and pace from the ranking, worked out again from the readings in memory. The open status page reads it every 10 seconds. It asks no provider for anything."},
 			{"Method": "POST", "Path": "bestbefore/refresh", "Description": "The same answer. Also has the plugin check quota with the providers now, for each account without a reading from the last minute."},
 			{"Method": "GET", "Path": "bestbefore/history", "Description": "What each account used and where new sessions went between from and to, in Unix seconds and at most 32 days apart. Read from the history database."},
 		},
@@ -445,6 +447,35 @@ func report(now time.Time) status {
 	return out
 }
 
+// ratesView has the ranking's numbers that change from one moment to the next.
+type ratesView struct {
+	Now      time.Time              `json:"now"`
+	Accounts map[string]accountRate `json:"accounts"` // by ID, those with a window
+}
+
+type accountRate struct {
+	Week     *windowView `json:"week,omitempty"`
+	FiveHour *windowView `json:"five_hour,omitempty"`
+}
+
+func rates(s status) ratesView {
+	out := ratesView{Now: s.Now, Accounts: map[string]accountRate{}}
+	add := func(id string, week, short *windowView) {
+		if week != nil || short != nil {
+			out.Accounts[id] = accountRate{week, short}
+		}
+	}
+	for _, p := range s.Providers {
+		for _, x := range p.Places {
+			add(x.ID, x.Week, x.FiveHour)
+		}
+		for _, x := range p.NotOffered {
+			add(x.ID, x.Week, x.FiveHour)
+		}
+	}
+	return out
+}
+
 // providerOrder lists the providers with quota data first.
 func providerOrder(p string) string {
 	switch p {
@@ -466,6 +497,11 @@ func handleManagement(body []byte, now time.Time) ([]byte, error) {
 	// The core checked the management key before calling the plugin.
 	case strings.HasPrefix(path, "/v0/management/") && strings.HasSuffix(path, "/"+pluginID+"/ranking"):
 		return jsonResponse(http.StatusOK, report(now))
+	case strings.HasPrefix(path, "/v0/management/") && strings.HasSuffix(path, "/"+pluginID+"/rates"):
+		st.Lock()
+		st.watched = now
+		st.Unlock()
+		return jsonResponse(http.StatusOK, rates(report(now)))
 	case strings.HasPrefix(path, "/v0/management/") && strings.HasSuffix(path, "/"+pluginID+"/refresh"):
 		st.Lock()
 		st.clicked = now

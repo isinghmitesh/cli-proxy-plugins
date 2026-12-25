@@ -653,6 +653,8 @@ const (
 type expiredView struct {
 	Since time.Time     `json:"since,omitzero"` // the first reading with a reset time
 	Weeks []expiredWeek `json:"weeks"`
+
+	spreads []spread // around the weekly forecast, see misses
 }
 
 type expiredWeek struct {
@@ -743,11 +745,14 @@ func (w windowRun) expired(account string) expiredWeek {
 }
 
 // loadExpired finds the weeks that ended and the use at the last reading of
-// each. It also returns when the next running week ends.
+// each, and how far off the forecast was in them. It also returns when the
+// next running week ends.
 func loadExpired(db *sqliteDB, now time.Time) (*expiredView, time.Time, error) {
 	v := &expiredView{Weeks: []expiredWeek{}}
 	next := now.Add(weekLength) // saveHistory brings this forward for a week that starts later
 	account, w := "", newRun(weekLength)
+	var h []sample // the account's, up to the row being read
+	var off misses
 	end := func(w windowRun, began int64) {
 		switch reset := time.Unix(w.reset, 0); {
 		case !w.ranOut(began) || w.used < 0:
@@ -756,20 +761,26 @@ func loadExpired(db *sqliteDB, now time.Time) (*expiredView, time.Time, error) {
 				next = reset
 			}
 		default:
-			v.Weeks = append(v.Weeks, w.expired(account))
+			e := w.expired(account)
+			v.Weeks = append(v.Weeks, e)
+			if !e.Stale && now.Sub(reset) <= expiredSpan { // the readings of an earlier week aren't all here
+				off.add(w, h)
+			}
 		}
 	}
 	err := db.query("SELECT account, at, COALESCE(week_resets_at, 0), MIN(at, COALESCE(week_read_at, at)), COALESCE(week, -1) FROM samples WHERE at >= ? ORDER BY account, at", func(r sqliteRow) {
 		if id := r.text(0); id != account {
 			end(w, w.reset)
-			account, w = id, newRun(weekLength)
+			account, w, h = id, newRun(weekLength), h[:0]
 		}
 		end(w.next(r.int(1), r.int(2), r.int(3), r.float(4)))
+		h = addSample(h, sample{at: time.Unix(r.int(1), 0), week: r.float(4)})
 	}, now.Add(-expiredSpan-weekLongest).Unix())
 	if err != nil {
 		return nil, time.Time{}, err
 	}
 	end(w, w.reset)
+	v.spreads = off.spreads()
 	sort.SliceStable(v.Weeks, func(i, j int) bool { return v.Weeks[i].ResetAt.After(v.Weeks[j].ResetAt) })
 	err = db.query("SELECT at FROM samples WHERE week_resets_at IS NOT NULL ORDER BY at LIMIT 1", func(r sqliteRow) { v.Since = time.Unix(r.int(0), 0) })
 	return v, next, err

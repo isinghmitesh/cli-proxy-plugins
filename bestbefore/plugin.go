@@ -396,6 +396,10 @@ func report(now time.Time) status {
 	rc := st.snap.routing
 	tiers := tierList(st.snap)
 	out.Expired = viewExpired(now)
+	var spreads []spread
+	if st.expired != nil {
+		spreads = st.expired.spreads
+	}
 	out.Routing = routingView{Read: rc.read, Error: rc.err, SessionAffinity: rc.sessionAffinity, Strategy: rc.strategy, Tiers: tiers}
 	byProvider := map[string]*providerRanking{}
 	cands := map[string][]candidate{}
@@ -450,6 +454,7 @@ func report(now time.Time) status {
 		// With a stale list Next is empty, so this estimates use but no switch.
 		if pr.QuotaSupported {
 			pr.forecast(cands[name], accounts, samples, now, r)
+			pr.addSpreads(spreads, now)
 		}
 		out.Providers = append(out.Providers, *pr)
 	}

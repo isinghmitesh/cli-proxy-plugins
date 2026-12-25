@@ -698,6 +698,74 @@ await test("dollars on quota that will expire: cost over percent, from the same 
   assert.match(out.find("sum").find("tip").textContent, /30% will expire, about \$60/);
 });
 
+// ---------- the range around the forecast ----------
+const spread = (low, high) => ({ projected_unused_low_percent: low, projected_unused_high_percent: high });
+const fans = n => n.findAll(c => c.tagName === "path" && c.has("fan"));
+
+await test("the range around the forecast: on the pill, the dollars, the card, the table and the eyes", async () => {
+  const fair = f => fairShare(-20000, [{ id: "m", provider: "claude", costs_1h: costs(f) }]), one = fair(m => m >= -5985 ? 1 : 1000);
+  // A percent is worth $2.005 here, and the range is 10 to 48%.
+  const { out } = await loaded(money({}, spread(10, 48)), [], one), pill = out.find("sum-item").find("pill");
+  assert.equal(pill.textContent, "About 30% (10 to 48%) will expire, $20 to $96");
+  assert.match(seen(out.find("card")), /50% used · about 30% \(10 to 48%\) unused at reset/);
+  assert.match(pops(out.find("card"))[0], /At this pace about 30% of the week is still unused .* 8 in 10 weeks end between 10 and 48%\..* worth \$20 to \$96 at API prices\./);
+  for (const part of ["sum", "accounts"]) assert.match(pops(out.find(part))[0], /The shaded band is where 8 in 10 weeks end\./);
+  assert(!/8 in 10/.test(seen(out)), "the explanation stays behind the eye");
+  assert.match(byFk(out, "chart:sum").attrs["aria-label"], /50% now, about 30% \(10 to 48%\) unused at the reset/);
+  assert.match(byFk(out, "chart:week:m").attrs["aria-label"], /50% used, about 70% projected at the reset, likely 52 to 90%, /);
+  const rows = out.find("card").find("tc-tablewrap").textContent;
+  assert.match(rows, /\d+% \(\d+ to \d+%\)/);
+  // Dollars never look more exact than the range.
+  const pillOf = async (low, high, f) => (await loaded(money({}, spread(low, high)), [], fair(f))).out.find("sum-item").find("pill").textContent;
+  assert.equal(await pillOf(0, 48, () => 1), "About 30% (0 to 48%) will expire, up to $96");
+  assert.equal(await pillOf(10, 48, () => 40), "About 30% (10 to 48%) will expire, $800 to $3,800");
+  assert.equal(await pillOf(10, 48, () => .001), "About 30% (10 to 48%) will expire, under $1");
+  assert.equal(await pillOf(29, 31, () => .1), "About 30% (29 to 31%) will expire, about $6");
+});
+
+await test("the band runs from the use now to the range at the reset", async () => {
+  const { out } = await loaded(money({}, spread(10, 48)));
+  for (const chart of ["sum", "week:m"]) {
+    const fig = out.findAll(n => n.attrs["data-chart"] === chart)[0], [fan] = fans(fig), [[x0, y0], [x1, top], [x2, low]] = fan.attrs.d.slice(1, -1).split("L").map(q => q.split(" ").map(Number));
+    const [y50, y0pct] = [50, 0].map(v => +fig.findAll(n => n.tagName === "text" && n.textContent === v + "%")[0].attrs.y - 3.5), y = v => y0pct - (y0pct - y50) * v / 50;
+    assert(x1 === x2 && x1 > x0, chart);
+    for (const [got, use] of [[y0, 50], [top, 90], [low, 52]]) assert(Math.abs(got - y(use)) < .11, chart + ": " + got + " isn't " + use + "%");
+    assert(!fan.has("ar"), "one account's band shows without pointing at it");
+  }
+  const tip = out.find("card").find("tip"), box = byFk(out, "chart:week:m");
+  box.listeners.keydown(key("End"));
+  assert.match(tip.textContent, /70% at this pace 52 to 90% likely range/);
+  box.listeners.keydown(key("Home"));
+  assert(!/likely/.test(tip.textContent), "what was measured has no range");
+});
+
+await test("the band holds its forecast when that reaches 100% before the reset", async () => {
+  // 5% an hour from 50% is at 100% after 10 of the 48 hours.
+  const { out } = await loaded(money({ history: undefined }, { ...win(50, 2880, 0), pace_per_hour: 5, ...spread(0, 30) })), card = out.find("card");
+  assert.match(seen(card), /50% used · 0 to 30% unused at reset/);
+  assert.equal(fans(card)[0].attrs.d.split("L").length, 4, "now, the bend, and both ends at the reset");
+  const cells = [...card.find("tc-tablewrap").textContent.matchAll(/(\d+)% \((\d+) to (\d+)%\)/g)].map(m => m.slice(1).map(Number));
+  assert(cells.length > 5 && cells.every(([v, low, high]) => low <= v && v <= high), JSON.stringify(cells));
+});
+
+await test("with several accounts a band shows for the one that is picked out", async () => {
+  const d = structuredClone(ranking);
+  Object.assign(d.providers[0].places[0].week, spread(10, 40));
+  Object.assign(d.providers[1].places[0].week, spread(5, 60));
+  const { out } = await loaded(d), sum = out.find("sum"), on = () => fans(sum).filter(f => f.has("on")).map(f => f.attrs["data-k"]);
+  assert.deepEqual([fans(sum).map(f => f.attrs["data-k"]), fans(sum).every(f => f.has("ar")), on()], [["a", "d"], true, []]);
+  byFk(out, "pick:d").listeners.click();
+  assert.deepEqual(on(), ["d"]);
+});
+
+await test("no range: an older plugin, too few weeks, and a week about to end", async () => {
+  for (const more of [{}, spread(null, null), spread(30, 30), spread(29, 30)]) {
+    const { out } = await loaded(money({}, more));
+    assert.equal(out.find("sum-item").find("pill").textContent, "30% will expire");
+    assert(!fans(out).length && !/8 in 10|likely|about 70%/.test(out.textContent));
+  }
+});
+
 await test("no dollars without enough to go by", async () => {
   const mine = [{ id: "m", provider: "claude", costs_1h: costs(() => 1) }], plain = "30% will expire";
   // Records for the last 5 hours cover 2.4 points of use.
@@ -1294,6 +1362,14 @@ await test("an answer for another time never shows, whatever the order", async (
     await move(p, "tonow");
     assert.match(top(), /77% used/, "and now has the new numbers");
   }
+});
+
+await test("a past time has no forecast, so it has no range", async () => {
+  const p = await loaded(stored(measuredAccount(() => 40, () => 0, { week: { ...win(50, 4080, 30), ...spread(10, 48) } })), [], undefined, (a, b) => history(a, b)), { out } = p;
+  assert(fans(out).length === 2 && /About 30% \(10 to 48%\)/.test(out.textContent));
+  await move(p, "back");
+  assert(p.pastCalls.length === 1 && /Expired unused/.test(out.textContent));
+  assert(!fans(out).length && !/10 to 48%|8 in 10|likely/.test(out.textContent));
 });
 
 await test("a time that can't be loaded says so, and tries again", async () => {

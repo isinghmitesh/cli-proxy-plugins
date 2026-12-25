@@ -52,6 +52,8 @@ type windowView struct {
 	ObservedAt  time.Time `json:"observed_at,omitzero"`
 	MissingUse  bool      `json:"missing_use,omitempty"`
 	Unused      *float64  `json:"projected_unused_percent,omitempty"`
+	UnusedLow   *float64  `json:"projected_unused_low_percent,omitempty"` // the range around Unused, see misses
+	UnusedHigh  *float64  `json:"projected_unused_high_percent,omitempty"`
 	Pace        *float64  `json:"pace_per_hour,omitempty"` // percent of the window used per hour, which the estimates assume
 	GateAt      time.Time `json:"gate_at,omitzero"`
 	UsedPercent float64   `json:"used_percent"`

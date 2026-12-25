@@ -109,7 +109,8 @@ details.table{margin-top:10px;overflow-x:auto}details.table td,details.table th{
 .time{gap:4px 6px;margin:-8px -8px 4px;padding:7px}.time .seg{width:100%}.time .seg button{flex:1;min-width:0;height:40px;padding:0}.shown{flex:1 1 0;gap:4px;min-height:40px}.shown button,.time select{min-height:38px}.shown .long{display:none}.shown .short{display:inline}#name{padding:0 6px;font-size:14px;line-height:1.25;text-align:left}.shown #name{white-space:normal;overflow-wrap:normal}.time select{flex:0 1 auto;max-width:44%}
 .list,.short,.deny-list,.dead{--cols:minmax(0,2fr) repeat(2,minmax(0,1fr))}.wide{display:none}.tile b{font-size:20px}
 .amt{flex-direction:column-reverse;align-items:flex-end;gap:3px}.bar{flex:none;width:100%}}
-@media(forced-colors:active){.plot rect{fill:CanvasText}.bar i{background:CanvasText}}
+/* A contrast theme paints backgrounds over, and some of them are the charts. */
+@media(forced-colors:active){.legend i,.tip i,.bar,.bar i,.hatch,.band,.brush,.turn i{forced-color-adjust:none}[aria-pressed=true]{outline:2px solid Highlight;outline-offset:-3px}.tip,#hint{border:1px solid CanvasText}.seg button[aria-disabled=true]{color:GrayText!important}}
 </style>
 </head>
 <body>

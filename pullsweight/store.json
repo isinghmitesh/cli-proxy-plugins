@@ -1,7 +1,7 @@
 {
   "id": "pullsweight",
   "name": "Pulls Weight",
-  "description": "Shows which tools pull their weight across every chat that goes through the proxy, and which are dead weight. Counts calls to built-in tools, MCP servers, Claude Code plugins such as context-mode, skills, slash commands and the programs shell calls run, including inside Codex's code mode, how much each result adds to the model's context, and which calls agents didn't run because nobody approved them. With Fair Share's setup, it also counts what rtk and context-mode saved on each teammate's computer. Keeps counts in SQLite, never prompts or results.",
+  "description": "Shows which tools pull their weight across every chat that goes through the proxy, and which are dead weight. Counts calls to built-in tools, MCP servers, Claude Code plugins such as context-mode, skills, slash commands and the programs shell calls run, including inside Codex's code mode, how much each result adds to the model's context, and which calls agents didn't run because nobody approved them. With Fair Share's setup, it also counts what rtk and context-mode saved on each teammate's computer. The page also goes back by day, week or month through everything recorded. Keeps counts in SQLite, never prompts or results.",
   "author": "isinghmitesh",
   "repository": "https://github.com/isinghmitesh/cli-proxy-plugins",
   "logo": "https://raw.githubusercontent.com/isinghmitesh/cli-proxy-plugins/main/pullsweight/logo.svg",

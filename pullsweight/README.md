@@ -18,7 +18,7 @@ With Fair Share installed, the page names each person and can show one person's 
 
 ## Dead weight
 
-A tool is dead weight when an agent offered it to the model in the last 30 days and nobody called it in that time. These are the days the 30-day range shows, whichever range you choose. A tool someone used last week isn't dead weight in the 24-hour view. A tool nobody used is listed there even if no chat was offered it today.
+A tool is dead weight when an agent offered it to the model in the last 30 days and nobody called it in that time. These are the days "Month" shows, whichever range you choose. A tool someone used last week isn't dead weight in the 24-hour view. A tool nobody used is listed there even if no chat was offered it today.
 
 A plugin or MCP server is dead weight when nobody called any of its tools, skills, subagents or commands. If only some of a server's tools went unused, those tools are dead weight and the server isn't. The total counts each unused tool once and doesn't add its server again. If you choose a person, only that person's chats count.
 
@@ -133,19 +133,30 @@ plugins:
 
 Open `/v0/resource/plugins/pullsweight/usage` on the proxy. The Management Center lists it under Plugins as "Pulls Weight". The page signs in with the management key. Inside the EasyCLIProxyAPI app, or in the web Management Center with "Remember password" on, it signs in by itself.
 
-- Choose the last 24 hours, 7 days or 30 days. Days are the viewer's local days, and 7 days means today and the six days before it.
+- "Day", "Week" and "Month" show the last 24 hours, 7 days or 30 days. Days are the viewer's local days, and a week means today and the six days before it.
+- The arrows beside them go back and forward by a day, a week or a month, and by one day with Shift held. Shift with the left or right arrow key does the same anywhere on the page. Click the name of the time to pick a date, which becomes the last day shown. "Back to now" returns to the last report. You can go back to the first day in the [database](#what-it-keeps). See [Going back in time](#going-back-in-time) for what differs there.
 - "Saved, at API prices" is what the tokens rtk and context-mode kept out would have cost at pay-per-token prices. The low number counts each token once, at the average price of new input. The high number adds the times agents would have sent it again, at the re-read price. The prices are Fair Share's averages over its last 7 days, so this needs Fair Share 0.18.0 or newer on the same proxy. Without it the page shows tokens. On a subscription this is use you avoided, not money back. context-mode counts everything it kept out, even output an agent would have cut short, so the number can be too high.
-- "Dead weight" is what unused tool definitions cost over 30 days, at the same prices.
+- "Dead weight" is what unused tool definitions cost over 30 days, at the same prices. Click it for the list of tools. A tool offered for less than 7 days is new and doesn't count yet. The size per request is an average over the requests of the chats that had these tools. Up to 0.4.0 it was the sum of all unused definitions, about five times as much, although no request carries all of them.
 - "Saved per day", or per hour for 24 hours, shows both tools' savings at the low number.
-- The chart shows the size of the results sent to the model, or the number of tool calls, per hour or per day. Sizes are split by the six tools, plugins or servers that sent the most, and each built-in tool such as Bash or Read counts on its own. Calls are split by the six busiest plugins, servers or tool sets. The rest add up as "Other". Hover over a bar, or focus the chart and use the arrow keys, to read it. Drag across the bars to zoom in. "Show as a table" lists the same numbers.
+- The chart shows the size of the results sent to the model, or the number of tool calls, per hour or per day. Sizes are split by the six tools, plugins or servers that sent the most, and each built-in tool such as Bash or Read counts on its own. Calls are split by the six busiest plugins, servers or tool sets. The rest add up as "Other". Hover over a bar, or focus the chart and use the arrow keys, to read it. Drag across the bars to zoom both charts, and click a name above them to see it alone. "Show as a table" lists the same numbers.
 - "Not approved" lists the calls agents didn't run, by tool, agent and reason. Rows elsewhere carry a "not approved" label with their count.
 - "Plugins and MCP servers" lists each one with the size of the results it sent to the model, its calls, chats, definition size, and failed calls with their share. Hover over a size for the average per call. Open a row to see its tools, skills and commands.
 - "Built-in tools", "Shell commands", "rtk", "context-mode", "Skills", "Subagents" and "Slash commands" list the rest.
 - With more than one person, "People" lists each one with what rtk and context-mode saved them and the share of their shell commands rtk rewrote. "Not set up" means their computer sent no report. Click a name, or use the menu at the top, to see only that person.
+- Every table sorts by the column you click, and "Find a tool" searches all of them.
+- Hover over a time, focus it or tap it for the exact moment with its time zone.
+
+### Going back in time
+
+The whole page shows the time you pick. Each tile says how it changed from the time before, if the records go back that far. "Dead weight", unused tools and last reports are about now and don't show. Dollars use this week's average price, because nobody keeps the prices of the past.
+
+Some numbers of chats say "about 21". Before 0.5.0 the plugin kept only when a chat began, when it ended and when it last used each tool, so whether a chat was there on a given day isn't always known. Hover over the number for the least and the most it can be. Version 0.5.0 also keeps every hour of a chat, in the table `chat_hours`, so chats are exact from the day you installed it. For the days before that, the size of a tool's definitions is the largest of each chat's life.
+
+`GET /v0/management/pullsweight/report?from=<unix seconds>&to=<unix seconds>` gives any stretch of up to 32 days, with the management key. An hour counts when it starts inside. The answer has the times in `window`. A stretch that ended in the past has no `dead_weight`. Wherever `chats` isn't exact, `chats_max` is the most it can be. `before` has the totals of the same length of time just before. `range=24h`, `7d` or `30d` still answers as in 0.4.0.
 
 The page reads its report when you open it and then every 10 minutes while its tab is visible. The header counts down to the next read, and "Refresh" reads at once. After a failed read the page tries again in a minute.
 
-If you leave the page and come back within 10 minutes, it shows the report it last read and the countdown goes on. A range or person you saw in the last 10 minutes shows the same way. The page reads any other one when you pick it. For this it keeps the last report of each range in the browser. They are in local storage if your management key comes from the Management Center, and in session storage if you typed the key into the page. The page removes them when it finds no key or the proxy refuses the key. Logging out of the Management Center doesn't remove them by itself: that happens when the page next opens and finds no key. Reports about one person stay in memory and go when you leave.
+If you leave the page and come back within 10 minutes, it shows the report it last read and the countdown goes on. A span or person you saw in the last 10 minutes shows the same way. The page reads any other one when you pick it. For this it keeps the last report of each span in the browser. They are in local storage if your management key comes from the Management Center, and in session storage if you typed the key into the page. The page removes them when it finds no key or the proxy refuses the key. Logging out of the Management Center doesn't remove them by itself: that happens when the page next opens and finds no key. Reports about one person or about the past stay in memory and go when you leave.
 
 ## How it works
 

@@ -202,6 +202,9 @@ summary{font-size:15px}details details{margin-top:12px}.choices summary{font-siz
 .sum .tc.focus .off{opacity:.16}.sum .tc.focus .glow.off,.sum .tc.focus .halo.off{opacity:.03}
 .sum .tc.focus .lines path:not(.off):not(.glow){stroke-width:2.75}
 .sum .tc .xbands text{paint-order:stroke;stroke:var(--panel);stroke-width:4px;stroke-linejoin:round}
+.keys .fank{width:20px;height:9px;border-radius:0;background:linear-gradient(90deg,var(--ink),transparent);opacity:.4;clip-path:polygon(0 50%,100% 0,100% 100%)}.keys .fank.g{background:linear-gradient(90deg,var(--g),transparent);opacity:.7}
+.tip .k.fan{height:9px;border-radius:0;opacity:.6;clip-path:polygon(0 50%,100% 0,100% 100%)}
+.pill.expiring{white-space:normal;border-radius:13px}
 .keys .rdot{width:8px;height:8px;border-radius:50%;background:var(--ink)}
 .keys .lanek{display:inline-flex;align-items:flex-end;gap:1px;width:20px;height:9px;border-radius:0;background:none}.keys .lanek b{flex:1;height:2.5px;background:var(--g)}.keys .lanek b:nth-child(2){height:5px;background:var(--a)}.keys .lanek b:nth-child(3){height:9px;background:var(--r)}
 .titled{display:flex;align-items:center;gap:4px}
@@ -649,6 +652,18 @@ function pace(w, now) {
   const rate = est ? w.pace_per_hour / H : 0;
   return { start, end, used: w.used_percent, rate, est, at: t => w.used_percent + rate * (t - now), blocked: !!w.blocked };
 }
+// The range around a weekly forecast, or null without one: what may be unused at the reset,
+// and the use in between, which widens in straight lines until then.
+function rangeOf(w, now) {
+  const low = w && w.projected_unused_low_percent, high = w && w.projected_unused_high_percent;
+  if (!(high - low > 1)) return null; // no wider than the rounding
+  const end = Date.parse(w.resets_at), used = w.used_percent, to = (v, t) => used + Math.max(0, 100 - v - used) * (t - now) / (end - now);
+  return { low, high, end, used, text: low + " to " + high + "%", at: t => [to(high, t), to(low, t)] };
+}
+const RANGE = "The shaded band is where 8 in 10 weeks end. It comes from how far off this forecast was over the last 8 weeks, on all accounts together.";
+// What a forecast says is unused, with its range.
+const unusedText = (w, range) => (range ? "about " : "") + w.projected_unused_percent + "%" + (range ? " (" + range.text + ")" : "");
+const capital = s => s[0].toUpperCase() + s.slice(1);
 function thresholdGrad(id, Y, gate) {
   const g = S("linearGradient", { id, gradientUnits: "userSpaceOnUse", x1: 0, x2: 0, y1: Y(0), y2: Y(100) });
   const a = Math.max(0, (gate - WARN) / 100), r = gate / 100;
@@ -892,7 +907,7 @@ function tableButton(fig, name, title) {
 }
 
 // A time chart. spec: name, title, x [t0, t1], y [0, 100], height, pad, series [{pts, gate, area,
-// dash, alt, cls, color, key}], bands [{from, to, lv}], xbands, refs, vrefs, dots, names(t0, t1), strips,
+// dash, alt, cls, color, key}], fans [{range, from, gate, color, cls, key}], bands [{from, to, lv}], xbands, refs, vrefs, dots, names(t0, t1), strips,
 // marks (labels on the axis that must show), yTicks, tip(t), hoverDots(t), snaps, events (moments
 // the pointer is drawn to), group (syncGroup), pins, zoomKey (charts with the same one zoom
 // together), onDraw(svg), label, table.
@@ -1084,6 +1099,14 @@ function drawTime(fig, box, tip, spec) {
     L.lab.append(S("rect", { x, y, width: w, height: 15, rx: 7.5, class: "plate " + (v.kind || "") }),
       S("text", { x: x + w / 2, y: y + 11, "text-anchor": "middle", class: "pl " + (v.kind || "") }, v.label));
   }
+  // The range around a projection, fading out toward the reset.
+  (spec.fans || []).forEach((f, i) => {
+    const a = X(f.from), b = X(f.range.end), [low, high] = f.range.at(f.range.end), y = Y(f.range.used), fid = id + "r" + i;
+    defs.append(S("linearGradient", { id: fid + "l", gradientUnits: "userSpaceOnUse", x1: a, x2: b, y1: 0, y2: 0 },
+      S("stop", { offset: 0, "stop-color": "#fff", "stop-opacity": .34 }), S("stop", { offset: 1, "stop-color": "#fff", "stop-opacity": .1 })));
+    defs.append(S("mask", { id: fid, maskUnits: "userSpaceOnUse", x: 0, y: 0, width: W, height: HH }, S("rect", { x: 0, y: 0, width: W, height: HH, fill: "url(#" + fid + "l)" })));
+    L.area.append(S("path", { d: "M" + a.toFixed(1) + " " + y.toFixed(1) + "L" + b.toFixed(1) + " " + Y(high).toFixed(1) + "L" + b.toFixed(1) + " " + Y(low).toFixed(1) + "Z", class: "fan" + (f.cls ? " " + f.cls : ""), "data-k": f.key, style: "fill:" + (f.gate != null ? grad(f.gate) : f.color), mask: "url(#" + fid + ")" }));
+  });
   for (const s of spec.series || []) {
     if (!s.pts || !s.pts.length) continue;
     const paint = s.gate != null ? grad(s.gate) : s.color || "var(--bar)";
@@ -1217,6 +1240,11 @@ let spend;
 const MIN_GAIN = 5;
 const MONEY = "Dollars are at API prices, going by what Fair Share counted for the account this week. Use outside this proxy makes them read low.";
 const dollars = (v, how = "about") => v < 1 ? "under $1" : how + " $" + Math.round(v).toLocaleString("en-US");
+// A range of dollars, to two digits, because the price of a percent is rough too.
+function dollarRange(low, high) {
+  const n = v => "$" + (v < 10 ? Math.round(v) : +v.toPrecision(2)).toLocaleString("en-US");
+  return high < 1 ? "under $1" : low < 1 ? "up to " + n(high) : n(low) === n(high) ? "about " + n(high) : n(low) + " to " + n(high);
+}
 // The cost of one percent of an account's week, or null when it isn't known.
 // Cost and use both count from the start of the week, its last refill or the
 // start of Fair Share's complete records, whichever is latest. The costs are
@@ -1243,7 +1271,7 @@ function percentWorth(x, d) {
 // ranks the loss beside the window levels: a when more than LOSS points stay
 // unused at the reset, or r in the week's last day. The first day of a week,
 // or after a used reset refills it, is too early to call slow. worth is the
-// price of the unused part, when it's known.
+// price of the unused part in words, when it's known.
 const LOSS = 10;
 function lossOf(x, d) {
   const w = x.week, now = ms(d.now), gate = d.rules.gate_7d;
@@ -1253,11 +1281,14 @@ function lossOf(x, d) {
   const slow = unused != null && !w.gate_at && unused > Math.max(LOSS, 100 - gate);
   if (left <= 0) return null;
   const refilled = w.refilled_at && (!w.starts_at || ms(w.refilled_at) > ms(w.starts_at)), began = refilled ? w.refilled_at : w.starts_at;
-  const out = { w, left, began, unused, need: (gate - w.used_percent) / (left / H), rate: w.pace_per_hour, lv: null, refilled };
+  const out = { w, left, began, unused, range: rangeOf(w, now), need: (gate - w.used_percent) / (left / H), rate: w.pace_per_hour, lv: null, refilled };
   if (left <= D && slow) out.lv = "r";
   else if (began && now - ms(began) < D) out.lv = "n";
   else if (slow) out.lv = "a";
-  if (out.lv === "a" || out.lv === "r") out.worth = unused * percentWorth(x, d);
+  if (out.lv === "a" || out.lv === "r") {
+    const price = percentWorth(x, d);
+    if (price && unused) out.worth = out.range ? dollarRange(out.range.low * price, out.range.high * price) : dollars(unused * price);
+  }
   return out;
 }
 // Paces read per hour in a week's last day and per day before that.
@@ -1266,10 +1297,10 @@ function paceText(loss, v) {
   return (n > 0 && n < 0.1 ? "<0.1" : n < 10 ? String(Math.round(n * 10) / 10) : Math.round(n)) + (perDay ? "%/day" : "%/h");
 }
 const needText = loss => "Use " + paceText(loss, loss.need) + " to finish it" + (loss.rate == null ? "" : ", now " + paceText(loss, loss.rate));
-const lossLabel = loss => loss.unused + "% will expire" + (loss.worth ? ", " + dollars(loss.worth) : "");
+const lossLabel = loss => unusedText(loss.w, loss.range) + " will expire" + (loss.worth ? ", " + loss.worth : "");
 function lossStatus(loss) {
   if (loss.lv === "n") return { lv: "n", label: loss.refilled ? "Just refilled" : "New week", text: ["This week " + (loss.refilled ? "was refilled " : "began "), moment(loss.began, () => "less than a day ago", loss.refilled ? "A reset refilled the week" : "The week began"), ", so it's too early to call its pace slow. " + needText(loss) + "."] };
-  return { lv: "x", icon: "lose", lose: true, label: lossLabel(loss), text: ["At this pace " + loss.unused + "% of the week is still unused when it resets ", weekEnds(loss.w, away), ". " + needText(loss) + "." + (loss.worth ? " The unused part is worth " + dollars(loss.worth) + " at API prices." : "")] };
+  return { lv: "x", icon: "lose", lose: true, label: capital(lossLabel(loss)), text: ["At this pace " + (loss.range ? "about " : "") + loss.unused + "% of the week is still unused when it resets ", weekEnds(loss.w, away), "." + (loss.range ? " 8 in 10 weeks end between " + loss.range.low + " and " + loss.range.high + "%." : "") + " " + needText(loss) + "." + (loss.worth ? " The unused part is worth " + loss.worth + " at API prices." : "")] };
 }
 function statusOf(x, d) {
   if (x.why) return { lv: "n", label: x.why, text: x.why === "Disabled" ? "Turned off in the Management Center." : "The core paused this account for now." };
@@ -1484,7 +1515,7 @@ function lineOf(ctx, p, x) {
   const missing = t => t < (known[0] || [now])[0] ? "No data" : t <= now ? "No reading" : !run ? "No week running" : t > run.end ? "New week" : "No estimate";
   // Its name goes to the end of the line: the reset or the chart's edge, or the last reading.
   const at = endV == null ? (known[known.length - 1] || [now])[0] : Math.min(run.end, ctx.to);
-  return { p, x, w, run, id: x.id, group: brand(p.provider), label: x.label, color: ctx.ids.get(x.id) || "var(--muted)", alt: ctx.ids.alt.has(x.id), name, pts: line, proj, first: (known[0] || [now])[0], endV, loss, losing, segs, gems, coming, ended: [],
+  return { p, x, w, run, id: x.id, group: brand(p.provider), label: x.label, color: ctx.ids.get(x.id) || "var(--muted)", alt: ctx.ids.alt.has(x.id), name, pts: line, proj, first: (known[0] || [now])[0], endV, range: endV == null ? null : rangeOf(w, now), loss, losing, segs, gems, coming, ended: [],
     past: peaks(pts, g7, name), used: w.missing_use || w.used_percent == null ? null : w.used_percent, tag: { t: at, v: valueAt(at) ?? 0 }, valueAt, says, missing };
 }
 // A chart's table from x0 to x1: a row for each of some round moments, and for each event
@@ -1578,7 +1609,7 @@ function weekUse(ctx) {
     }
   }
   const cells = (t, event) => event || lines.some(l => l.valueAt(t) != null) ? lines.map(l => { const v = l.valueAt(t); return v == null ? l.missing(t) : fmt.pct(v); }) : null;
-  const ends = l => past ? "highest " + fmt.pct(l.top) + (l.ended.length ? ", " + l.ended.map(e => fmt.pct(e.lost) + " expired at the reset " + exact(e.t)).join(", ") : "") : l.used == null ? "use unknown" : l.used + "% now, " + (!l.run ? "no week running" : l.w.gate_at ? "reaches the " + g7 + "% gate about " + exact(l.w.gate_at) : (l.endV == null ? "no estimate yet, resets " : Math.round(100 - l.endV) + "% unused at the reset ") + exact(l.w.resets_at));
+  const ends = l => past ? "highest " + fmt.pct(l.top) + (l.ended.length ? ", " + l.ended.map(e => fmt.pct(e.lost) + " expired at the reset " + exact(e.t)).join(", ") : "") : l.used == null ? "use unknown" : l.used + "% now, " + (!l.run ? "no week running" : l.w.gate_at ? "reaches the " + g7 + "% gate about " + exact(l.w.gate_at) : (l.endV == null ? "no estimate yet, resets " : (l.range ? unusedText(l.w, l.range) : Math.round(100 - l.endV) + "%") + " unused at the reset ") + exact(l.w.resets_at));
   const grp = ctx.group || syncGroup();
   let hovered = null;
   const picks = () => ui.picks.filter(id => lines.some(l => l.id === id));
@@ -1591,7 +1622,8 @@ function weekUse(ctx) {
     xbands: past ? hatched(lines.map(l => l.quiet).reduce(overlap)) : [{ from: now, to: x1, op: .5 }].concat(first > x0 + 90 * M ? [{ from: x0, to: first, hatch: true, label: ctx.missing || "No data before " + shortDay(first) }] : [], hatched(lines.map(l => silences(l.pts, x0, now, 0)).reduce(overlap)).filter(q => q.from >= first)),
     refs: [{ y: g7, label: g7 + "%", lx: 28, anchor: "end", ly: 3.5 }],
     vrefs: past ? [] : [{ t: now, label: ctx.nowText }],
-    series: series_, dots,
+    // With several accounts, a range shows once its line is picked out.
+    series: series_, dots, fans: lines.filter(l => l.range).map(l => ({ range: l.range, from: now, color: l.color, key: l.id, cls: lines.length > 1 ? "ar" : null })),
     // A name stands where its line ends, or where a zoomed chart cuts it.
     names: (a, b) => lines.flatMap(l => {
       const t = Math.min(l.tag.t, b), v = t === l.tag.t ? l.tag.v : l.valueAt(t);
@@ -1703,6 +1735,7 @@ function weekUse(ctx) {
   const keys = div("keys",
     el("span", "", el("span", "lk ink"), "Measured"),
     past ? null : el("span", "", el("span", "lk ink dash"), "At this pace"),
+    lines.some(l => l.range) ? el("span", "", el("i", "fank"), "Likely range" + (lines.length > 1 ? " of the account you point at" : "")) : null,
     lines.some(l => isOld(l.w, d)) ? el("span", "", el("span", "lk dot"), "No newer reading") : null,
     el("span", "", el("i", "rdot"), "Weekly reset"),
     el("span", "", el("span", "lk gatek"), "Gate, " + g7 + "%"),
@@ -1716,6 +1749,7 @@ function weekUse(ctx) {
     "Drag across a chart to zoom in on all of them, and click to pin a moment. Shift-click compares accounts.",
   ] : [
     "Pace is use over the last 24 hours, or over the time that's left on a week's last day. The cards work it out again every 10 seconds.",
+    lines.some(l => l.range) ? RANGE : null,
     lines.some(l => l.loss && l.loss.worth) ? MONEY : null,
     "Drag across the chart to zoom in, and click to pin a moment. Shift-click compares accounts.",
   ];
@@ -1966,13 +2000,14 @@ function weekChart(ctx, x) {
     for (let t = now + 30 * M; t < end; t += 30 * M) fut.push(t);
   }
   const valueAt = t => t <= until ? interp(hist, t) : endV != null ? Math.min(100, p.at(t)) : null;
+  const range = endV == null ? null : rangeOf(w, now), between = t => range.at(t).map(v => Math.round(v)).join(" to ") + "%";
   const even = t => (t - start) / (end - start) * 100;
   const used = over ? over.used : w.used_percent, at = over ? over.at : now;
   const dots = [{ t: at, v: used, lv: levelOf(used, gate), pulse: !over, label: fmt.pct(used) }];
   const gateAt = w.gate_at ? ms(w.gate_at) : null;
   // The reset label only fits when the reset is well clear of now; the header gives the same number.
   const roomy = (end - now) / (end - start) > 0.22;
-  if (endV != null) dots.push({ t: end, v: endV, lv: levelOf(endV, gate), r: 3.5, label: roomy ? Math.round(endV) + "% at reset" : null });
+  if (endV != null) dots.push({ t: end, v: endV, lv: levelOf(endV, gate), r: 3.5, label: roomy ? (range ? "about " : "") + Math.round(endV) + "% at reset" : null });
   if (gateAt) dots.push({ t: gateAt, v: gate, lv: "r", r: 3.5 });
   // The moment a banked reset adds the most, and when one last refilled this week.
   const due = dueReset(x), marks = over ? [] : [{ t: now, label: ctx.nowText }], events = [...(over ? [] : [{ t: now, text: "now" }]), ...peaks(hist, gate), { t: end, text: over ? "the week ended" : "the week resets" }];
@@ -1985,7 +2020,7 @@ function weekChart(ctx, x) {
     events.push({ t: ms(w.refilled_at), text: "a reset refilled the week" });
   }
   if (gateAt) events.push({ t: gateAt, text: "reaches " + gate + "%" });
-  const cells = (t, event) => { const v = valueAt(t); return v == null && !event ? null : [v == null ? "No reading" : fmt.pct(v), fmt.pct(even(t))]; };
+  const cells = (t, event) => { const v = valueAt(t); return v == null && !event ? null : [v == null ? "No reading" : fmt.pct(v) + (range && t > now ? " (" + between(t) + ")" : ""), fmt.pct(even(t))]; };
   const fig = timeChart({
     name, height: 196, pad: { l: 34, r: 14, t: 20, b: 22 }, x: [start, end], y: [0, 100], yTicks: [0, 50],
     bands: gateBands(gate),
@@ -1993,6 +2028,7 @@ function weekChart(ctx, x) {
     refs: [{ y: gate, label: gate + "%", lx: 28, anchor: "end", ly: 3.5 }, { cls: "pace", from: start, to: end, y0: 0, y1: 100 }],
     vrefs: marks,
     series: [...(over ? [{ pts: hist, gate, area: true }] : measured(hist, w, d, { gate, area: true })), { pts: proj, gate, dash: true }],
+    fans: range ? [{ range, from: now, gate }] : [],
     dots, snaps: hist.map(q => q[0]).concat(fut), events: events.map(e => e.t).filter(t => t !== now), focusAt: at, tipY: 24,
     tip: t => {
       const past = t <= until, v = valueAt(t), says = events.filter(e => e.t === t && e.text !== "now").map(e => e.text[0].toUpperCase() + e.text.slice(1) + ".");
@@ -2002,12 +2038,12 @@ function weekChart(ctx, x) {
       says.push(lv === "r" ? "At the " + gate + "% gate, so held back until the reset " + clock(end) + "." : diff > 0 ? diff + " points ahead of even pace." : diff < 0 ? -diff + " points behind even pace." : "On even pace.");
       return {
         ahead: !past,
-        rows: [{ k: lv, dash: !past, v: fmt.pct(v), l: past ? "of the week used" : "at this pace" }, { k: "m", dash: true, v: fmt.pct(even(t)), l: "even pace" }],
+        rows: [{ k: lv, dash: !past, v: fmt.pct(v), l: past ? "of the week used" : "at this pace" }, ...(range && !past ? [{ k: "fan", v: between(t), l: "likely range" }] : []), { k: "m", dash: true, v: fmt.pct(even(t)), l: "even pace" }],
         note: says.join(" "),
       };
     },
     hoverDots: t => [{ v: valueAt(t), lv: levelOf(valueAt(t), gate) }],
-    label: x.label + (over ? ", last week: " + fmt.pct(used) + " used when it ended " + exact(end) : ", this week: " + used + "% used, " + (endV != null ? Math.round(endV) + "% projected at the reset " : "resets ") + exact(end)) + (gateAt ? ", reaching the " + gate + "% gate about " + exact(gateAt) : "") + (due ? ", with a banked reset to use by " + exact(due.use_by) : "") + ".",
+    label: x.label + (over ? ", last week: " + fmt.pct(used) + " used when it ended " + exact(end) : ", this week: " + used + "% used, " + (endV != null ? (range ? "about " : "") + Math.round(endV) + "% projected at the reset" + (range ? ", likely " + between(end) + ", " : " ") : "resets ") + exact(end)) + (gateAt ? ", reaching the " + gate + "% gate about " + exact(gateAt) : "") + (due ? ", with a banked reset to use by " + exact(due.use_by) : "") + ".",
     table: tableFrom(start, end, ["Time", "Used", "Even pace"], hourTicks(start, end, 360), events, cells, now),
   });
   return { el: fig, over, btn: tableButton(fig, name, x.label + ", " + (over ? "last week" : "this week") + ",") };
@@ -2088,7 +2124,7 @@ function card(ctx, p, x) {
     let wtxt = "No reading";
     if (over) wtxt = el("span", "", el("strong", "", fmt.pct(over.used) + " used"), " · ", moment(over.end, t => "ended " + clock(t), "The week ended", { est: over.est }));
     else if (w && w.missing_use) wtxt = "Use unknown";
-    else if (w && w.running) wtxt = el("span", "", used(w), ...(w.gate_at ? [" · reaches " + g7 + "% ", gateTime(w, g7)] : w.projected_unused_percent != null ? [" · ", weekEnds(w, () => w.projected_unused_percent + "% unused at reset")] : []));
+    else if (w && w.running) wtxt = el("span", "", used(w), ...(w.gate_at ? [" · reaches " + g7 + "% ", gateTime(w, g7)] : w.projected_unused_percent != null ? [" · ", weekEnds(w, () => unusedText(w, rangeOf(w, now)) + " unused at reset")] : []));
     else if (w) wtxt = w.used_percent || w.blocked ? el("span", "", used(w), " · reset time unknown") : "Starts on the next request";
     let stxt = "No reading";
     if (s && s.missing_use) stxt = "Use unknown";
@@ -2102,15 +2138,16 @@ function card(ctx, p, x) {
   return c;
 }
 function cards(ctx) {
-  const { d, ranked } = ctx;
+  const { d, ranked } = ctx, ranged = ranked.some(p => all(p).some(x => rangeOf(x.week, ctx.now)));
   const legend = div("keys",
     el("span", "", el("span", "lk"), "Used"),
     el("span", "", el("span", "lk dash"), "At this pace"),
+    ranged ? el("span", "", el("i", "fank g"), "Likely range") : null,
     el("span", "", el("span", "lk dot"), "Even pace"),
     ranked.some(p => all(p).some(x => isOld(x.week, d) || isOld(x.five_hour, d))) ? el("span", "", el("span", "lk dot g"), "No newer reading") : null,
     el("span", "", el("span", "lk gatek"), "Gate, " + d.rules.gate_7d + "% weekly and " + d.rules.gate_5h + "% over 5 hours"));
   const sec = el("section", "accounts", titled("h2", "", "Accounts", about("account cards",
-    "One card per subscription. Lines turn amber " + WARN + " points below a gate and red at the gate. Hover or tap a chart for the numbers, and drag across it to zoom in. The 5-hour charts move together, so you can compare accounts at one moment.", legend)));
+    "One card per subscription. Lines turn amber " + WARN + " points below a gate and red at the gate. Hover or tap a chart for the numbers, and drag across it to zoom in. The 5-hour charts move together, so you can compare accounts at one moment.", ranged ? RANGE : null, legend)));
   ctx.shorts = syncGroup();
   for (const p of ranked) {
     const list = all(p);

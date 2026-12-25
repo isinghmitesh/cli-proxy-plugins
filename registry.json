@@ -874,7 +874,7 @@
       "name": "Best Before",
       "description": "Binds each new session to the pooled Claude or Codex account whose weekly quota resets soonest, so quota left on an account gets used before it resets. An account with a banked limit reset is used up before the reset expires, and the status page says when to use it. It can also use a reset by itself in the last 10 minutes before it expires. The 5-hour window breaks ties and holds back accounts near their limit. Running sessions keep their account. The status page charts each account's weekly use over the last 7 days and the next 7, marks each account green, amber or red, and shows the next account, projected switches and how much quota may expire unused. It also goes back by day, week or month through everything recorded.",
       "author": "isinghmitesh",
-      "version": "0.15.0",
+      "version": "0.16.0",
       "repository": "https://github.com/isinghmitesh/cli-proxy-plugins",
       "logo": "https://raw.githubusercontent.com/isinghmitesh/cli-proxy-plugins/main/bestbefore/logo.svg",
       "homepage": "https://github.com/isinghmitesh/cli-proxy-plugins/tree/main/bestbefore",
@@ -890,36 +890,74 @@
           {
             "goos": "darwin",
             "goarch": "arm64",
-            "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/bestbefore-v0.15.0/bestbefore_0.15.0_darwin_arm64.zip",
-            "sha256": "797a41a9f2f57e8937f489b394b6872d99d055951672b2fca138d4ca2577eae3"
+            "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/bestbefore-v0.16.0/bestbefore_0.16.0_darwin_arm64.zip",
+            "sha256": "ba3c10933f9c88c740d0ecf399d583c6ca8aeb01a495cb53b755503d2c591c2b"
           },
           {
             "goos": "linux",
             "goarch": "amd64",
-            "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/bestbefore-v0.15.0/bestbefore_0.15.0_linux_amd64.zip",
-            "sha256": "45ee9c8f5815d01fcf5684e1308f40c292ae58bb2410f38baa4cf76e27c5ed45"
+            "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/bestbefore-v0.16.0/bestbefore_0.16.0_linux_amd64.zip",
+            "sha256": "7e359130d4e37a4d8e874b36ae54cbf91ca9701df5658bb0663ca06fa6acbf47"
           },
           {
             "goos": "linux",
             "goarch": "arm64",
-            "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/bestbefore-v0.15.0/bestbefore_0.15.0_linux_arm64.zip",
-            "sha256": "ff5aa5680147c4c8fb2ead4d9f51092e7455416b986c2a7635eb03b83fc7720a"
+            "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/bestbefore-v0.16.0/bestbefore_0.16.0_linux_arm64.zip",
+            "sha256": "842f2fe84ec60636aa59598eeed5b77f257317c2a713850fad6d2f53c24a62fb"
           },
           {
             "goos": "windows",
             "goarch": "amd64",
-            "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/bestbefore-v0.15.0/bestbefore_0.15.0_windows_amd64.zip",
-            "sha256": "813b2d445d72ea06fccb37eec165e55c337b65e614a49cddd9d78027ad3f8b66"
+            "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/bestbefore-v0.16.0/bestbefore_0.16.0_windows_amd64.zip",
+            "sha256": "a6ae7eb00c01dfbe606457bdef4b8d16e76f4440a9d37863ea0a536a3b977f97"
           },
           {
             "goos": "windows",
             "goarch": "arm64",
-            "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/bestbefore-v0.15.0/bestbefore_0.15.0_windows_arm64.zip",
-            "sha256": "d49aa28ea82f7b22a7e2763b26683264468e7c24a1cbcc6c594c06e8eae82ca2"
+            "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/bestbefore-v0.16.0/bestbefore_0.16.0_windows_arm64.zip",
+            "sha256": "5e5be066bfc243665be7801572e2f986150dda371feb7f9ddc67f4ad215af609"
           }
         ]
       },
       "versions": [
+        {
+          "version": "0.15.0",
+          "install": {
+            "type": "direct",
+            "artifacts": [
+              {
+                "goos": "darwin",
+                "goarch": "arm64",
+                "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/bestbefore-v0.15.0/bestbefore_0.15.0_darwin_arm64.zip",
+                "sha256": "797a41a9f2f57e8937f489b394b6872d99d055951672b2fca138d4ca2577eae3"
+              },
+              {
+                "goos": "linux",
+                "goarch": "amd64",
+                "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/bestbefore-v0.15.0/bestbefore_0.15.0_linux_amd64.zip",
+                "sha256": "45ee9c8f5815d01fcf5684e1308f40c292ae58bb2410f38baa4cf76e27c5ed45"
+              },
+              {
+                "goos": "linux",
+                "goarch": "arm64",
+                "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/bestbefore-v0.15.0/bestbefore_0.15.0_linux_arm64.zip",
+                "sha256": "ff5aa5680147c4c8fb2ead4d9f51092e7455416b986c2a7635eb03b83fc7720a"
+              },
+              {
+                "goos": "windows",
+                "goarch": "amd64",
+                "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/bestbefore-v0.15.0/bestbefore_0.15.0_windows_amd64.zip",
+                "sha256": "813b2d445d72ea06fccb37eec165e55c337b65e614a49cddd9d78027ad3f8b66"
+              },
+              {
+                "goos": "windows",
+                "goarch": "arm64",
+                "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/bestbefore-v0.15.0/bestbefore_0.15.0_windows_arm64.zip",
+                "sha256": "d49aa28ea82f7b22a7e2763b26683264468e7c24a1cbcc6c594c06e8eae82ca2"
+              }
+            ]
+          }
+        },
         {
           "version": "0.14.0",
           "install": {

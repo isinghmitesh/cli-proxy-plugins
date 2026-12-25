@@ -1915,12 +1915,13 @@ await run("the time control's tooltip never covers the arrows, and a tap or a pi
 });
 await run("a refresh waits for a drag across a chart", { ...crewOpts, timers: true }, async ({ ids, handlers, faults, clock }) => {
   for (const [chart, name] of [[use, "use"], [burnOf, "burn"]]) for (const fault of [undefined, "down"]) {
-    let go; faults[USAGE] = new Promise(r => { go = r; }); clock.now += 1000;
+    let go; clock.now += 1000;
+    faults[USAGE] = new Promise((r, stop) => { go = fault ? () => stop(new TypeError("Failed to fetch")) : r; });
     ids.refresh.listeners.click(); await flush();
     const box = boxIn(chart(ids)), root = box.children[0], drag = x => ({ button: 0, pointerId: 1, pointerType: "mouse", clientX: x, clientY: 40 });
     handlers.pointerdown({ target: root, pointerType: "mouse" });
     root.onpointerdown(drag(300)); root.onpointermove(drag(400));
-    faults[USAGE] = fault; go(); for (let i = 0; i < 20; i++) await flush();
+    go(); for (let i = 0; i < 20; i++) await flush();
     assert(boxIn(chart(ids)) === box && box.children[0] === root, name + ": redrawn while someone drags");
     root.onpointermove(drag(500)); root.onpointerup(drag(500)); handlers.pointerup({ target: root, pointerType: "mouse" });
     assert(!all(chart(ids), n => n.fk === "unzoom:" + name)[0].hidden, name + ": the drag didn't zoom");
@@ -1949,7 +1950,7 @@ await run("signing out closes the tooltip and ends the read under way", { now: N
 });
 await run("a refused read of a key that signed out doesn't sign out the next one", { now: NOON }, async ({ ids, faults }) => {
   await signIn(ids, "mgmt", true);
-  let go; faults[USAGE] = { status: 401, error: "bad", body: new Promise(r => { go = r; }) };
+  let go; faults[USAGE] = { status: 403, error: "bad", body: new Promise(r => { go = r; }) };
   ids.refresh.listeners.click({}); await flush();
   ids.signout.listeners.click({});
   await signIn(ids, "sk-team-abc");
@@ -2008,8 +2009,9 @@ await run("a refused read of a key that signed out doesn't sign out the next one
 }
 {
   const late = async q => { for (let i = 0; i < 3; i++) await flush(); return crewPast(q); };
-  await run("a refresh draws the page once, with its history", { ...crewOpts, timers: true, past: late }, async ({ ids }) => {
+  await run("a refresh draws the page once, with its history", { ...crewOpts, timers: true, past: late }, async ({ ids, clock }) => {
     let draws = 0;
+    clock.now += 1000;
     const { replaceChildren } = ids.out;
     ids.out.replaceChildren = function (...kids) { draws++; return replaceChildren.apply(this, kids); };
     ids.refresh.listeners.click(); for (let i = 0; i < 12; i++) await flush();
@@ -2139,6 +2141,7 @@ await run("a past table has the highest since the row above", { ...crewOpts, use
     const inMonth = span !== "month", bob = trs.slice(1).filter(tr => shown(tr).includes("104%"));
     assert(shown(trs[0]).startsWith("Highest since the row above") && trs.length === rows + 1, span + ": " + trs.length + " rows, " + shown(trs[0]));
     assert(bob.length === (inMonth ? 1 : 0), span + ": the peak is in " + bob.length + " rows");
+    if (span === "week") assert(shown(trs[5]).includes("15%"), "alice's highest between two full hours: " + shown(trs[5]));
     if (span === "week") assert(shown(bob[0]).startsWith(fullDate(stoppedAt) + ", " + hm(midnightOf(NOON, -9) + 12 * HR) + " to " + hm(midnightOf(NOON, -9) + 18 * HR)), shown(bob[0]));
   }
 });

@@ -1194,8 +1194,9 @@ const midnights = (...days) => days.map(d => new Date(2026, 11, d).getTime() / 1
 const wanted = p => p.calls.filter(c => !c.url.includes("/fairshare/")).map(c => { const q = new URLSearchParams(c.url.split("?")[1]); return q.has("range") ? q.get("range") : q.get("from") + "-" + q.get("to"); });
 // A report of a time that is over, for whatever time the page asks for.
 const past = (more = {}) => ({ status: 200, body: url => {
-  const q = new URLSearchParams(url.split("?")[1]), from = Number(q.get("from")), to = Number(q.get("to")), { range, ...rest } = full;
-  return { ...rest, window: { from, to }, saved: { rtk_tokens: 3e5, ctx_tokens: 2e6, hours: [[from + 7200, 3e5, 2e6]] }, saved_since: Date.parse("2026-12-05T00:00:00Z") / 1000,
+  const q = new URLSearchParams(url.split("?")[1]), from = Number(q.get("from")), to = Number(q.get("to")), { range, dead_weight, ...rest } = full;
+  const over = ({ idle, last_used, ...r }) => ({ ...r, ...(r.rows ? { rows: r.rows.map(over) } : {}) });
+  return { ...rest, groups: rest.groups.map(over), window: { from, to }, saved: { rtk_tokens: 3e5, ctx_tokens: 2e6, hours: [[from + 7200, 3e5, 2e6]] }, saved_since: Date.parse("2026-12-05T00:00:00Z") / 1000,
     series: { groups: full.series.groups, hours: [[from + 7200, 4, 2, 0]] }, sent_series: { groups: full.sent_series.groups, hours: [[from + 7200, 3e4, 2e3, 0]] }, ...more };
 } });
 const slow = answer => { let release; const wait = new Promise(r => { release = r; }); return [{ ...answer, wait }, async () => { release(); await tick(); await tick(); }]; };
@@ -1372,4 +1373,70 @@ await test("a window across a clock change has whole local days, and names both 
   assert.equal(p.name, "Oct 10 to Nov 8");
   assert.equal(wanted(p).at(-1), new Date(2026, 9, 10) / 1000 + "-" + new Date(2026, 10, 9) / 1000);
   assert.match(p.hint(p.key("name"))[0], /GMT-4 to Mon, Nov 9, 12:00\sAM GMT-5$/);
+});
+
+const goBack = async (p, k = "back") => { await p.press(k); await p.later(); };
+const tilesOf = p => p.out.findAll(n => n.has("tile")).map(n => n.textContent);
+
+await test("a past time has tiles with their change, and nothing about now", async () => {
+  const p = await open({ ...live, range: "7d" }, rates, [past({ before: { calls: 8, errors: 1, denied: 4, bytes: 45000, rtk_tokens: 1e6, ctx_tokens: 3.6e6 }, people: [{ ...full.people[0], rtk_report: undefined, saved_tokens: 2.3e6, rtk_commands: 40 }, { id: scope.bob, name: "bob", known: true, calls: 3, chats: 1, rtk_share: 0 }] })]);
+  assert(tileOf(p, "Dead weight"), "at now it is there");
+  assert(!/than the/.test(p.out.find("tiles").textContent), "a time that isn't over isn't compared");
+  await goBack(p);
+  assert.equal(tileOf(p, "Dead weight"), undefined);
+  assert(!/dead weight|unused|never used|last report|not set up|so far/.test(p.out.textContent));
+  assert.match(tileOf(p, "Saved, at API prices").textContent, /50% less than the week before 2\.3M tokens, reports from 1 of 2 people/);
+  assert.match(tileOf(p, "Saved, at API prices").textContent, /Dollars use this week's average price\./);
+  assert.match(tileOf(p, "Tool calls").textContent, /^Tool calls 9 13% more than the week before in 2 of 3 chats, 1 failed$/);
+  assert.match(tileOf(p, "Results sent to the model").textContent, /The same as the week before/);
+  assert.match(tileOf(p, "Not approved").textContent, /50% less than the week before/);
+  const said = p.hint(tileOf(p, "Tool calls").find("change").children[0]);
+  assert.equal(said[0], "8 calls the week before");
+  assert.match(said[1], /^Mon, Nov 30, .* to Mon, Dec 7, /);
+  assert.match(panel(p.out, "People").textContent, /alice \$\d+ 6 2 75% bob no reports 3 1 no reports/);
+});
+
+await test("chat numbers that aren't exact say so, with the range and why", async () => {
+  const wide = { chats_exact_since: Date.parse("2026-12-19T12:00:00Z") / 1000, totals: { ...full.totals, chats: 21, chats_max: 24, tool_chats: 20, tool_chats_max: 23 }, clients: [{ name: "Codex", chats: 0, chats_max: 3 }],
+    rtk: { ...full.rtk, chats: 1, chats_max: 2 }, shell: [{ ...full.shell[0], chats_max: 5 }, full.shell[1]], people: [{ ...full.people[0], chats_max: 4 }, ...full.people.slice(1)],
+    groups: full.groups.map(g => g.id === "builtin" ? { ...g, rows: g.rows.map((r, i) => i ? r : { ...r, chats: 2, chats_max: 3, offered: 3, offered_max: 4 }) } : g) };
+  const p = await open(full, rates, [past(wide)]);
+  assert(!/about \d+ of|up to \d/.test(tilesOf(p).join()), "exact at now");
+  await goBack(p);
+  const t = tileOf(p, "Tool calls");
+  assert.match(t.textContent, /in about 20 of 21 chats, 1 failed/);
+  assert.deepEqual(p.hint(t.find("when")), ["20 to 23 of 21 to 24 chats", "The exact number isn't known. Until Dec 19 the plugin kept only when a chat began, when it ended and when it last used each tool."]);
+  assert.match(p.out.textContent, /Chats by agent: Codex up to 3/);
+  assert.match(panel(p.out, "rtk").find("lede").textContent, /in about 1 chats and saved/);
+  const cell = (title, text) => rowsOf(p, title)[0].findAll(n => n.has("hinted")).find(c => c.textContent === text);
+  assert.equal(p.hint(cell("Built-in tools", "about 2 of 3"))[0], "2 to 3 of 3 to 4 chats");
+  assert.equal(p.hint(cell("Shell commands", "about 2"))[0], "2 to 5 chats");
+  assert.match(panel(p.out, "People").textContent, /alice.*about 2/);
+  assert.match(panel(p.out, "Built-in tools").textContent, /Bash/);
+  const defs = panel(p.out, "Built-in tools").findAll(n => n.has("hinted")).map(c => p.hint(c)[0]);
+  assert(defs.includes("Up to 4.0 KB in each request"), "the largest set of the chat's life");
+});
+
+await test("a panel without data in a past time stays, with one line", async () => {
+  const nothing = { totals: { calls: 0, errors: 0, denied: 0, bytes: 0, chats: 0, tool_chats: 0 }, series: { groups: [], hours: [] }, sent_series: { groups: [], hours: [] }, groups: [], shell: [], skills: [], agents: [], commands: [], denied: [], people: [], clients: [],
+    rtk: { rewritten: 0, passed: 0, saved_tokens: 0, chats: 0, programs: [] }, context_mode: { bytes_kept_out: 0, bytes_returned: 0, chats: 0, kinds: [] }, saved: { rtk_tokens: 0, ctx_tokens: 0, hours: [] } };
+  const p = await open({ ...full, agents: [] }, rates, [past(nothing), past({ ...nothing, data_since: "2026-12-19T09:00:00Z" })]), titles = () => p.out.tag("h2").map(h => h.textContent), before = titles();
+  await goBack(p);
+  assert.deepEqual(titles(), before.filter(t => t !== "People"));
+  for (const [title, says] of [["Saved per hour", "Nothing saved on Sat, Dec 19."], ["Sent to the model per hour", "No tool calls on Sat, Dec 19."], ["Not approved", "Every call was approved on Sat, Dec 19."], ["rtk", "No rtk reports on Sat, Dec 19."], ["Skills", "None used on Sat, Dec 19."]])
+    assert.equal(panel(p.out, title).findAll(n => n.has("sub")).at(-1).textContent, says);
+  assert.equal(titles().includes("Subagents"), false, "one that was never there doesn't turn up");
+  assert.match(p.out.textContent, /^No chats on Sat, Dec 19/);
+  await goBack(p);
+  assert.match(tileOf(p, "Tool calls").textContent, /No data before Dec 19/, "that isn't zero");
+  assert.match(panel(p.out, "Sent to the model per hour").textContent, /No data before Dec 19\./);
+});
+
+await test("two names of one tool are told apart, and rtk's share is empty without commands", async () => {
+  const row = (key, chats) => ({ key, name: "get_issue", kind: "tool", calls: chats, errors: 0, bytes: chats * 10, chats, offered: 5, def_bytes: 800 });
+  const github = { ...full.groups.at(-1), rows: [row("mcp__github__get_issue", 3), row("github__get_issue", 2), { ...row("mcp__github__list", 1), name: "list" }] };
+  const p = await open({ ...full, groups: [github], people: [{ ...full.people[0], rtk_share: 0, rtk_commands: 0 }, full.people[1]] });
+  rowsOf(p, "Plugins and MCP servers")[0].find("twist").listeners.click();
+  assert.deepEqual(rowsOf(p, "Plugins and MCP servers").slice(1).map(r => r.children[0].textContent), ["get_issue mcp__github__get_issue", "get_issue github__get_issue", "list"]);
+  assert(!/75%|0%/.test(rowsOf(p, "People")[0].textContent));
 });

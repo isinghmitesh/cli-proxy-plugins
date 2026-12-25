@@ -522,13 +522,54 @@ func TestUnreadableDatabaseIsMovedAside(t *testing.T) {
 	}
 	for _, p := range []string{path, newer} {
 		d, note, err := openDB(p, now)
-		if err != nil || d.store == nil || !strings.Contains(note, ".unreadable-") {
+		if err != nil || d.store == nil || !strings.Contains(note, ".unreadable-") || strings.Contains(note, "nil") {
 			t.Fatalf("%s: %v, note %q", p, err, note)
 		}
 		d.store.close()
 		if _, err := os.Stat(p + fmt.Sprintf(".unreadable-%d", now.Unix())); err != nil {
 			t.Errorf("%s should have been moved aside: %v", p, err)
 		}
+	}
+}
+
+// The first start after an update adds a table. A disk that is full at that
+// moment, or another program that has the database locked, must not cost the
+// team its counts.
+func TestDatabaseThatCannotBeWrittenStays(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "usage.db")
+	now := time.Date(2026, 12, 20, 12, 30, 0, 0, time.UTC)
+	d := reopen(t, path, now)
+	// As version 0.4.0 left it.
+	if err := d.store.exec("DROP TRIGGER chat_hours_gap; DROP TABLE chat_hours; PRAGMA journal_mode = DELETE"); err != nil {
+		t.Fatal(err)
+	}
+	fails := func(why string) {
+		t.Helper()
+		d, note, err := openDB(path, now)
+		if err == nil {
+			d.store.close()
+			t.Errorf("%s: the database opened, note %q", why, note)
+		}
+		if aside, _ := filepath.Glob(path + ".unreadable-*"); len(aside) > 0 {
+			t.Fatalf("%s: the database was moved to %s", why, aside)
+		}
+	}
+	if err := d.store.exec("BEGIN IMMEDIATE"); err != nil {
+		t.Fatal(err)
+	}
+	fails("locked")
+	d.store.close()
+	if err := os.Chmod(path, 0o400); err != nil {
+		t.Fatal(err)
+	}
+	fails("read-only")
+	if err := os.Chmod(path, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if d, note, err := openDB(path, now); err != nil || note != "" {
+		t.Errorf("with the database free again: %v, note %q", err, note)
+	} else {
+		d.store.close()
 	}
 }
 

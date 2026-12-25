@@ -206,6 +206,9 @@ type db struct {
 	exact int64
 	// history is guarded by looking, not by st.
 	history *history
+	// checked are the tool sets that sideBySide has looked at, and apart is what it
+	// found.
+	checked, apart map[string]bool
 	// chatHours are the rows of chat_hours for one report, each with the chat's
 	// tool set at the time. nil in the plugin's own db.
 	chatHours map[chatHour]string
@@ -214,7 +217,8 @@ type db struct {
 func newDB(path string) *db {
 	return &db{path: path, hours: map[aggKey]*agg{}, plugins: map[pluginKey]*agg{}, denials: map[denyKey]int64{}, chats: map[string]*chat{},
 		toolsets: map[string][]offered{}, seen: map[string]int64{}, rtk: map[rtkKey]*rtkCount{}, saved: map[savedKey]rtkCount{},
-		ctx: map[ctxKey]ctxCount{}, rtkSeen: map[string]int64{}, reported: map[string]int64{}, reports: map[string]int64{}, dirty: newDirtySet()}
+		ctx: map[ctxKey]ctxCount{}, rtkSeen: map[string]int64{}, reported: map[string]int64{}, reports: map[string]int64{}, dirty: newDirtySet(),
+		checked: map[string]bool{}, apart: map[string]bool{}}
 }
 
 // reportOn notes that a person's computer reported on an hour.

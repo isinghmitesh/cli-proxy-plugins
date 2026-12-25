@@ -119,6 +119,7 @@ func (a *asked) fromDatabase() (report, error) {
 func (d *db) unsaved() *db {
 	o := newDB(d.path)
 	o.since, o.exact, o.reported, o.reports, o.chatHours = d.since, d.exact, maps.Clone(d.reported), maps.Clone(d.reports), map[chatHour]string{}
+	maps.Copy(o.apart, d.sideBySide())
 	for _, keys := range []dirtySet{d.writing, d.dirty} {
 		copyRows(o.hours, d.hours, keys.hours, func(a *agg) *agg { c := *a; return &c })
 		copyRows(o.denials, d.denials, keys.denials, func(n int64) int64 { return n })

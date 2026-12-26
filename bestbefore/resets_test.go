@@ -221,8 +221,11 @@ func TestLongResetWaitsForTheOthers(t *testing.T) {
 		"has only headers":     {b(99, func(b *account) { b.resets.readAt = time.Time{} }), resetSave},
 		"has no quota to read": {account{id: "b", provider: "codex", usage: usageState{err: errNoQuota.Error()}}, resetUse},
 		"just used a reset, so the reading is old": {b(99, func(b *account) { b.resets.usedAt = now.Add(-time.Minute) }), resetSave},
-		"has a reset that expires sooner":          {b(99, func(b *account) { b.resets.list = []bankedReset{full("Dec 30 12:00")} }), resetSave},
-		"has a reset that expires later":           {b(99, func(b *account) { b.resets.list = []bankedReset{full("Dec 31 18:00")} }), resetUse},
+		"has a reset with an unread expiry": {b(99, func(b *account) {
+			b.resets = resetState{list: []bankedReset{{weekly: true}}, readAt: now, err: "The provider returned HTTP 503"}
+		}), resetSave},
+		"has a reset that expires sooner": {b(99, func(b *account) { b.resets.list = []bankedReset{full("Dec 30 12:00")} }), resetSave},
+		"has a reset that expires later":  {b(99, func(b *account) { b.resets.list = []bankedReset{full("Dec 31 18:00")} }), resetUse},
 		"has one that can't be used": {b(99, func(b *account) {
 			b.resets.list = []bankedReset{{weekly: true, unusable: true, expiresAt: at("Dec 30 12:00")}}
 		}), resetUse},

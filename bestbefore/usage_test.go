@@ -63,8 +63,9 @@ func TestUsagePartialAndMissingWindows(t *testing.T) {
 	}
 	for _, p := range []string{"claude", "codex"} {
 		for _, body := range []string{`null`, `{}`, `{"five_hour":{"utilization":null}}`, `invalid`} {
-			if _, err := parseUsage(p, []byte(body), now); err == nil {
-				t.Errorf("accepted %s: %s", p, body)
+			// Only a readable answer can say that there is no quota.
+			if _, err := parseUsage(p, []byte(body), now); err == nil || (err == errNoQuota) == (body == "invalid") {
+				t.Errorf("%s: %s: %v", p, body, err)
 			}
 		}
 	}

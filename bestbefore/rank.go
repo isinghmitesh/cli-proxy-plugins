@@ -177,8 +177,9 @@ func (a account) justRefilled(now time.Time) bool {
 
 // othersOut reports whether every other account of the same provider has its
 // week used up and no banked reset that expires sooner, which would go first.
-// One the provider hasn't answered for yet may still have quota. One that the
-// plugin doesn't check, or that has no quota to read, doesn't count.
+// One the provider hasn't fully answered for may still have quota or such a
+// reset. One that the plugin doesn't check, or that has no quota to read,
+// doesn't count.
 func othersOut(accts map[string]account, id string, now time.Time, gate float64) bool {
 	by := func(a account) int64 {
 		if i := a.first("week", now); i >= 0 {
@@ -191,7 +192,7 @@ func othersOut(accts map[string]account, id string, now time.Time, gate float64)
 		if other == id || a.provider != accts[id].provider || !a.mayCheck() || !a.week.known && a.usage.err == errNoQuota.Error() {
 			continue
 		}
-		if theirs := by(a); a.resets.readAt.IsZero() || !a.usedUp(now, gate) || theirs < mine || theirs == mine && theirs != math.MaxInt64 && other < id {
+		if theirs := by(a); a.resets.readAt.IsZero() || a.resets.err != "" || !a.usedUp(now, gate) || theirs < mine || theirs == mine && theirs != math.MaxInt64 && other < id {
 			return false
 		}
 	}

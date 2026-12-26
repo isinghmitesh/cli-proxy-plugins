@@ -422,28 +422,56 @@ await test("banked resets: what to do with each, when, and where the charts show
   assert.match(pops(out.find("summary"))[0], /banked reset, which adds the most once this week is used up/);
 });
 
+await test("a reset to use now without a best time, and one without an expiry", async () => {
+  for (const [extra, says] of [
+    [{ worth_percent: 60, best_worth_percent: 60 }, /Use its banked reset now\. It adds 60% of a week and expires .*, in 20d 0h\. In the Codex CLI/],
+    [{ worth_percent: 60, best_worth_percent: 60, expires_at: undefined }, /Use its banked reset now\. It adds 60% of a week\. In the Codex CLI/],
+    [{}, /Use its banked reset now\. It expires .*, in 20d 0h\. In the Codex CLI/],
+  ]) {
+    const d = structuredClone(ranking);
+    d.providers[1].places.at(-1).resets = [reset("use", 20 * 1440, extra)];
+    const { out } = await loaded(d), card = out.findAll(n => n.has("card"))[4];
+    assert.match(seen(out.find("resets")), /^Banked resets 1 to use now .*Use now/);
+    assert.match(card.textContent, says);
+    assert(card.findAll(n => /with a banked reset to use now\.$/.test(n.attrs["aria-label"] || "")).length, "its chart says so too");
+  }
+});
+
 await test("banked resets the plugin uses by itself: the plan, what holds it up, and the result", async () => {
   const d = structuredClone(withResets);
   d.rules.auto_use_resets = true;
   const [[a, b], [, e]] = d.providers.map(p => p.places);
-  Object.assign(a.resets[0], { auto_at: at(1190) });
-  Object.assign(b.resets[0], { expires_at: at(9), auto_at: at(-1) });
-  Object.assign(e.resets[0], { auto_at: at(2 * 1440 - 10), auto_if: "gain" });
+  Object.assign(a.resets[0], { auto_at: at(1190), auto_early: true, auto_if: "gain" });
+  Object.assign(a.resets[1], { auto_at: at(30 * 1440 - 10), auto_early: true });
+  Object.assign(b.resets[0], { auto_at: at(70 * 1440 - 10), auto_early: true });
+  b.resets.push(reset("scoped", 9, { label: "Five-hour reset", auto_at: at(-1) }));
+  Object.assign(e.resets[0], { auto_at: at(2 * 1440 - 10), auto_early: true, auto_if: "gain" });
   e.resets.push(reset("low", 8, { auto_at: at(-2), auto_if: "gain", auto_note: "Starting a new week would lose more quota than it adds" }));
   d.auto_results = [
-    { at: at(-30), account: "a", label: "alex@example.com", provider: "claude", reset: "Full reset (Weekly + 5 hr)", outcome: "used" },
+    { at: at(-30), account: "a", label: "alex@example.com", provider: "claude", reset: "Full reset (Weekly + 5 hr)", outcome: "used", note: "The week was used up" },
     { at: at(-90), account: "gone", label: "old@example.com", provider: "codex", outcome: "lost", note: "Starting a new week would lose more quota than it adds" },
   ];
   const { out } = await loaded(d), panel = out.find("resets"), rows = panel.findAll(n => n.has("rs-row"));
-  const row = action => seen(rows.find(n => n.attrs["data-action"] === action));
-  assert.match(row("burn"), /Will be used automatically .*, in 19h 50m/);
-  assert.match(row("use"), /Will be used automatically .*, if it adds quota then/);
-  assert.match(row("scoped"), /Best Before is about to use it/);
+  const row = (action, i = 0) => seen(rows.filter(n => n.attrs["data-action"] === action)[i]);
+  assert.match(row("burn"), /Will be used automatically when the week is used up, or just before it expires, if it adds quota then/);
+  assert.match(row("save"), /Will be used automatically when it adds the most, or just before it expires$/);
+  assert.match(row("scoped", 1), /Will be used automatically when that model's weekly limit is used up, or just before it expires$/);
+  assert.match(row("scoped", 0), /Best Before is about to use it/);
   assert.match(row("low"), /Not used automatically yet\. Starting a new week would lose more quota than it adds\./);
-  assert.match(pops(panel)[0], /Best Before uses a reset by itself in the last 10 minutes/);
+  assert.match(pops(panel)[0], /Best Before uses a reset by itself when the week is used up, or keeps it for the next week/);
+  // The plugin does what's due. It asks for a click only when it couldn't.
+  assert.match(row("use"), /^studio@example\.com .*Due now Expires .*Best Before is about to use it/);
+  const card = o => o.findAll(n => n.has("card"))[4].textContent;
+  assert.match(card(out), /Reset due now.*Best Before is about to use its banked reset\. It adds 100% of a week\./);
+  assert(!/to use now/.test(seen(panel)) && !/Redeem reset/.test(card(out)));
+  const stuck = structuredClone(d);
+  Object.assign(stuck.providers[1].places.at(-1).resets[0], { auto_note: "The provider says it can't be used right now", worth_percent: null });
+  const { out: held } = await loaded(stuck);
+  assert.match(seen(held.find("resets")), /^Banked resets 1 to use now .*Use now Expires .*Not used automatically yet\. The provider says it can't be used right now\./);
+  assert.match(card(held), /Use reset now.*Use its banked reset now\. It expires .*\/usage/);
   const done = rows.filter(n => n.attrs["data-outcome"]).map(seen);
   assert.equal(done.length, 2);
-  assert.match(done[0], /alex@example\.com Claude · Full reset .*Used automatically .*30m ago/);
+  assert.match(done[0], /alex@example\.com Claude · Full reset .*The week was used up\. Used automatically .*30m ago/);
   assert.match(done[1], /old@example\.com.*Starting a new week would lose more quota than it adds\. Expired unused/);
   // The last reset is used, and its result is all there is to show.
   const only = structuredClone(ranking);

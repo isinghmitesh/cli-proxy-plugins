@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 )
@@ -186,6 +187,11 @@ func (a *account) applyUsage(reading account, err error, now time.Time, interval
 		if reading.resets.err != "" && len(reading.resets.list) == len(a.resets.list) {
 			reading.resets.list = a.resets.list
 		}
+		// One fewer than before, so someone used one.
+		reading.resets.usedAt = a.resets.usedAt
+		if left := slices.DeleteFunc(slices.Clone(a.resets.list), func(r bankedReset) bool { return !r.expiresAt.IsZero() && !r.expiresAt.After(now) }); len(left) > len(reading.resets.list) {
+			reading.resets.usedAt = now
+		}
 		a.resets = reading.resets
 		a.merge(reading)
 	}
@@ -334,8 +340,13 @@ func (f usageFields) numeric(key, alt string) string {
 	return n.String()
 }
 
+// errNoQuota is what an account without a paid plan gets.
+var (
+	errNoQuota    = errors.New("The provider returned no readable 5-hour or weekly quota")
+	errUnreadable = errors.New("The provider returned no readable answer")
+)
+
 func parseUsage(provider string, body []byte, now time.Time) (account, error) {
-	invalid := errors.New("The provider returned no readable 5-hour or weekly quota")
 	a := account{observedAt: now, resets: resetState{readAt: now}}
 	switch provider {
 	case "claude":
@@ -350,7 +361,7 @@ func parseUsage(provider string, body []byte, now time.Time) (account, error) {
 			Resets json.RawMessage `json:"cedar_ember"`
 		}
 		if json.Unmarshal(body, &data) != nil {
-			return account{}, invalid
+			return account{}, errUnreadable
 		}
 		read := func(l limit, length time.Duration) window {
 			u, ok := number(l.Used.String())
@@ -362,7 +373,7 @@ func parseUsage(provider string, body []byte, now time.Time) (account, error) {
 	case "codex":
 		var root usageFields
 		if json.Unmarshal(body, &root) != nil {
-			return account{}, invalid
+			return account{}, errUnreadable
 		}
 		limits := root.object("rate_limit", "rateLimit")
 		a.blocked = string(limits["allowed"]) == "false" || string(limits.value("limit_reached", "limitReached")) == "true"
@@ -388,7 +399,7 @@ func parseUsage(provider string, body []byte, now time.Time) (account, error) {
 		}
 	}
 	if !a.hasData() {
-		return account{}, invalid
+		return account{}, errNoQuota
 	}
 	for _, w := range []*window{&a.short, &a.week} {
 		if w.known {

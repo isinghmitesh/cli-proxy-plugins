@@ -125,7 +125,7 @@ func rank(cands []candidate, accts map[string]account, now time.Time, r rules) [
 		e.FiveHour = view(e.short, e.running.short)
 		e.Week = view(e.week, e.running.week)
 		e.plan = planResets(e.Provider, e.week, e.running.week, a.resets.list, now)
-		e.Resets = viewResets(e.Provider, e.week, e.running.week, a.resets.list, e.plan, now, r.gate7d)
+		e.Resets = viewResets(a, e.plan, now, r.gate7d, othersOut(accts, c.ID, now, r.gate7d))
 		if !e.plan.by.IsZero() {
 			e.UseUpBy, e.resetExpiry = e.plan.by, e.plan.now[0].expiresAt
 		}
@@ -161,6 +161,42 @@ func rank(cands []candidate, accts map[string]account, now time.Time, r rules) [
 		}
 	}
 	return out
+}
+
+// usedUp reports whether an account's week has no quota left for new sessions.
+func (a account) usedUp(now time.Time, gate float64) bool {
+	week, running := effective(a.week, now)
+	return running && !week.missingUse && (week.blocked || week.used >= gate) && !a.justRefilled(now)
+}
+
+// justRefilled reports whether the running week began or was refilled so
+// recently that a high use can only be the old one, still reported.
+func (a account) justRefilled(now time.Time) bool {
+	return now.Sub(a.resets.usedAt) < resetPause || now.Sub(a.week.resetAt.Add(-weekLength)) < resetPause
+}
+
+// othersOut reports whether every other account of the same provider has its
+// week used up and no banked reset that expires sooner, which would go first.
+// One the provider hasn't fully answered for may still have quota or such a
+// reset. One that the plugin doesn't check, or that has no quota to read,
+// doesn't count.
+func othersOut(accts map[string]account, id string, now time.Time, gate float64) bool {
+	by := func(a account) int64 {
+		if i := a.first("week", now); i >= 0 {
+			return deadline(a.resets.list[i].expiresAt)
+		}
+		return math.MaxInt64
+	}
+	mine := by(accts[id])
+	for other, a := range accts {
+		if other == id || a.provider != accts[id].provider || !a.mayCheck() || !a.week.known && a.usage.err == errNoQuota.Error() {
+			continue
+		}
+		if theirs := by(a); a.resets.readAt.IsZero() || a.resets.err != "" || !a.usedUp(now, gate) || theirs < mine || theirs == mine && theirs != math.MaxInt64 && other < id {
+			return false
+		}
+	}
+	return true
 }
 
 // holdBack returns why an account takes no new sessions, and when that ends.

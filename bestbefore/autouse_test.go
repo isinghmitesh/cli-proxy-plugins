@@ -27,7 +27,12 @@ type resetProvider struct {
 	week     time.Duration // until the weekly reset
 	answers  []string      // to the requests to use a reset, "" for HTTP 500; then it works
 	spends   bool          // a failed answer uses the reset all the same
-	noWeek   bool          // Codex leaves out the weekly window
+	lags     bool          // the weekly use stays as it was after a reset
+	model    float64       // Claude's reset is for a model with this percent of its weekly limit used; 0 for a full one
+	others   string        // more accounts, as the core lists them
+	grants   string        // more of Claude's grants
+	noWeek   bool          // the usage leaves out the weekly window
+	unusable bool          // Claude says the reset can't be used right now
 	sent     []map[string]string
 	urls     []string
 	reads    int
@@ -54,7 +59,7 @@ func (p *resetProvider) serve(w http.ResponseWriter, r *http.Request) {
 	json.NewDecoder(r.Body).Decode(&req)
 	switch path.Base(r.URL.Path) {
 	case "auth-files":
-		fmt.Fprintf(w, `{"files":[{"id":"a","label":"alex","provider":%q,"auth_index":"i"}]}`, p.provider)
+		fmt.Fprintf(w, `{"files":[{"id":"a","label":"alex","provider":%q,"auth_index":"i"}%s]}`, p.provider, p.others)
 		return
 	case "reset-quota":
 		p.cleared = append(p.cleared, req.Index)
@@ -80,12 +85,22 @@ func (p *resetProvider) serve(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if worked {
-			p.left, p.used = p.left-1, 0
+			p.left--
+			if !p.lags {
+				p.used, p.model = 0, min(p.model, 1)
+			}
 		}
 	case req.URL == claudeUsageURL:
 		p.reads++
-		body = fmt.Sprintf(`{"five_hour":{"utilization":10},"seven_day":{"utilization":%v,"resets_at":%q},"cedar_ember":{"eligible":true,"grants":[{"id":"g1","label":"Full","resets_left":%d,"ends_at":%q,"clears":["seven_day"],"usable_now":true}]}}`,
-			p.used, resetAt.Format(time.RFC3339), p.left, p.expires.Format(time.RFC3339))
+		clears := "seven_day"
+		if p.model > 0 {
+			clears += "_overage_included"
+		}
+		body = fmt.Sprintf(`{"five_hour":{"utilization":10},"seven_day":{"utilization":%v,"resets_at":%q},"cedar_ember":{"eligible":true,"grants":[{"id":"g1","label":"Full","resets_left":%d,"ends_at":%q,"clears":[%q],"percent_used":{%q:%v},"usable_now":%v}%s]}}`,
+			p.used, resetAt.Format(time.RFC3339), p.left, p.expires.Format(time.RFC3339), clears, clears, p.model, !p.unusable, p.grants)
+		if p.noWeek {
+			body = strings.Replace(body, "seven_day", "unknown", 1)
+		}
 	case req.URL == claudeProfileURL:
 		body = `{"organization":{"uuid":"` + testOrg + `"}}`
 	case req.URL == codexUsageURL:
@@ -97,7 +112,7 @@ func (p *resetProvider) serve(w http.ResponseWriter, r *http.Request) {
 	case req.URL == codexResetsURL:
 		var credits []string
 		for i := range p.left {
-			credits = append(credits, fmt.Sprintf(`{"id":"c%d","reset_type":"codex_rate_limits","status":"available","expires_at":%q}`, i, p.expires.Format(time.RFC3339)))
+			credits = append(credits, fmt.Sprintf(`{"id":"c%d","reset_type":"codex_rate_limits","status":"available","expires_at":%q}`, p.left-1-i, p.expires.Format(time.RFC3339)))
 		}
 		body = `{"credits":[` + strings.Join(credits, ",") + `]}`
 	default:
@@ -134,6 +149,7 @@ func (p *resetProvider) read(t *testing.T, autoUse bool) settings {
 // try does what the worker does at now, and reports whether a reset was due.
 func try(s settings, now time.Time) bool {
 	st.Lock()
+	st.snap.fetchedAt = now
 	a, r, ok := nextAutoUse(now)
 	st.Unlock()
 	if ok {
@@ -158,9 +174,10 @@ func TestAutoUse(t *testing.T) {
 	} {
 		t.Run(provider, func(t *testing.T) {
 			p := startResetProvider(t, provider)
+			p.used = 60
 			s := p.read(t, true)
 			if try(s, p.expires.Add(-autoUseLead-time.Second)) {
-				t.Fatal("tried more than 10 minutes before the expiry")
+				t.Fatal("used a reset of a week that isn't used up more than 10 minutes before the expiry")
 			}
 			if !try(s, time.Now()) || len(p.sent) != 1 || p.urls[0] != want.url {
 				t.Fatalf("sent %v to %v", p.sent, p.urls)
@@ -173,7 +190,7 @@ func TestAutoUse(t *testing.T) {
 			if id := p.sent[0]["request_id"] + p.sent[0]["redeem_request_id"]; !claudeOrgID.MatchString(id) {
 				t.Errorf("request ID %q is not a UUID", id)
 			}
-			if r := results(); len(r) != 1 || r[0].Outcome != autoUsed || r[0].Label != "alex" {
+			if r := results(); len(r) != 1 || r[0].Outcome != autoUsed || r[0].Label != "alex" || r[0].Note != whyExpiring {
 				t.Errorf("results %+v", r)
 			}
 			if len(p.cleared) != 1 || p.cleared[0] != "i" {
@@ -189,6 +206,252 @@ func TestAutoUse(t *testing.T) {
 				t.Errorf("went on after the reset was used: %+v", results())
 			}
 		})
+	}
+}
+
+// A reset is used as soon as the limit it refills is used up, or kept when it
+// adds more later.
+func TestAutoUseWhenUsedUp(t *testing.T) {
+	const day = 24 * time.Hour
+	other := func(used int) string {
+		return fmt.Sprintf(`,{"id":"b","provider":"codex","quota":{"observed_at":%q,"signals":{"x-codex-secondary-used-percent":"%d","x-codex-secondary-reset-at":"%d","x-codex-secondary-window-minutes":"10080"}}}`,
+			time.Now().Format(time.RFC3339), used, time.Now().Add(3*day).Unix())
+	}
+	for _, c := range []struct {
+		name, provider string
+		used, model    float64
+		week, expires  time.Duration
+		others         string
+		why            string // empty when it's kept
+		actionIfKept   string
+	}{
+		{name: "codex, expires before the weekly reset", provider: "codex", used: 100, week: 5 * day, expires: 3 * day, why: whyWeek},
+		{name: "claude, expires an hour before the weekly reset", provider: "claude", used: 98, week: 5 * day, expires: 5*day - time.Hour, why: whyWeek},
+		{name: "the week isn't used up", provider: "claude", used: 97, week: 2 * day, expires: 2*day - time.Hour, actionIfKept: resetBurn},
+		{name: "expires after the weekly reset, days left", provider: "codex", used: 100, week: 3 * day, expires: 9 * day, why: whyWeek},
+		{name: "expires after the weekly reset, hours left", provider: "codex", used: 100, week: 10 * time.Hour, expires: 6 * day, actionIfKept: resetSave},
+		{name: "good for weeks, another account has quota", provider: "codex", used: 100, week: 5 * day, expires: 35 * day, others: other(40), actionIfKept: resetSave},
+		{name: "good for weeks, the others are used up", provider: "codex", used: 100, week: 5 * day, expires: 35 * day, others: other(99), why: whyWeek},
+		{name: "a new week that still reports the old use", provider: "codex", used: 100, week: 7*day - time.Hour, expires: 3 * day, actionIfKept: resetBurn},
+		{name: "good for weeks, another account isn't read yet", provider: "codex", used: 100, week: 5 * day, expires: 35 * day, others: `,{"id":"b","provider":"codex","auth_index":"j"}`, actionIfKept: resetSave},
+		{name: "a model's limit is used up", provider: "claude", used: 60, model: 99, week: 5 * day, expires: 70 * day, why: whyModel},
+		{name: "a model's limit isn't used up", provider: "claude", used: 100, model: 40, week: 5 * day, expires: 70 * day, actionIfKept: resetOther},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			p := startResetProvider(t, c.provider)
+			p.used, p.model, p.week, p.expires, p.others = c.used, c.model, c.week, time.Now().Add(c.expires).Truncate(time.Second), c.others
+			s := p.read(t, true)
+			st.Lock()
+			if b, ok := st.snap.accounts["b"]; ok && b.week.known {
+				b.resets.readAt = time.Now()
+				st.snap.accounts["b"] = b
+			}
+			st.Unlock()
+			view := report(time.Now()).Providers[0].Places
+			tried := try(s, time.Now())
+			if c.why == "" {
+				if tried || len(p.sent) != 0 || find(view, "a").Resets[0].Action != c.actionIfKept {
+					t.Errorf("sent %v, page says %+v", p.sent, find(view, "a").Resets)
+				}
+				return
+			}
+			if r := results(); len(p.sent) != 1 || len(r) != 1 || r[0].Outcome != autoUsed || r[0].Note != c.why {
+				t.Errorf("sent %v, results %+v", p.sent, r)
+			}
+			if find(view, "a").Resets[0].Action != resetUse {
+				t.Errorf("page says %+v", find(view, "a").Resets)
+			}
+		})
+	}
+}
+
+// By hand a reset is also due near its best moment, because its owner may not
+// be there when the week runs out. The plugin is, so it waits for that.
+func TestDueByHandAndAutomatically(t *testing.T) {
+	for auto, want := range map[bool]string{false: resetUse, true: resetBurn} {
+		p := startResetProvider(t, "claude")
+		p.used, p.week, p.expires = 70, 49*time.Hour, time.Now().Add(48*time.Hour).Truncate(time.Second)
+		s := p.read(t, auto)
+		if v := report(time.Now()).Providers[0].Places[0].Resets[0]; v.Action != want || v.AutoEarly != auto || try(s, time.Now()) {
+			t.Errorf("auto_use_resets %v: %+v", auto, v)
+		}
+	}
+}
+
+// After a reset the provider can go on reporting the old use. That must not
+// cost the next one, whoever used the first.
+func TestAutoUseWaitsForTheRefill(t *testing.T) {
+	for _, provider := range []string{"claude", "codex"} {
+		for _, byHand := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, by hand %v", provider, byHand), func(t *testing.T) {
+				p := startResetProvider(t, provider)
+				p.left, p.lags, p.expires = 2, true, time.Now().Add(72*time.Hour).Truncate(time.Second)
+				s := p.read(t, true)
+				want := 1
+				if byHand {
+					p.left, want = 1, 0
+				} else if !try(s, time.Now()) {
+					t.Fatal("didn't use the first")
+				}
+				st.Lock()
+				a := st.snap.accounts["a"]
+				st.Unlock()
+				reading, err := fetchUsage(context.Background(), s, a)
+				st.Lock()
+				keepUsage(s, a, reading, err)
+				st.Unlock()
+				if try(s, time.Now()) || len(p.sent) != want {
+					t.Errorf("sent %v", p.sent)
+				}
+				st.Lock()
+				a = st.snap.accounts["a"]
+				a.resets.usedAt = a.resets.usedAt.Add(-resetPause)
+				st.snap.accounts["a"] = a
+				st.Unlock()
+				if !try(s, time.Now()) || len(p.sent) != want+1 {
+					t.Errorf("never uses the second: %v", p.sent)
+				}
+			})
+		}
+	}
+}
+
+// The provider's own reading decides. The headers alone can't spend a reset
+// before its last minutes.
+func TestAutoUseEarlyReadsFirst(t *testing.T) {
+	for _, provider := range []string{"claude", "codex"} {
+		for name, change := range map[string]func(p *resetProvider){
+			"used by hand":         func(p *resetProvider) { p.left, p.used = 0, 0 },
+			"the week isn't out":   func(p *resetProvider) { p.used = 97 },
+			"no weekly use":        func(p *resetProvider) { p.noWeek = true },
+			"a new week has begun": func(p *resetProvider) { p.week = weekLength - time.Minute },
+			"better kept by now":   func(p *resetProvider) { p.week = 5 * time.Hour },
+			"it can't be used now": func(p *resetProvider) { p.unusable = provider == "claude"; p.noWeek = !p.unusable },
+		} {
+			t.Run(provider+", "+name, func(t *testing.T) {
+				p := startResetProvider(t, provider)
+				p.expires = time.Now().Add(72 * time.Hour).Truncate(time.Second)
+				s := p.read(t, true)
+				change(p)
+				if !try(s, time.Now()) || len(p.sent) != 0 || len(results()) != 0 {
+					t.Errorf("sent %v, results %+v", p.sent, results())
+				}
+				if try(s, time.Now().Add(autoUseRetry/2)) {
+					t.Error("read the account again right away")
+				}
+			})
+		}
+	}
+}
+
+// Of two resets the first to expire goes first, also while it waits for its
+// next try and when they refill different limits.
+func TestAutoUseEarlyOneAtATime(t *testing.T) {
+	for _, provider := range []string{"claude", "codex"} {
+		p := startResetProvider(t, provider)
+		p.left, p.expires, p.answers = 2, time.Now().Add(72*time.Hour).Truncate(time.Second), []string{""}
+		p.grants = fmt.Sprintf(`,{"id":"model","resets_left":1,"ends_at":%q,"clears":["seven_day_overage_included"],"percent_used":{"seven_day_overage_included":100}}`, p.expires.Add(time.Hour).Format(time.RFC3339))
+		s := p.read(t, true)
+		try(s, time.Now())
+		if try(s, time.Now().Add(2*time.Second)) || len(p.sent) != 1 {
+			t.Fatalf("%s: went on to another: %v", provider, p.sent)
+		}
+		try(s, time.Now().Add(autoUseRetry+time.Second))
+		if id := "request_id"; len(p.sent) != 2 || p.sent[0][id] != p.sent[1][id] || p.sent[0]["redeem_"+id] != p.sent[1]["redeem_"+id] {
+			t.Errorf("%s: sent %v", provider, p.sent)
+		}
+	}
+}
+
+// Headers that come in during the check don't overrule the provider's answer.
+func TestAutoUseEarlyIgnoresHeaders(t *testing.T) {
+	p := startResetProvider(t, "codex")
+	p.expires = time.Now().Add(72 * time.Hour).Truncate(time.Second)
+	s := p.read(t, true)
+	st.Lock()
+	a := st.snap.accounts["a"]
+	a.week.observedAt = time.Now().Add(time.Minute)
+	st.snap.accounts["a"] = a
+	st.Unlock()
+	p.used = 97
+	if !try(s, time.Now()) || len(p.sent) != 0 {
+		t.Errorf("sent %v", p.sent)
+	}
+}
+
+// With two accounts out, one refill is enough. A failed request for the first
+// doesn't spend the other's reset, which is good for weeks.
+func TestAutoUseOneAccountAtATime(t *testing.T) {
+	p := startResetProvider(t, "codex")
+	p.expires, p.answers = time.Now().Add(72*time.Hour).Truncate(time.Second), []string{""}
+	p.others = `,{"id":"b","label":"b","provider":"codex","auth_index":"j"}`
+	s := p.read(t, true)
+	st.Lock()
+	b := st.snap.accounts["a"]
+	b.id, b.label, b.authIndex = "b", "b", "j"
+	b.resets.list = []bankedReset{{id: "cb", weekly: true, expiresAt: time.Now().Add(35 * 24 * time.Hour)}}
+	st.snap.accounts["b"] = b
+	st.Unlock()
+	for i, after := range []time.Duration{0, 2 * time.Second, autoUseRetry + time.Second, autoUseRetry + 3*time.Second} {
+		if used := try(s, time.Now().Add(after)); used != (i%2 == 0) {
+			t.Errorf("try %d: %v", i+1, used)
+		}
+	}
+	if len(p.sent) != 2 || p.sent[0]["credit_id"] != "c0" || p.sent[1]["credit_id"] != "c0" || len(results()) != 1 {
+		t.Errorf("sent %v, results %+v", p.sent, results())
+	}
+}
+
+// While Claude says a due reset can't be used, the page says so.
+func TestAutoUseUnusable(t *testing.T) {
+	p := startResetProvider(t, "claude")
+	p.unusable, p.expires = true, time.Now().Add(72*time.Hour).Truncate(time.Second)
+	s := p.read(t, true)
+	if try(s, time.Now()) || len(p.sent) != 0 {
+		t.Errorf("sent %v", p.sent)
+	}
+	if v := report(time.Now()).Providers[0].Places[0].Resets[0]; v.AutoNote != heldUnusable || v.Action != resetUse {
+		t.Errorf("page says %+v", v)
+	}
+}
+
+// With days to go, a reset that can't be used is tried ever less often, and
+// the last minutes keep their own pace.
+func TestAutoUseSlowsDown(t *testing.T) {
+	p := startResetProvider(t, "claude")
+	p.expires = time.Now().Add(72 * time.Hour).Truncate(time.Second)
+	p.answers = make([]string, 20)
+	s := p.read(t, true)
+	try(s, time.Now())
+	for i, minutes := range []int{1, 2, 4, 8, 16, 32, 60, 60} {
+		wait := time.Duration(minutes) * time.Minute
+		if try(s, time.Now().Add(wait-time.Second)) || !try(s, time.Now().Add(wait+time.Second)) {
+			t.Fatalf("wait %d isn't %v", i+1, wait)
+		}
+	}
+	for i, r := range p.sent {
+		if r["request_id"] != p.sent[0]["request_id"] {
+			t.Errorf("request %d has another ID", i)
+		}
+	}
+	st.Lock()
+	next := st.autoUses[autoKey("a", st.snap.accounts["a"].resets.list[0].key())].next
+	st.Unlock()
+	if next.After(p.expires.Add(-autoUseLead)) {
+		t.Error("waits into the last minutes")
+	}
+	// The next time it's due, days later, the waits start over.
+	st.Lock()
+	a := st.snap.accounts["a"]
+	a.week.used = 10
+	st.snap.accounts["a"] = a
+	for _, u := range st.autoUses {
+		u.sent = false
+	}
+	st.Unlock()
+	try(s, time.Now().Add(3*time.Hour))
+	if len(st.autoUses) != 0 {
+		t.Error("remembers the waits of an earlier week")
 	}
 }
 

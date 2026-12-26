@@ -1883,18 +1883,21 @@ function expiredTotal(weeks, worth) {
   return row;
 }
 // ---------- banked resets ----------
-// The reset that sets an account's pace now, if any.
-const dueReset = x => (x.resets || []).find(q => q.use_by && (q.action === "burn" || q.action === "use"));
+// The reset to use now, or else the one that sets an account's pace, if any.
+const dueReset = x => (x.resets || []).find(q => q.action === "use") || (x.resets || []).find(q => q.use_by && q.action === "burn");
+// Whether someone has to use a due reset, because the plugin doesn't or couldn't.
+const byHand = q => !q.auto_at || !!q.auto_note;
 const ACTIONS = { use: ["Use now", "act"], burn: ["Use up first", "nextp"], save: ["Save", "st-n"], low: ["Little to gain", "st-n"], scoped: ["Not in the order", "st-n"] };
 const HOW = { claude: "On claude.ai, open Settings, Usage and press Reset for free.", codex: "In the Codex CLI, enter /usage and pick Redeem reset." };
 const farWhen = (t, now) => (ms(t) - now > 6 * D ? shortDay(t) : clock(t)) + ", " + away(t, now);
 // What the plugin does with a reset by itself, with auto_use_resets on.
+const EARLY = { burn: "when the week is used up, or ", low: "when the week is used up, or ", save: "when it adds the most, or ", scoped: "when that model's weekly limit is used up, or " };
 function autoSay(q, now) {
   if (!q.auto_at) return null;
   if (q.auto_note) return sub("Not used automatically yet. " + q.auto_note + ".");
-  if (ms(q.auto_at) <= now) return sub("Best Before is about to use it");
+  if (q.action === "use" || ms(q.auto_at) <= now) return sub("Best Before is about to use it");
   const only = { gain: ", if it adds quota then", limit: ", if the account is at a limit then" }[q.auto_if] || "";
-  return sub("Will be used automatically ", moment(q.auto_at, farWhen, "Best Before starts trying to use this reset"), only);
+  return sub("Will be used automatically " + (q.auto_early ? EARLY[q.action] : ""), moment(q.auto_at, () => "just before it expires", "Best Before starts trying to use this reset"), only);
 }
 const RESULTS = { used: ["Used automatically", "nextp"], unsure: ["Not confirmed", "act"], lost: ["Expired unused", "st-n"] };
 function autoResult(r, ids) {
@@ -1928,21 +1931,21 @@ function resetsPanel(ctx) {
   days.forEach((t, i) => { if (i % every === 0 && pos(t) > 7 && pos(t) < 95) label(t, "", moment(t, t => fmt.day(t) + " " + new Date(t).getDate(), "This day begins", quiet)); });
   // A mark on a row's track, which says its moment too.
   const mark = (cls, t, what, est) => hint(put(cls, t), now => [inFull({ at: t, est }, now), what + ", " + away(t, now)]);
-  const sec = el("section", "panel resets"), due = rows.filter(({ q }) => q.action === "use").length;
+  const sec = el("section", "panel resets"), due = rows.filter(({ q }) => q.action === "use" && byHand(q)).length;
   sec.append(div("sum-head", titled("h2", "", "Banked resets", about("banked resets",
     "A banked reset refills an account's limits once and is lost when it expires. It adds the most when the week is already used up, so an account with a reset to use gets new sessions sooner.",
     "Claude keeps its weekly reset day, so a refill needs the last 48 hours of the week to be used up. Codex starts a new week, so its reset adds more the earlier the week is used up. Any other reset is saved for the last week with room for it.",
-    (auto ? "Best Before uses a reset by itself in the last 10 minutes before it expires, unless that would lose quota. To use one sooner, do it by hand. " : "Best Before doesn't use resets for you. Set auto_use_resets to have it use the ones about to expire. ") + HOW.claude + " " + HOW.codex,
+    (auto ? "Best Before uses a reset by itself when the week is used up, or keeps it for the next week if it adds more there. One that is good for longer waits until the provider's other accounts are used up too. In a reset's last 10 minutes it uses it anyway, unless that would lose quota. To use one sooner, do it by hand. " : "Best Before doesn't use resets for you. Set auto_use_resets to have it use them at the best time. ") + HOW.claude + " " + HOW.codex,
     div("keys", el("span", "", el("i"), "Use up the week"), el("span", "", el("i", "gemk"), "Best time to use the reset, unless the week is used up sooner"), el("span", "", el("i", "rs-endk"), "Expires")))),
     due ? pill(due + " to use now", "act") : null), ...(rows.length ? [div("rs-axis", axis)] : []));
   for (const { p, x, q } of rows) {
-    const [todo, cls] = ACTIONS[q.action] || ACTIONS.save, exp = q.expires_at ? ms(q.expires_at) : null, by = q.use_by ? ms(q.use_by) : null;
+    const [todo, cls] = q.action === "use" && !byHand(q) ? ["Due now", "nextp"] : ACTIONS[q.action] || ACTIONS.save, exp = q.expires_at ? ms(q.expires_at) : null, by = q.use_by ? ms(q.use_by) : null;
     const track = div("rs-track", ...days.map(t => put("rs-day", t)));
     if (q.action === "burn" || q.action === "use") {
       const mid = Math.max(now, by);
       if (q.action === "burn") track.append(put("rs-seg", now, mid));
       if (exp > mid || q.action === "use") track.append(put("rs-seg late", q.action === "use" ? now : mid, exp));
-      track.append(q.action === "use" ? mark("rs-gem", now, "Use this reset now") : mark("rs-gem", mid, "Best time to use this reset", true));
+      track.append(q.action === "use" ? mark("rs-gem", now, byHand(q) ? "Use this reset now" : "Best Before is about to use this reset") : mark("rs-gem", mid, "Best time to use this reset", true));
     } else if (exp) {
       const from = q.best_week_from ? ms(q.best_week_from) : now;
       if (from < x1) track.append(put("rs-seg late" + (exp > x1 ? " far" : ""), from, exp));
@@ -2046,7 +2049,7 @@ function weekChart(ctx, x) {
       };
     },
     hoverDots: t => [{ v: valueAt(t), lv: levelOf(valueAt(t), gate) }],
-    label: x.label + (over ? ", last week: " + fmt.pct(used) + " used when it ended " + exact(end) : ", this week: " + used + "% used, " + (endV != null ? (range ? "about " : "") + Math.round(endV) + "% projected at the reset" + (range ? ", likely " + between(end) + ", " : " ") : "resets ") + exact(end)) + (gateAt ? ", reaching the " + gate + "% gate about " + exact(gateAt) : "") + (due ? ", with a banked reset to use by " + exact(due.use_by) : "") + ".",
+    label: x.label + (over ? ", last week: " + fmt.pct(used) + " used when it ended " + exact(end) : ", this week: " + used + "% used, " + (endV != null ? (range ? "about " : "") + Math.round(endV) + "% projected at the reset" + (range ? ", likely " + between(end) + ", " : " ") : "resets ") + exact(end)) + (gateAt ? ", reaching the " + gate + "% gate about " + exact(gateAt) : "") + (due ? ", with a banked reset to use " + (due.action === "use" ? "now" : "by " + exact(due.use_by)) : "") + ".",
     table: tableFrom(start, end, ["Time", "Used", "Even pace"], hourTicks(start, end, 360), events, cells, now),
   });
   return { el: fig, over, btn: tableButton(fig, name, x.label + ", " + (over ? "last week" : "this week") + ",") };
@@ -2106,7 +2109,8 @@ function card(ctx, p, x) {
   const same = w && s && from(w) === from(s) && w.observed_at === s.observed_at;
   const readings = !w && !s ? null : ["Readings: ", ...(same ? read(w) : [...(w ? ["Weekly: ", ...read(w)] : []), w && s ? " · " : "", ...(s ? ["5-hour: ", ...read(s)] : [])]), "."];
   const ab = st.text || readings ? about(x.label, st.text, readings) : null;
-  const resetPill = due && el("span", "pill " + (due.action === "use" ? "act" : "nextp"), icon("reset"), ...(due.action === "use" ? ["Use reset now"] : ["Reset by ", moment(due.use_by, clock, "Best time to use its banked reset", { est: true })]));
+  const useIt = due && due.action === "use", mine = useIt && byHand(due);
+  const resetPill = due && el("span", "pill " + (mine ? "act" : "nextp"), icon("reset"), ...(useIt ? [mine ? "Use reset now" : "Reset due now"] : ["Reset by ", moment(due.use_by, clock, "Best time to use its banked reset", { est: true })]));
   c.append(div("card-h",
     div("who", el("span", "nm", sw, bold(x.label), ab), sub(brand(p.provider) + (week ? " · " : ""), week)),
     div("row", ...statusPills(x, d), next ? nextPill() : null, resetPill, tier(x), x.ahead_of_tier ? pill("Ahead of tier " + x.ahead_of_tier) : null)));
@@ -2114,7 +2118,12 @@ function card(ctx, p, x) {
     const red = segments(x, d, now).find(sg => sg.lv === "r" && sg.from <= now);
     c.append(div("alert held", icon("r"), el("span", "", (x.reason || st.label) + ". New sessions go elsewhere", ...(red ? [" until ", moment(red.to, clock, "It gets new sessions again")] : []), ".")));
   }
-  if (due && due.action === "use") c.append(div("alert usenow", icon("reset"), el("span", "", "Use its banked reset now. It adds " + due.worth_percent + "% of a week and expires ", moment(due.expires_at, clock, "This reset expires"), ". " + (HOW[p.provider] || ""))));
+  if (useIt) {
+    const adds = due.worth_percent != null ? "adds " + due.worth_percent + "% of a week" : "";
+    const ends = mine && due.expires_at ? [adds ? " and expires " : "expires ", moment(due.expires_at, farWhen, "This reset expires")] : [];
+    c.append(div("alert usenow", icon("reset"), el("span", "", mine ? "Use its banked reset now." : "Best Before is about to use its banked reset.",
+      ...(adds || ends.length ? [" It " + adds, ...ends, "."] : []), mine ? " " + (HOW[p.provider] || "") : "")));
+  }
   if (x.reset_error) c.append(div("alert", icon("n"), el("span", "", "Couldn't read when its banked resets expire. " + x.reset_error + ".")));
   if (x.usage_error) {
     const retry = x.retry_at && ms(x.retry_at) > now ? [" Next check ", moment(x.retry_at, (t, now) => t > now ? away(t, now) : "due", "The plugin checks the provider again"), "."] : [];

@@ -121,7 +121,11 @@ func TestResetActions(t *testing.T) {
 	}{
 		"used up with days left":             {withResets(weekOf("a", "codex", 98, "Dec 24 20:00"), full("Dec 22 20:00")), resetUse},
 		"saved, but worth it early":          {withResets(weekOf("a", "codex", 99, "Dec 24 20:00"), full("Dec 31 20:00")), resetUse},
-		"saved, and the week is nearly over": {withResets(weekOf("a", "codex", 99, "Dec 21 20:00"), full("Dec 31 20:00")), resetSave},
+		"saved, and the week is nearly over": {withResets(weekOf("a", "codex", 99, "Dec 20 20:00"), full("Dec 31 20:00")), resetSave},
+		"adds more after the weekly reset":   {withResets(weekOf("a", "codex", 99, "Dec 20 06:00"), full("Dec 25 20:00")), resetSave},
+		"Claude, just after it too":          {withResets(weekOf("a", "claude", 99, "Dec 20 02:00"), full("Dec 21 23:00")), resetSave},
+		"a model's limit used up":            {withResets(weekOf("a", "claude", 60, "Dec 23 20:00"), bankedReset{model: "m", modelUsed: 100, expiresAt: at("Dec 29 20:00")}), resetUse},
+		"a model's limit, week nearly over":  {withResets(weekOf("a", "claude", 60, "Dec 20 20:00"), bankedReset{model: "m", modelUsed: 100, expiresAt: at("Dec 29 20:00")}), resetOther},
 		"about to expire":                    {withResets(weekOf("a", "claude", 60, "Dec 23 20:00"), full("Dec 19 22:00")), resetUse},
 		"expires before it can add much":     {withResets(weekOf("a", "claude", 2, "Dec 23 20:00"), full("Dec 19 21:00")), resetLow},
 		"only at a limit":                    {withResets(weekOf("a", "claude", 60, "Dec 23 20:00"), bankedReset{weekly: true, needsLimit: true, expiresAt: at("Dec 19 22:00")}), resetBurn},
@@ -147,42 +151,123 @@ func TestResetActions(t *testing.T) {
 	}
 }
 
-// The plan against a simulation that uses quota at full speed, hour by hour,
-// and tries every hour to use the reset in.
-func TestPlanMatchesSimulation(t *testing.T) {
-	now := at("Dec 1 00:00")
-	const week, burn = 168, 48
-	// total is the quota used in weeks, with the reset used at hour use, or
-	// never when use is negative. Codex moves later weeks, so the total is
-	// averaged over every end hour in the seventh week.
-	total := func(provider string, used float64, left, use int) float64 {
-		quota, sum, ends, next := 1-used, 0.0, 0.0, left
-		for h := 0; h < 7*week; h++ {
-			if h >= 6*week {
-				ends += sum
-			}
-			if h == next {
-				quota, next = 1, next+week
-			}
-			if h == use {
-				quota = 1
-				if provider == "codex" {
-					next = h + week
+// With an account's week used up, its reset is used at once when that adds
+// more than any hour in the week after the weekly reset. The simulation uses a
+// week's quota up in weekLasts.
+func TestUseNow(t *testing.T) {
+	now, lasts := at("Dec 1 00:00"), weekLasts.Hours()
+	hours := func(h int) time.Duration { return time.Duration(h) * time.Hour }
+	resets := func(expiries ...int) (out []bankedReset) {
+		for _, h := range expiries {
+			out = append(out, bankedReset{weekly: true, expiresAt: now.Add(hours(h))})
+		}
+		return out
+	}
+	for _, provider := range []string{"claude", "codex"} {
+		for left := 6; left < 168; left += 12 {
+			never := simulate(provider, 1, left, -1, lasts)
+			for expiry := 6; expiry <= left+168; expiry += 12 {
+				first, later := simulate(provider, 1, left, 0, lasts)-never, 0.0
+				for h := left; h < expiry; h++ {
+					later = math.Max(later, simulate(provider, 1, left, h, lasts)-never)
+				}
+				if got := useNow(provider, hours(left), resets(expiry), now, false); got != (first >= later) && math.Abs(first-later) > 0.02 {
+					t.Errorf("%s, %dh left, expires in %dh: %v, but now adds %.2f and later %.2f", provider, left, expiry, got, first, later)
 				}
 			}
-			u := math.Min(quota, 1.0/burn)
-			quota, sum = quota-u, sum+u
 		}
-		return ends / week
 	}
+	for _, c := range []struct {
+		name      string
+		left      int
+		resets    []bankedReset
+		othersOut bool
+		want      bool
+	}{
+		{"one reset waits for the next week", 10, resets(110), true, false},
+		{"with a second one it has to make room", 10, resets(110, 110), true, true},
+		{"good for weeks, another account has quota", 120, resets(840), false, false},
+		{"good for weeks, no other account has quota", 120, resets(840), true, true},
+		{"good for weeks, the week is nearly over", 24, resets(840), true, false},
+		{"no expiry", 120, []bankedReset{{weekly: true}}, false, false},
+	} {
+		if got := useNow("codex", hours(c.left), c.resets, now, c.othersOut); got != c.want {
+			t.Errorf("%s: %v", c.name, got)
+		}
+	}
+}
+
+// A reset that is good for weeks is kept while another account of the provider
+// has quota.
+func TestLongResetWaitsForTheOthers(t *testing.T) {
+	now := at("Dec 1 12:00")
+	a := withResets(weekOf("a", "codex", 99, "Dec 6 12:00"), full("Dec 31 12:00"))
+	refilled := weekOf("b", "codex", 99, "Dec 6 12:00")
+	refilled.resets.usedAt = now.Add(-time.Minute) // the provider still reports the old use
+	disabled := weekOf("b", "codex", 40, "Dec 6 12:00")
+	disabled.disabled = true
+	out := weekOf("b", "codex", 99, "Dec 6 12:00")
+	unusable := full("Dec 30 12:00")
+	unusable.unusable = true
+	for name, c := range map[string]struct {
+		b    account
+		want string
+	}{
+		"has quota":                       {weekOf("b", "codex", 40, "Dec 6 12:00"), resetSave},
+		"just used a reset":               {refilled, resetSave},
+		"used up":                         {out, resetUse},
+		"has a reset that expires sooner": {withResets(out, full("Dec 30 12:00")), resetSave},
+		"has a reset that expires later":  {withResets(out, full("Dec 31 18:00")), resetUse},
+		"has one that expires sooner but can't be used": {withResets(out, unusable), resetUse},
+		"of another provider":                           {weekOf("b", "claude", 40, "Dec 6 12:00"), resetUse},
+		"disabled":                                      {disabled, resetUse},
+		"no reading":                                    {account{id: "b", provider: "codex"}, resetUse},
+	} {
+		p := find(rank([]candidate{{ID: "a", Provider: "codex"}}, accounts(a, c.b), now, defaults), "a")
+		if p.Resets[0].Action != c.want {
+			t.Errorf("the other account %s: want %s, got %+v", name, c.want, p.Resets[0])
+		}
+	}
+}
+
+// simulate is the quota used in weeks, hour by hour, when a week's quota lasts
+// that many hours and the reset is used at hour use, or never when use is
+// negative. Codex moves later weeks, so the total is averaged over every end
+// hour in the seventh week.
+func simulate(provider string, used float64, left, use int, lasts float64) float64 {
+	const week = 168
+	quota, sum, ends, next := 1-used, 0.0, 0.0, left
+	for h := 0; h < 7*week; h++ {
+		if h >= 6*week {
+			ends += sum
+		}
+		if h == next {
+			quota, next = 1, next+week
+		}
+		if h == use {
+			quota = 1
+			if provider == "codex" {
+				next = h + week
+			}
+		}
+		u := math.Min(quota, 1/lasts)
+		quota, sum = quota-u, sum+u
+	}
+	return ends / week
+}
+
+// The plan against a simulation that uses quota at full speed and tries every
+// hour to use the reset in.
+func TestPlanMatchesSimulation(t *testing.T) {
+	now, burn := at("Dec 1 00:00"), weekBurn.Hours()
 	for _, provider := range []string{"claude", "codex"} {
 		for _, used := range []float64{0, 0.25, 0.5, 0.75, 1} {
 			for left := 12; left <= 156; left += 24 {
-				never := total(provider, used, left, -1)
+				never := simulate(provider, used, left, -1, burn)
 				for expiry := 6; expiry <= left; expiry += 18 {
 					best := 0.0
 					for h := 0; h < expiry; h++ {
-						best = math.Max(best, total(provider, used, left, h)-never)
+						best = math.Max(best, simulate(provider, used, left, h, burn)-never)
 					}
 					w := window{known: true, used: used * 100, resetAt: now.Add(time.Duration(left) * time.Hour)}
 					p := planResets(provider, w, true, []bankedReset{{weekly: true, expiresAt: now.Add(time.Duration(expiry) * time.Hour)}}, now)
@@ -199,7 +284,7 @@ func TestPlanMatchesSimulation(t *testing.T) {
 }
 
 const claudeResetsJSON = `{"five_hour":{"utilization":2,"resets_at":null},"seven_day":{"utilization":33,"resets_at":"2026-12-26T03:00:00Z"},"cedar_ember":{"eligible":true,"grants":[
-	{"label":"Fable","resets_left":1,"ends_at":"2027-03-09T07:59:00Z","clears":["five_hour","seven_day_overage_included"]},
+	{"label":"Fable","resets_left":1,"ends_at":"2027-03-09T07:59:00Z","clears":["five_hour","seven_day_overage_included"],"percent_used":{"five_hour":47,"seven_day_overage_included":12.5,"seven_day":null}},
 	{"label":"Full","resets_left":2,"starts_at":"2026-12-21T19:00:00Z","ends_at":"2026-12-25T07:59:00Z","clears":["five_hour","seven_day"]},
 	{"label":"Used","resets_left":0,"ends_at":"2026-12-25T07:59:00Z","clears":["seven_day"]},
 	{"label":"Paused","resets_left":1,"paused":true,"clears":["seven_day"]}]}}`
@@ -209,6 +294,12 @@ func TestParseResets(t *testing.T) {
 	a, err := parseUsage("claude", []byte(claudeResetsJSON), now)
 	if l := a.resets.list; err != nil || len(l) != 3 || l[0].label != "Full" || !l[0].weekly || !l[0].expiresAt.Equal(at("Dec 25 13:29")) || l[2].label != "Fable" || l[2].weekly {
 		t.Errorf("claude: %+v %v", a.resets, err)
+	}
+	if l := a.resets.list; l[0].model != "" || l[2].model != "seven_day_overage_included" || l[2].modelUsed != 12.5 {
+		t.Errorf("a model's own limit: %+v", l)
+	}
+	if a, err := parseUsage("claude", []byte(strings.Replace(claudeResetsJSON, `{"five_hour":47,"seven_day_overage_included":12.5,"seven_day":null}`, `"new shape"`, 1)), now); err != nil || len(a.resets.list) != 3 || a.resets.list[2].modelUsed != 0 {
+		t.Errorf("unreadable use of a model's limit: %+v %v", a.resets, err)
 	}
 	for _, body := range []string{strings.Replace(claudeResetsJSON, `"eligible":true`, `"eligible":false`, 1), `{"seven_day":{"utilization":1},"cedar_ember":null}`, `{"seven_day":{"utilization":1},"cedar_ember":"new shape"}`} {
 		if a, err := parseUsage("claude", []byte(body), now); err != nil || len(a.resets.list) != 0 || !a.week.known {

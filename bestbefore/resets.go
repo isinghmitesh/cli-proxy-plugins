@@ -6,6 +6,7 @@ import (
 	"math"
 	"slices"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -30,9 +31,10 @@ const (
 	// resetMinWorth is the least share of a week a reset has to be able to
 	// add before it changes the account order.
 	resetMinWorth = 0.1
-	// resetEarlyWorth is the share of a week that makes a reset saved for a
-	// later week worth using now.
-	resetEarlyWorth = 0.5
+	// weekLasts is how long a week's quota is taken to last when a reset is
+	// weighed against the next week. In simulations of uneven demand five days
+	// did as well as each account's own pace.
+	weekLasts = 5 * 24 * time.Hour
 	// resetLead is how long before the best moment the page says to use a
 	// reset, because its owner has to do it by hand.
 	resetLead = 3 * time.Hour
@@ -56,6 +58,16 @@ type bankedReset struct {
 	id         string    // the provider's name for it; Claude's covers all the resets of one grant
 	left       int       // how many of the grant were left, counting this one; 0 for Codex
 	unusable   bool      // the provider said it can't be used now
+	model      string    // Claude's name for the weekly limit of one model it refills, instead of the whole week
+	modelUsed  float64   // percent of that limit
+}
+
+// kind tells apart what a reset refills. It's empty for the 5-hour window alone.
+func (r bankedReset) kind() string {
+	if r.weekly {
+		return "week"
+	}
+	return r.model
 }
 
 // resetState is what the last provider check said about an account's resets.
@@ -63,6 +75,18 @@ type resetState struct {
 	list   []bankedReset // soonest expiry first, unknown expiries last
 	readAt time.Time
 	err    string
+	usedAt time.Time // when one was last used, by the plugin or by hand
+}
+
+// firstReset is the account's next reset of the whole week, if it has one that
+// can be used now.
+func (a account) firstReset(now time.Time) bankedReset {
+	for _, r := range a.resets.list {
+		if r.weekly && !r.unusable && !r.startsAt.After(now) && (r.expiresAt.IsZero() || r.expiresAt.After(now)) {
+			return r
+		}
+	}
+	return bankedReset{}
 }
 
 func (s *resetState) sort() {
@@ -84,6 +108,8 @@ func parseClaudeResets(raw json.RawMessage) []bankedReset {
 			Paused     bool      `json:"paused"`
 			NeedsLimit bool      `json:"use_requires_limit"`
 			Usable     *bool     `json:"usable_now"`
+
+			Used json.RawMessage `json:"percent_used"` // by limit
 		} `json:"grants"`
 	}
 	if json.Unmarshal(raw, &data) != nil || !data.Eligible {
@@ -95,6 +121,12 @@ func parseClaudeResets(raw json.RawMessage) []bankedReset {
 			continue
 		}
 		r := bankedReset{label: g.Label, startsAt: g.StartsAt, expiresAt: g.EndsAt, weekly: slices.Contains(g.Clears, "seven_day"), needsLimit: g.NeedsLimit, id: g.ID, unusable: g.Usable != nil && !*g.Usable}
+		if i := slices.IndexFunc(g.Clears, func(c string) bool { return strings.HasPrefix(c, "seven_day_") }); i >= 0 && !r.weekly {
+			var used map[string]json.Number
+			_ = json.Unmarshal(g.Used, &used)
+			r.model = g.Clears[i]
+			r.modelUsed, _ = number(used[r.model].String())
+		}
 		for i := range min(g.Left, maxResets) {
 			r.left = g.Left - i
 			out = append(out, r)
@@ -141,20 +173,50 @@ func refilled(before, after window) bool {
 		after.used <= before.used-refillDrop
 }
 
-// burned is the share of a week's quota that can be used in d at full speed.
-func burned(d time.Duration) float64 {
-	return max(0, min(1, float64(d)/float64(weekBurn)))
+// burned is the share of a week's quota that is used in d, when a full one
+// lasts for lasts.
+func burned(d, lasts time.Duration) float64 {
+	return max(0, min(1, float64(d)/float64(lasts)))
 }
 
 // resetWorth is how much of a week's quota a reset adds when it is used with
 // left to go until the weekly reset. used is 0 to 1. Either way the unused
 // quota that could still have been used in the old week is lost.
-func resetWorth(provider string, used float64, left time.Duration) float64 {
-	lost := min(1-used, burned(left))
+func resetWorth(provider string, used float64, left, lasts time.Duration) float64 {
+	lost := min(1-used, burned(left, lasts))
 	if provider == "codex" {
 		return float64(left)/float64(weekLength) - lost
 	}
-	return burned(left) - lost
+	return burned(left, lasts) - lost
+}
+
+// useNow reports whether an account that ran out should use the first of these
+// resets now. They refill the same limit, soonest expiry first, and left is the
+// time to the weekly reset. Waiting only pays when the first one can add more
+// in the week after that. One that is good for even longer isn't needed while
+// another account has quota.
+func useNow(provider string, left time.Duration, resets []bankedReset, now time.Time, othersOut bool) bool {
+	// room is how far into the next week the first can wait. Every later one
+	// needs a week's quota used up before its own turn.
+	room := time.Duration(math.MaxInt64)
+	for i, r := range resets {
+		if !r.expiresAt.IsZero() {
+			room = min(room, r.expiresAt.Sub(now)-left-time.Duration(i)*weekLasts)
+		}
+	}
+	if room <= 0 {
+		return true
+	}
+	if room > weekLength && !othersOut {
+		return false
+	}
+	wait := min(room, weekLasts)
+	return resetWorth(provider, 1, left, weekLasts) >= resetWorth(provider, burned(wait, weekLasts), weekLength-wait, weekLasts)
+}
+
+// sameKind lists the i-th reset and the later ones that refill the same limit.
+func sameKind(resets []bankedReset, i int) []bankedReset {
+	return slices.DeleteFunc(slices.Clone(resets[i:]), func(r bankedReset) bool { return r.kind() != resets[i].kind() })
 }
 
 // useUpBy is when the running week's quota should be used up so that these
@@ -216,7 +278,7 @@ func planResets(provider string, week window, running bool, resets []bankedReset
 		if at.Before(now) {
 			at = now
 		}
-		p.worth = resetWorth(provider, min(1, used+burned(at.Sub(now))), p.week.Sub(at))
+		p.worth = resetWorth(provider, min(1, used+burned(at.Sub(now), weekBurn)), p.week.Sub(at), weekBurn)
 		if p.worth >= resetMinWorth {
 			if by.Before(p.week) {
 				p.by = by
@@ -246,15 +308,18 @@ type resetView struct {
 	BestWorth *float64  `json:"best_worth_percent,omitempty"` // the most it can add, with this week used up at full speed
 	WeekFrom  time.Time `json:"best_week_from,omitzero"`      // save: the week to use it in
 	WeekTo    time.Time `json:"best_week_to,omitzero"`
-	AutoAt    time.Time `json:"auto_at,omitzero"`    // when the plugin starts trying to use it by itself
-	AutoIf    string    `json:"auto_if,omitempty"`   // what has to hold then: gain or limit
-	AutoNote  string    `json:"auto_note,omitempty"` // why it hasn't been used yet, in its last minutes
+	AutoAt    time.Time `json:"auto_at,omitzero"`     // when the plugin starts trying to use it by itself, before it expires
+	AutoIf    string    `json:"auto_if,omitempty"`    // what has to hold then: gain or limit
+	AutoEarly bool      `json:"auto_early,omitempty"` // it can be used sooner, once the limit it refills is used up
+	AutoNote  string    `json:"auto_note,omitempty"`  // why the plugin couldn't use it yet
 	key       string
 }
 
 // viewResets says what to do with each of an account's resets.
-func viewResets(provider string, week window, running bool, resets []bankedReset, p resetPlan, now time.Time, gate float64) []resetView {
+func viewResets(a account, p resetPlan, now time.Time, gate float64, othersOut bool) []resetView {
 	var out []resetView
+	week, running := effective(a.week, now)
+	left := week.resetAt.Sub(now)
 	percent := func(v float64) *float64 {
 		v = math.Round(max(0, v) * 100)
 		return &v
@@ -267,15 +332,18 @@ func viewResets(provider string, week window, running bool, resets []bankedReset
 		if atGate {
 			used = 1
 		}
-		worth = resetWorth(provider, min(1, used), p.week.Sub(now))
+		worth = resetWorth(a.provider, min(1, used), left, weekBurn)
 	}
 	next := true // only the first weekly reset can be the one to use now
-	for _, r := range resets {
+	for i, r := range a.resets.list {
 		if !r.expiresAt.IsZero() && !r.expiresAt.After(now) {
 			continue
 		}
 		v := resetView{Label: r.label, ExpiresAt: r.expiresAt, Action: resetOther, key: r.key()}
 		if !r.weekly {
+			if r.model != "" && r.modelUsed >= gate && running && !r.startsAt.After(now) && useNow(a.provider, left, sameKind(a.resets.list, i), now, true) {
+				v.Action = resetUse
+			}
 			out = append(out, v)
 			continue
 		}
@@ -283,25 +351,27 @@ func viewResets(provider string, week window, running bool, resets []bankedReset
 		if known && next {
 			v.Worth = percent(worth)
 		}
+		// At the gate it's used now, or kept for a week where it adds more.
+		keep := usable && atGate && !useNow(a.provider, left, sameKind(a.resets.list, i), now, othersOut)
 		i := slices.Index(p.now, r)
 		switch {
-		case i >= 0:
-			v.Action, v.UseBy = resetBurn, useUpBy(provider, p.week, p.now[i:])
+		case i >= 0 && !keep:
+			v.Action, v.UseBy = resetBurn, useUpBy(a.provider, p.week, p.now[i:])
 			if i == 0 {
 				v.BestWorth = percent(p.worth)
 			}
 			if usable && worth >= resetMinWorth && (atGate || !now.Before(v.UseBy.Add(-resetLead))) {
 				v.Action = resetUse
 			}
-		case !r.expiresAt.IsZero() && !r.expiresAt.After(p.week.Add(weekBurn)):
+		case !keep && !r.expiresAt.IsZero() && !r.expiresAt.After(p.week.Add(weekBurn)):
 			v.Action = resetLow
 		default:
 			v.Action = resetSave
-			if usable && atGate && worth >= resetEarlyWorth {
-				v.Action = resetUse
+			if usable && atGate && !keep {
+				v.Action, v.BestWorth = resetUse, v.Worth
 			}
 			if !r.expiresAt.IsZero() {
-				v.WeekFrom, v.WeekTo = bestWeek(provider, p.week, r.expiresAt)
+				v.WeekFrom, v.WeekTo = bestWeek(a.provider, p.week, r.expiresAt)
 			}
 		}
 		next = false

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 )
@@ -185,6 +186,11 @@ func (a *account) applyUsage(reading account, err error, now time.Time, interval
 		// long as the number of resets hasn't changed.
 		if reading.resets.err != "" && len(reading.resets.list) == len(a.resets.list) {
 			reading.resets.list = a.resets.list
+		}
+		// One fewer than before, so someone used one.
+		reading.resets.usedAt = a.resets.usedAt
+		if left := slices.DeleteFunc(slices.Clone(a.resets.list), func(r bankedReset) bool { return !r.expiresAt.IsZero() && !r.expiresAt.After(now) }); len(left) > len(reading.resets.list) {
+			reading.resets.usedAt = now
 		}
 		a.resets = reading.resets
 		a.merge(reading)

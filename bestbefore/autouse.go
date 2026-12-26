@@ -13,14 +13,22 @@ import (
 	"time"
 )
 
-// With auto_use_resets on, the plugin uses a banked reset in its last minutes
-// instead of letting it expire. That can't be undone, so each try first reads
-// the account again, and every try for one reset has the same request ID.
+// With auto_use_resets on, the plugin uses a banked reset as soon as the limit
+// it refills is used up, unless it adds more later (useNow). One that is still
+// there in its last minutes is used then instead of letting it expire. That
+// can't be undone, so each try first reads the account again, and every try for
+// one reset has the same request ID.
 const (
 	// autoUseLead leaves time for several tries before the reset expires.
 	autoUseLead = 10 * time.Minute
 	// autoUseRetry is the time between tries. Each reads the account's quota.
-	autoUseRetry = time.Minute
+	// Before the last minutes it doubles with every try, up to autoUseSlowest.
+	autoUseRetry   = time.Minute
+	autoUseSlowest = time.Hour
+	// resetPause is how long after a refill the plugin uses no reset of the
+	// account, except in its last minutes. The provider can report the old use
+	// for a while, and nobody uses up a week that fast.
+	resetPause = 6 * time.Hour
 	// maxAutoResults bounds the results kept for the status page.
 	maxAutoResults = 20
 	// heldRecheck is how old the reading may be that holds a reset back.
@@ -41,10 +49,20 @@ var (
 	claudeGrantID = regexp.MustCompile(`^[a-z0-9_-]{1,40}$`)
 )
 
-// autoUse is how far the plugin got with one expiring reset.
+// Why the plugin used a reset.
+const (
+	whyWeek     = "The week was used up"
+	whyModel    = "The model's weekly limit was used up"
+	whyExpiring = "It was about to expire"
+)
+
+const heldUnusable = "The provider says it can't be used right now"
+
+// autoUse is how far the plugin got with one reset.
 type autoUse struct {
 	account, label, provider string
 	reset                    bankedReset
+	tries                    int
 	next                     time.Time // no try before this
 	sent                     bool      // a request to use it went out
 	done                     bool      // it was used
@@ -91,9 +109,10 @@ func (r bankedReset) autoUsable(provider string) bool {
 	return false
 }
 
-// holdReset says why an expiring reset shouldn't be used now, or nothing.
-// Claude keeps its weekly reset day, so a refill there costs nothing. Codex
-// starts a new week, which can lose more of the old one than it adds.
+// holdReset says why a reset shouldn't be used now even if it's about to
+// expire, or nothing. Claude keeps its weekly reset day, so a refill there
+// costs nothing. Codex starts a new week, which can lose more of the old one
+// than it adds.
 func holdReset(a account, r bankedReset, now time.Time, gate float64) string {
 	if now.Before(a.usage.told) {
 		return "The provider asked for a pause between requests"
@@ -119,14 +138,54 @@ func holdReset(a account, r bankedReset, now time.Time, gate float64) string {
 	if week.blocked || week.used >= gate {
 		used = 1
 	}
-	if resetWorth(a.provider, used, week.resetAt.Sub(now)) <= 0 {
+	if resetWorth(a.provider, used, week.resetAt.Sub(now), weekBurn) <= 0 {
 		return "Starting a new week would lose more quota than it adds"
 	}
 	return ""
 }
 
-// nextAutoUse picks the expiring reset to use now, the soonest to expire. The
-// caller holds st.
+// useReason says why the plugin should use the i-th of an account's resets now,
+// or nothing when it shouldn't. held says what is against using one that is due.
+func useReason(a account, i int, now time.Time, gate float64, othersOut bool) (why, held string) {
+	r := a.resets.list[i]
+	if !r.autoUsable(a.provider) || !r.expiresAt.After(now) || r.startsAt.After(now) {
+		return "", ""
+	}
+	held = holdReset(a, r, now, gate)
+	if r.expiresAt.Sub(now) <= autoUseLead {
+		if held == "" {
+			why = whyExpiring
+		}
+		return why, held
+	}
+	week, running := effective(a.week, now)
+	if held != "" || !running || a.justRefilled(now) {
+		return "", ""
+	}
+	for _, q := range a.resets.list[:i] {
+		if q.kind() == r.kind() && q.autoUsable(a.provider) && !q.unusable && q.expiresAt.After(now) && !q.startsAt.After(now) {
+			return "", "" // that one goes first
+		}
+	}
+	switch {
+	case r.weekly && a.usedUp(now, gate):
+		why = whyWeek
+	case r.model != "" && r.modelUsed >= gate:
+		why, othersOut = whyModel, true // how much of it the others have left isn't known
+	default:
+		return "", ""
+	}
+	switch {
+	case !useNow(a.provider, week.resetAt.Sub(now), sameKind(a.resets.list, i), now, othersOut):
+		return "", ""
+	case r.unusable:
+		return "", heldUnusable
+	}
+	return why, ""
+}
+
+// nextAutoUse picks the reset to use now, the soonest to expire. The caller
+// holds st.
 func nextAutoUse(now time.Time) (next account, reset bankedReset, ok bool) {
 	settleAutoUses(now)
 	if !st.cfg.autoUse || st.stopped || st.snap == nil || now.Sub(st.snap.fetchedAt) > staleAfter(st.cfg) || st.lastErr != "" {
@@ -137,8 +196,9 @@ func nextAutoUse(now time.Time) (next account, reset bankedReset, ok bool) {
 		if !a.mayCheck() {
 			continue
 		}
+		others := othersOut(st.snap.accounts, id, now, st.cfg.rules.gate7d)
 		grants := map[string]bool{}
-		for _, r := range a.resets.list {
+		for i, r := range a.resets.list {
 			// The rest of a Claude grant waits for a reading with one fewer.
 			if r.left > 0 {
 				if grants[r.id] {
@@ -146,11 +206,15 @@ func nextAutoUse(now time.Time) (next account, reset bankedReset, ok bool) {
 				}
 				grants[r.id] = true
 			}
-			if !r.autoUsable(a.provider) || !r.expiresAt.After(now) || r.expiresAt.Sub(now) > autoUseLead || r.startsAt.After(now) {
-				continue
-			}
+			why, held := useReason(a, i, now, st.cfg.rules.gate7d, others)
 			key := autoKey(id, r.key())
 			u := st.autoUses[key]
+			if why == "" && held == "" {
+				if u != nil && !u.sent {
+					u.note = "" // what an earlier try ran into is over
+				}
+				continue
+			}
 			if u == nil {
 				u = &autoUse{account: id, label: a.label, provider: a.provider, reset: r}
 				if st.autoUses == nil {
@@ -161,8 +225,8 @@ func nextAutoUse(now time.Time) (next account, reset bankedReset, ok bool) {
 			if u.done || now.Before(u.next) {
 				continue
 			}
-			if why := holdReset(a, r, now, st.cfg.rules.gate7d); why != "" {
-				u.note = why
+			if held != "" {
+				u.note = held
 				// Use outside the proxy may have changed an older reading.
 				if now.Before(a.usage.told) || now.Sub(a.usage.last) < heldRecheck || now.Sub(a.week.observedAt) < heldRecheck {
 					continue
@@ -210,13 +274,16 @@ func (u *autoUse) finish(outcome, note string, now time.Time) {
 	st.autoResults = append([]autoResult{r}, st.autoResults[:min(len(st.autoResults), maxAutoResults-1)]...)
 }
 
-// useReset makes one try at using an expiring reset.
+// useReset makes one try at using a reset.
 func useReset(ctx context.Context, s settings, a account, r bankedReset) {
 	key := autoKey(a.id, r.key())
 	// later notes why this try didn't work. The caller holds st.
 	later := func(why string, at time.Time) {
 		if u := st.autoUses[key]; u != nil {
-			u.note, u.next = why, time.Now().Add(autoUseRetry)
+			now := time.Now()
+			wait := min(autoUseRetry<<min(u.tries, 6), autoUseSlowest, max(autoUseRetry, r.expiresAt.Add(-autoUseLead).Sub(now)))
+			u.tries++
+			u.note, u.next = why, now.Add(wait)
 			if at.After(u.next) {
 				u.next = at
 			}
@@ -241,20 +308,22 @@ func useReset(ctx context.Context, s settings, a account, r bankedReset) {
 		err = errors.New(reading.resets.err)
 	}
 	i := slices.IndexFunc(reading.resets.list, func(x bankedReset) bool { return x.key() == r.key() })
-	ready := false
+	ready, reason := false, ""
 	switch {
 	case !ok:
 	case err != nil:
 		later("Couldn't read the account first. "+err.Error(), reading.usage.next)
 	case i < 0: // it's gone, so settleAutoUses drops it
 	case reading.resets.list[i].unusable:
-		later("The provider says it can't be used right now", time.Time{})
-	case a.provider == "codex" && (!reading.week.known || reading.week.missingUse):
+		later(heldUnusable, time.Time{})
+	case (a.provider == "codex" || r.weekly && r.expiresAt.Sub(time.Now()) > autoUseLead) && (!reading.week.known || reading.week.missingUse):
 		later("The account's weekly use is unknown, so using it could lose quota", time.Time{})
 	default:
-		why := holdReset(current, reading.resets.list[i], time.Now(), st.cfg.rules.gate7d)
-		if ready = why == ""; !ready {
-			later(why, time.Time{})
+		var held string
+		now, gate := time.Now(), st.cfg.rules.gate7d
+		reason, held = useReason(current, i, now, gate, othersOut(st.snap.accounts, a.id, now, gate))
+		if ready = reason != ""; !ready {
+			later(held, time.Time{})
 		}
 	}
 	st.Unlock()
@@ -294,9 +363,10 @@ func useReset(ctx context.Context, s settings, a account, r bankedReset) {
 	}
 	st.Lock()
 	u.done = true
-	u.finish(autoUsed, "", time.Now())
+	u.finish(autoUsed, reason, time.Now())
 	if current := st.snap.accounts[a.id]; current.sameCredential(a) {
 		current.resets.list = slices.DeleteFunc(slices.Clone(current.resets.list), func(x bankedReset) bool { return x.key() == r.key() })
+		current.resets.usedAt = time.Now()
 		// Have the worker read the refilled account next.
 		current.resets.readAt, current.usage = time.Time{}, usageState{}
 		st.snap.accounts[a.id] = current
@@ -393,24 +463,26 @@ func clearCooldown(ctx context.Context, s settings, authIndex string) {
 
 // autoView is what the status page says about a reset the plugin may use.
 type autoView struct {
-	at         time.Time
-	when, note string
-	done       bool
+	at               time.Time
+	when, note       string
+	early, due, done bool
 }
 
 // autoViews lists them by autoKey. The caller holds st.
-func autoViews() map[string]autoView {
+func autoViews(now time.Time) map[string]autoView {
 	out := map[string]autoView{}
 	if !st.cfg.autoUse {
 		return out
 	}
 	for id, a := range st.snap.accounts {
-		for _, r := range a.resets.list {
+		others := othersOut(st.snap.accounts, id, now, st.cfg.rules.gate7d)
+		for i, r := range a.resets.list {
 			if !a.mayCheck() || !r.autoUsable(a.provider) {
 				continue
 			}
 			key := autoKey(id, r.key())
-			v := autoView{at: r.expiresAt.Add(-autoUseLead)}
+			why, _ := useReason(a, i, now, st.cfg.rules.gate7d, others)
+			v := autoView{at: r.expiresAt.Add(-autoUseLead), early: r.kind() != "", due: why != ""}
 			if a.provider == "codex" {
 				v.when = "gain"
 			} else if r.needsLimit {
@@ -426,7 +498,8 @@ func autoViews() map[string]autoView {
 }
 
 // viewAutoUse adds the plugin's own plans to an account's resets, and leaves
-// out the ones it used that the provider still lists.
+// out the ones it used that the provider still lists. The page says to use a
+// reset only when the plugin is about to.
 func viewAutoUse(resets []resetView, autos map[string]autoView, id string) []resetView {
 	var out []resetView
 	for _, v := range resets {
@@ -434,7 +507,18 @@ func viewAutoUse(resets []resetView, autos map[string]autoView, id string) []res
 		if auto.done {
 			continue
 		}
-		v.AutoAt, v.AutoIf, v.AutoNote = auto.at, auto.when, auto.note
+		v.AutoAt, v.AutoIf, v.AutoEarly, v.AutoNote = auto.at, auto.when, auto.early, auto.note
+		switch {
+		case auto.due:
+			v.Action = resetUse
+		case auto.at.IsZero() || v.Action != resetUse:
+		case !v.UseBy.IsZero():
+			v.Action = resetBurn
+		case !v.WeekFrom.IsZero():
+			v.Action = resetSave
+		default:
+			v.Action = resetOther
+		}
 		out = append(out, v)
 	}
 	return out

@@ -68,7 +68,7 @@ var st = struct {
 	decisionsNew   []storedDecision    // decisions the database doesn't have yet, oldest first
 	expired        *expiredView        // the ended weeks as last read, without labels; replaced, never changed
 	expiredDue     time.Time           // when the next stored week ends, so expired has to be read again
-	autoUses       map[string]*autoUse // expiring resets by autoKey, see nextAutoUse
+	autoUses       map[string]*autoUse // resets the plugin tried to use, by autoKey, see nextAutoUse
 	autoResults    []autoResult        // newest first
 }{}
 
@@ -160,7 +160,7 @@ func registration() map[string]any {
 				field("gate_7d", "number", defaultGate7d, "Percent of the weekly window at which an account takes no new sessions."),
 				field("tie_hours", "number", defaultTieHours, "Weekly resets this close together count as a tie, and the soonest 5-hour reset wins it."),
 				field("history_file", "string", defaultHistoryFile, "The SQLite database that keeps each account's quota use and each routing decision. Nothing is deleted from it, and the status page can go back to any day in it."),
-				field("auto_use_resets", "boolean", false, "Use a banked reset by itself in the last 10 minutes before it expires. A Codex reset that would lose more quota than it adds is left to expire. A used reset can't be undone."),
+				field("auto_use_resets", "boolean", false, "Use banked resets by itself. A reset is used when the week it refills is used up, or kept for the next week if it adds more there. In its last 10 minutes it is used anyway, except a Codex reset that would lose more quota than it adds. A used reset can't be undone."),
 			},
 		},
 		"capabilities": map[string]any{
@@ -341,7 +341,7 @@ type status struct {
 	Routing       routingView       `json:"routing"`
 	Providers     []providerRanking `json:"providers"`
 	Decisions     []decision        `json:"decisions"`
-	AutoResults   []autoResult      `json:"auto_results,omitempty"` // what became of the expiring resets since the plugin started
+	AutoResults   []autoResult      `json:"auto_results,omitempty"` // the resets the plugin used, or couldn't, since it started
 	Expired       *expiredView      `json:"expired,omitempty"`      // left out without a database
 }
 
@@ -404,9 +404,10 @@ func report(now time.Time) status {
 	byProvider := map[string]*providerRanking{}
 	cands := map[string][]candidate{}
 	var names []string
-	autos := autoViews()
+	autos := autoViews(now)
 	for _, id := range st.snap.order {
 		a := st.snap.accounts[id]
+		accounts[id] = a
 		samples[id] = slices.Clone(st.history[id])
 		pr := byProvider[a.provider]
 		if pr == nil {
@@ -417,7 +418,7 @@ func report(now time.Time) status {
 		if a.disabled || a.unavailable {
 			week, running := effective(a.week, now)
 			x := notOffered{ID: id, Label: a.label, Priority: a.priority, Tier: tierOf(tiers, a.priority), Why: "Cooling down", Week: view(week, running), FiveHour: view(effective(a.short, now)), ResetError: a.resets.err, History: historyOf(id)}
-			x.Resets = viewResets(a.provider, week, running, a.resets.list, planResets(a.provider, week, running, a.resets.list, now), now, r.gate7d)
+			x.Resets = viewResets(a, planResets(a.provider, week, running, a.resets.list, now), now, r.gate7d, othersOut(st.snap.accounts, id, now, r.gate7d))
 			x.Resets = viewAutoUse(x.Resets, autos, id)
 			if x.Week != nil {
 				x.Week.RefilledAt = lastRefill(st.history[id], a.week, now)
@@ -429,7 +430,6 @@ func report(now time.Time) status {
 			}
 			pr.NotOffered = append(pr.NotOffered, x)
 		} else {
-			accounts[id] = a
 			history[id] = historyOf(id)
 			refills[id] = lastRefill(st.history[id], a.week, now)
 			cands[a.provider] = append(cands[a.provider], candidate{ID: id, Provider: a.provider, Priority: a.priority})

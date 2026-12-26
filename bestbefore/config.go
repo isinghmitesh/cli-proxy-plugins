@@ -51,7 +51,7 @@ type settings struct {
 	refresh      time.Duration
 	usageRefresh time.Duration
 	rules        rules
-	autoUse      bool   // use banked resets that are about to expire
+	autoUse      bool   // use banked resets, see nextAutoUse
 	historyFile  string // absolute; empty when the default needs a home folder the core doesn't have
 }
 

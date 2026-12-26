@@ -187,6 +187,7 @@ func TestUseNow(t *testing.T) {
 		{"one reset waits for the next week", 10, resets(110), true, false},
 		{"with a second one it has to make room", 10, resets(110, 110), true, true},
 		{"good for weeks, another account has quota", 120, resets(840), false, false},
+		{"two good for weeks, another account has quota", 120, resets(336, 336), false, false},
 		{"good for weeks, no other account has quota", 120, resets(840), true, true},
 		{"good for weeks, the week is nearly over", 24, resets(840), true, false},
 		{"no expiry", 120, []bankedReset{{weekly: true}}, false, false},
@@ -198,34 +199,70 @@ func TestUseNow(t *testing.T) {
 }
 
 // A reset that is good for weeks is kept while another account of the provider
-// has quota.
+// has quota, or may have some.
 func TestLongResetWaitsForTheOthers(t *testing.T) {
 	now := at("Dec 1 12:00")
 	a := withResets(weekOf("a", "codex", 99, "Dec 6 12:00"), full("Dec 31 12:00"))
-	refilled := weekOf("b", "codex", 99, "Dec 6 12:00")
-	refilled.resets.usedAt = now.Add(-time.Minute) // the provider still reports the old use
-	disabled := weekOf("b", "codex", 40, "Dec 6 12:00")
-	disabled.disabled = true
-	out := weekOf("b", "codex", 99, "Dec 6 12:00")
-	unusable := full("Dec 30 12:00")
-	unusable.unusable = true
+	b := func(used float64, change func(b *account)) account {
+		b := weekOf("b", "codex", used, "Dec 6 12:00")
+		b.resets.readAt = now
+		if change != nil {
+			change(&b)
+		}
+		return b
+	}
 	for name, c := range map[string]struct {
 		b    account
 		want string
 	}{
-		"has quota":                       {weekOf("b", "codex", 40, "Dec 6 12:00"), resetSave},
-		"just used a reset":               {refilled, resetSave},
-		"used up":                         {out, resetUse},
-		"has a reset that expires sooner": {withResets(out, full("Dec 30 12:00")), resetSave},
-		"has a reset that expires later":  {withResets(out, full("Dec 31 18:00")), resetUse},
-		"has one that expires sooner but can't be used": {withResets(out, unusable), resetUse},
-		"of another provider":                           {weekOf("b", "claude", 40, "Dec 6 12:00"), resetUse},
-		"disabled":                                      {disabled, resetUse},
-		"no reading":                                    {account{id: "b", provider: "codex"}, resetUse},
+		"has quota":            {b(40, nil), resetSave},
+		"is used up":           {b(99, nil), resetUse},
+		"isn't read yet":       {account{id: "b", provider: "codex"}, resetSave},
+		"has only headers":     {b(99, func(b *account) { b.resets.readAt = time.Time{} }), resetSave},
+		"has no quota to read": {account{id: "b", provider: "codex", usage: usageState{err: errNoQuota.Error()}}, resetUse},
+		"just used a reset, so the reading is old": {b(99, func(b *account) { b.resets.usedAt = now.Add(-time.Minute) }), resetSave},
+		"has a reset that expires sooner":          {b(99, func(b *account) { b.resets.list = []bankedReset{full("Dec 30 12:00")} }), resetSave},
+		"has a reset that expires later":           {b(99, func(b *account) { b.resets.list = []bankedReset{full("Dec 31 18:00")} }), resetUse},
+		"has one that can't be used": {b(99, func(b *account) {
+			b.resets.list = []bankedReset{{weekly: true, unusable: true, expiresAt: at("Dec 30 12:00")}}
+		}), resetUse},
+		"is of another provider": {b(40, func(b *account) { b.provider = "claude" }), resetUse},
+		"is disabled":            {b(40, func(b *account) { b.disabled = true }), resetUse},
 	} {
 		p := find(rank([]candidate{{ID: "a", Provider: "codex"}}, accounts(a, c.b), now, defaults), "a")
 		if p.Resets[0].Action != c.want {
 			t.Errorf("the other account %s: want %s, got %+v", name, c.want, p.Resets[0])
+		}
+	}
+}
+
+// By hand the same rules hold: one reset at a time, none right after another,
+// and one that would expire first is used even when it adds little.
+func TestAdviceByHand(t *testing.T) {
+	now := at("Dec 19 20:00")
+	model := func(left int) bankedReset {
+		return bankedReset{id: "g", left: left, model: "m", modelUsed: 100, expiresAt: at("Dec 29 20:00")}
+	}
+	justUsed := func(a account) account {
+		a.resets.usedAt = now.Add(-time.Minute)
+		return a
+	}
+	for name, c := range map[string]struct {
+		a    account
+		want string
+	}{
+		"two for one model":       {withResets(weekOf("a", "claude", 60, "Dec 23 20:00"), model(2), model(1)), "use scoped"},
+		"a minute after a reset":  {justUsed(withResets(weekOf("a", "claude", 100, "Dec 21 12:00"), full("Dec 21 02:00"))), "burn"},
+		"and for one model":       {justUsed(withResets(weekOf("a", "claude", 60, "Dec 23 20:00"), model(1))), "scoped"},
+		"expires before the week": {withResets(weekOf("a", "codex", 100, "Dec 20 08:00"), full("Dec 20 02:00")), "use"},
+		"the first is refused":    {withResets(weekOf("a", "codex", 100, "Dec 23 20:00"), bankedReset{weekly: true, unusable: true, expiresAt: at("Dec 22 20:00")}, full("Dec 23 10:00")), "burn use"},
+	} {
+		var got []string
+		for _, v := range views(c.a, now) {
+			got = append(got, v.Action)
+		}
+		if s := strings.Join(got, " "); s != c.want {
+			t.Errorf("%s: want %s, got %s", name, c.want, s)
 		}
 	}
 }

@@ -340,8 +340,10 @@ func (f usageFields) numeric(key, alt string) string {
 	return n.String()
 }
 
+// errNoQuota is what an account without a paid plan gets.
+var errNoQuota = errors.New("The provider returned no readable 5-hour or weekly quota")
+
 func parseUsage(provider string, body []byte, now time.Time) (account, error) {
-	invalid := errors.New("The provider returned no readable 5-hour or weekly quota")
 	a := account{observedAt: now, resets: resetState{readAt: now}}
 	switch provider {
 	case "claude":
@@ -356,7 +358,7 @@ func parseUsage(provider string, body []byte, now time.Time) (account, error) {
 			Resets json.RawMessage `json:"cedar_ember"`
 		}
 		if json.Unmarshal(body, &data) != nil {
-			return account{}, invalid
+			return account{}, errNoQuota
 		}
 		read := func(l limit, length time.Duration) window {
 			u, ok := number(l.Used.String())
@@ -368,7 +370,7 @@ func parseUsage(provider string, body []byte, now time.Time) (account, error) {
 	case "codex":
 		var root usageFields
 		if json.Unmarshal(body, &root) != nil {
-			return account{}, invalid
+			return account{}, errNoQuota
 		}
 		limits := root.object("rate_limit", "rateLimit")
 		a.blocked = string(limits["allowed"]) == "false" || string(limits.value("limit_reached", "limitReached")) == "true"
@@ -394,7 +396,7 @@ func parseUsage(provider string, body []byte, now time.Time) (account, error) {
 		}
 	}
 	if !a.hasData() {
-		return account{}, invalid
+		return account{}, errNoQuota
 	}
 	for _, w := range []*window{&a.short, &a.week} {
 		if w.known {

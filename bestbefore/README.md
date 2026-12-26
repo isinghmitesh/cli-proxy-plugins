@@ -50,7 +50,7 @@ Once an account's week is used up, meaning at `gate_7d`, these rules say when to
 
 - A reset that expires before the weekly reset is due at once. Waiting never makes it add more.
 - One that is still good after the weekly reset is due at once or kept for the next week, whichever adds more. For example, a Codex account is used up 10 hours before its weekly reset, and its banked reset is good for 6 days. Now that would add 6% of a week. Once the next week is used up it can add about 29%, so it is kept.
-- One that is still good more than a week after the weekly reset is also kept until every other account of that provider is used up and has no reset that expires sooner.
+- One that is still good more than a week after the weekly reset is also kept until every other account of that provider is used up and has no reset that expires sooner. One the plugin hasn't read yet may still have quota.
 - With several resets on one account, the first goes sooner, because each later one needs a week's quota used up before its own turn.
 
 A reset for one model is due when that model's weekly limit is used up, unless the weekly reset is near. To compare this week with the next, the plugin takes a week's quota to last five days.
@@ -64,7 +64,7 @@ With `auto_use_resets: true`, Best Before uses each reset as soon as it is due. 
 - Claude resets are used whatever the week looks like, because the weekly reset day stays and nothing is lost. That includes resets for one model or the 5-hour window. A reset that Claude allows only at a limit is used only if the account is at one.
 - A Codex reset is used only if it adds more quota than it loses. For example, an account at 10% with its weekly reset 2 days away would swap the unused 90%, and the full week it gets in 2 days, for one full week now. That loses about 61% of a week, so the reset is left to expire. An account at 100% with 5 days left gains about 71% of a week.
 
-Before each try the plugin reads the account's quota and resets again, so it doesn't use a reset someone already used by hand. If a try fails, it tries again after 1 minute, then 2, 4 and so on up to an hour, and every minute in the last 10. A reset that is held back is checked again once the account's reading is 3 minutes old. Every try for one reset sends the same request ID, also after a restart or from another core with the same account, so the provider can tell a repeat from a second request. After a reset is used, the plugin clears the account's cooldown in the core, so the account gets sessions again.
+Before each try the plugin reads the account's quota and resets again, so it doesn't use a reset someone already used by hand. If a try fails, it tries the same reset again after 1 minute, then 2, 4 and so on up to an hour, and every minute in the last 10. In those 10 minutes, a reset that is held back is checked again once the account's reading is 3 minutes old. Every try for one reset sends the same request ID, also after a restart or from another core with the same account, so the provider can tell a repeat from a second request. After a reset is used, the plugin clears the account's cooldown in the core, so the account gets sessions again.
 
 A provider can go on reporting the old use for a while after a reset. So for 6 hours after one, whoever used it, the plugin uses no other reset of that account unless it's about to expire. The same goes for the first 6 hours of a week.
 

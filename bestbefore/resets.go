@@ -78,15 +78,12 @@ type resetState struct {
 	usedAt time.Time // when one was last used, by the plugin or by hand
 }
 
-// firstReset is the account's next reset of the whole week, if it has one that
-// can be used now.
-func (a account) firstReset(now time.Time) bankedReset {
-	for _, r := range a.resets.list {
-		if r.weekly && !r.unusable && !r.startsAt.After(now) && (r.expiresAt.IsZero() || r.expiresAt.After(now)) {
-			return r
-		}
-	}
-	return bankedReset{}
+// first is the index of the account's next reset of a kind that can be used
+// now, or -1.
+func (a account) first(kind string, now time.Time) int {
+	return slices.IndexFunc(a.resets.list, func(r bankedReset) bool {
+		return r.kind() == kind && !r.unusable && !r.startsAt.After(now) && (r.expiresAt.IsZero() || r.expiresAt.After(now))
+	})
 }
 
 func (s *resetState) sort() {
@@ -190,12 +187,38 @@ func resetWorth(provider string, used float64, left, lasts time.Duration) float6
 	return burned(left, lasts) - lost
 }
 
+// due says why an account's i-th reset should be used now, or nothing when it
+// should wait. It's due once the limit it refills is used up.
+func (a account) due(i int, now time.Time, gate float64, othersOut bool) (why string) {
+	r := a.resets.list[i]
+	week, running := effective(a.week, now)
+	first := a.first(r.kind(), now)
+	if !running || first >= 0 && first != i || r.startsAt.After(now) || a.justRefilled(now) {
+		return ""
+	}
+	switch {
+	case r.weekly && a.usedUp(now, gate):
+		why = whyWeek
+	case r.model != "" && r.modelUsed >= gate:
+		why, othersOut = whyModel, true // how much of it the others have left isn't known
+	default:
+		return ""
+	}
+	if !useNow(a.provider, week.resetAt.Sub(now), sameKind(a.resets.list, i), now, othersOut) {
+		return ""
+	}
+	return why
+}
+
 // useNow reports whether an account that ran out should use the first of these
 // resets now. They refill the same limit, soonest expiry first, and left is the
 // time to the weekly reset. Waiting only pays when the first one can add more
 // in the week after that. One that is good for even longer isn't needed while
 // another account has quota.
 func useNow(provider string, left time.Duration, resets []bankedReset, now time.Time, othersOut bool) bool {
+	if end := resets[0].expiresAt; !othersOut && (end.IsZero() || end.Sub(now) > left+weekLength) {
+		return false
+	}
 	// room is how far into the next week the first can wait. Every later one
 	// needs a week's quota used up before its own turn.
 	room := time.Duration(math.MaxInt64)
@@ -206,9 +229,6 @@ func useNow(provider string, left time.Duration, resets []bankedReset, now time.
 	}
 	if room <= 0 {
 		return true
-	}
-	if room > weekLength && !othersOut {
-		return false
 	}
 	wait := min(room, weekLasts)
 	return resetWorth(provider, 1, left, weekLasts) >= resetWorth(provider, burned(wait, weekLasts), weekLength-wait, weekLasts)
@@ -303,7 +323,7 @@ type resetView struct {
 	Label     string    `json:"label,omitempty"`
 	ExpiresAt time.Time `json:"expires_at,omitzero"`
 	Action    string    `json:"action"`
-	UseBy     time.Time `json:"use_by,omitzero"`              // burn and use: the best moment, unless the week is used up sooner
+	UseBy     time.Time `json:"use_by,omitzero"`              // burn, and use before the week is used up: the best moment
 	Worth     *float64  `json:"worth_percent,omitempty"`      // percent of a week it adds if used now
 	BestWorth *float64  `json:"best_worth_percent,omitempty"` // the most it can add, with this week used up at full speed
 	WeekFrom  time.Time `json:"best_week_from,omitzero"`      // save: the week to use it in
@@ -340,8 +360,9 @@ func viewResets(a account, p resetPlan, now time.Time, gate float64, othersOut b
 			continue
 		}
 		v := resetView{Label: r.label, ExpiresAt: r.expiresAt, Action: resetOther, key: r.key()}
+		due := a.due(i, now, gate, othersOut) != ""
 		if !r.weekly {
-			if r.model != "" && r.modelUsed >= gate && running && !r.startsAt.After(now) && useNow(a.provider, left, sameKind(a.resets.list, i), now, true) {
+			if due {
 				v.Action = resetUse
 			}
 			out = append(out, v)
@@ -351,30 +372,29 @@ func viewResets(a account, p resetPlan, now time.Time, gate float64, othersOut b
 		if known && next {
 			v.Worth = percent(worth)
 		}
-		// At the gate it's used now, or kept for a week where it adds more.
-		keep := usable && atGate && !useNow(a.provider, left, sameKind(a.resets.list, i), now, othersOut)
+		// With the week used up, one that isn't due adds more in a later week.
+		later := usable && atGate && (r.expiresAt.IsZero() || r.expiresAt.After(week.resetAt))
 		i := slices.Index(p.now, r)
 		switch {
-		case i >= 0 && !keep:
+		case due:
+			v.Action, v.BestWorth = resetUse, v.Worth
+		case i >= 0 && !later:
 			v.Action, v.UseBy = resetBurn, useUpBy(a.provider, p.week, p.now[i:])
 			if i == 0 {
 				v.BestWorth = percent(p.worth)
 			}
-			if usable && worth >= resetMinWorth && (atGate || !now.Before(v.UseBy.Add(-resetLead))) {
+			if usable && !atGate && worth >= resetMinWorth && !now.Before(v.UseBy.Add(-resetLead)) {
 				v.Action = resetUse
 			}
-		case !keep && !r.expiresAt.IsZero() && !r.expiresAt.After(p.week.Add(weekBurn)):
+		case !later && !r.expiresAt.IsZero() && !r.expiresAt.After(p.week.Add(weekBurn)):
 			v.Action = resetLow
 		default:
 			v.Action = resetSave
-			if usable && atGate && !keep {
-				v.Action, v.BestWorth = resetUse, v.Worth
-			}
 			if !r.expiresAt.IsZero() {
 				v.WeekFrom, v.WeekTo = bestWeek(a.provider, p.week, r.expiresAt)
 			}
 		}
-		next = false
+		next = next && (r.unusable || r.startsAt.After(now))
 		out = append(out, v)
 	}
 	return out

@@ -34,7 +34,8 @@ type place struct {
 	Group      string      `json:"group"`
 	TieGroup   int         `json:"tie_group,omitempty"` // ready accounts whose weekly resets count as a tie share a number
 	Reason     string      `json:"reason"`
-	APIKey     bool        `json:"api_key,omitempty"` // the plugin doesn't check the provider for API keys
+	LastUsed   time.Time   `json:"last_used_at,omitzero"` // when the core last got a response with this account
+	APIKey     bool        `json:"api_key,omitempty"`     // the plugin doesn't check the provider for API keys
 	UsageError string      `json:"usage_error,omitempty"`
 	RetryAt    time.Time   `json:"retry_at,omitzero"`
 	Week       *windowView `json:"week,omitempty"`
@@ -105,7 +106,7 @@ func rank(cands []candidate, accts map[string]account, now time.Time, r rules) [
 		e.ID, e.Provider, e.Priority = c.ID, c.Provider, c.Priority
 		e.Label = c.ID
 		if ok {
-			e.Label, e.APIKey = a.label, a.apiKey
+			e.Label, e.APIKey, e.LastUsed = a.label, a.apiKey, a.usedAt
 			if a.usage.err != "" {
 				e.UsageError, e.RetryAt = a.usage.err, a.usage.next
 			}

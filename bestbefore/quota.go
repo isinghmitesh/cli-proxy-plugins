@@ -43,7 +43,8 @@ type account struct {
 	disabled             bool
 	unavailable          bool
 	observedAt           time.Time
-	short                window // the 5-hour window
+	usedAt               time.Time // the last response the core got with it; provider checks don't count
+	short                window    // the 5-hour window
 	week                 window
 	blocked              bool      // the provider refused requests, window not named
 	blockedUntil         time.Time // the first reset after the refusal was seen
@@ -120,6 +121,7 @@ func accountFrom(f authFile) account {
 		disabled:    f.Disabled,
 		unavailable: f.Unavailable,
 		observedAt:  f.Quota.ObservedAt,
+		usedAt:      f.Quota.ObservedAt,
 	}
 	sig := make(map[string]string, len(f.Quota.Signals))
 	for k, v := range f.Quota.Signals {

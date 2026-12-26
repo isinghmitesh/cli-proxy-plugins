@@ -466,6 +466,21 @@ func TestRefreshReachesTheWorker(t *testing.T) {
 	}
 }
 
+// Only the core's own requests count as use, not the plugin's checks of the provider.
+func TestLastUsedIgnoresProviderChecks(t *testing.T) {
+	seen := time.Now().Add(-time.Hour).Truncate(time.Second)
+	core := startFakeCore(t, quotaFile("a", seen), func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"status_code":200,"body":"{\"five_hour\":{\"utilization\":30},\"seven_day\":{\"utilization\":40}}"}`)
+	})
+	register(t, core.config())
+	waitFor(t, "the first check", func() bool { return manage(t, "GET", "ranking", time.Now()).Checking == 0 && core.checks.Load() == 1 })
+	pollOnce(t.Context(), st.cfg) // the next account list keeps the check's reading
+	a := manage(t, "GET", "ranking", time.Now()).Providers[0].Places[0]
+	if a.Week.Source != "provider" || !a.LastUsed.Equal(seen) {
+		t.Errorf("last used %v, want %v, with the week from %q", a.LastUsed, seen, a.Week.Source)
+	}
+}
+
 func TestUsageDoesNotLiftClaudeRefusal(t *testing.T) {
 	now := at("Dec 19 20:00")
 	a := account{id: "a", provider: "claude", short: window{known: true, blocked: true, observedAt: now, resetAt: now.Add(time.Hour), source: "headers"}}

@@ -185,6 +185,9 @@ summary{font-size:15px}details details{margin-top:12px}.choices summary{font-siz
 .sum-n{display:inline-flex;align-items:center;justify-content:center;flex:none;min-width:22px;height:22px;padding:0 6px;border-radius:99px;background:var(--soft);color:var(--ink);font-size:12.5px;font-weight:700;font-variant-numeric:tabular-nums}
 .sum-n.first{background:var(--accent);color:var(--on-accent)}
 .sum-pick .p{display:flex;gap:6px;flex-wrap:wrap}.sum-pick .pill{padding:3px 8px}
+.sum-pick .five{margin-top:3px}.sum-pick .five .lmeter{height:4px}
+.used{font-size:12.5px;color:var(--muted)}.used .when::before{content:"";display:inline-block;width:7px;height:7px;margin-right:6px;border-radius:50%;background:var(--axis);vertical-align:1px}
+.used .when.lit{color:var(--good);font-weight:650}.used .when.lit::before{background:var(--g)}
 .sum-pick .n{font-size:12.5px;color:var(--muted)}.sum-pick .n strong{color:var(--ink);font-weight:650}
 .sum-go{position:absolute;top:8px;right:8px;padding:5px;color:var(--muted);display:inline-flex}
 .sum-go .ic{width:12px;height:12px}
@@ -449,7 +452,8 @@ const verb = (soon, past) => (t, now) => (t > now ? soon : past) + " " + away(t,
 
 // A moment in a text. say(at, now) writes it, and goes on counting between reads.
 // what says what happens then, for the tooltip. est marks an estimate, note adds
-// a sentence, and quiet keeps the time out of the Tab order.
+// a sentence, and quiet keeps the time out of the Tab order. lit(at, now) says when the
+// text stands out, which can end between reads too.
 const moment = (t, say, what, more) => ({ at: ms(t), say, what, ...more });
 // The text itself when there is no time to show for it.
 const dated = (t, text, what) => t ? moment(t, () => text, what) : text;
@@ -462,6 +466,7 @@ function timeOf(m) {
   e.textContent = e._said = m.say(m.at, serverNow());
   e.setAttribute("datetime", new Date(m.at).toISOString());
   if (!m.quiet) e.tabIndex = 0;
+  if (m.lit) e.classList.toggle("lit", m.lit(m.at, serverNow()));
   e._moment = m;
   return hint(e, now => [inFull(m, now), m.what + ", " + away(m.at, now) + (m.note ? ". " + m.note : "")]);
 }
@@ -478,6 +483,7 @@ function tickTimes(root) {
   for (const e of root.querySelectorAll("time")) {
     const s = e._moment && e._moment.say(e._moment.at, now);
     if (s && s !== e._said) e.textContent = e._said = s;
+    if (s && e._moment.lit) e.classList.toggle("lit", e._moment.lit(e._moment.at, now));
   }
   if (hinted) showHint();
 }
@@ -1762,6 +1768,22 @@ function weekUse(ctx) {
   return sec;
 }
 
+// Whether the proxy uses an account right now. What the page knows can be a minute and a
+// half old: the plugin rereads the core every 30 seconds, and the page the plugin every minute.
+const inUse = (t, now) => now - t < 3 * M;
+const lastUsed = x => x.last_used_at ? div("used", moment(x.last_used_at, (t, now) => inUse(t, now) ? "Active now" : "Used " + ago(t, now), "The proxy's last response from this account", { lit: inUse })) : null;
+// The 5-hour window under the week: a thinner bar with its own gate.
+function fiveHours(s, d, color) {
+  if (!s) return null;
+  if (s.missing_use) return div("n five", "5-hour use unknown");
+  if (!s.running) return div("n five", "No 5-hour window running");
+  const bar = el("span", "lmeter"), used = el("i"), gate = el("b");
+  used.style.width = Math.min(100, s.used_percent) + "%";
+  used.style.background = color;
+  gate.style.left = "calc(" + d.rules.gate_5h + "% - 1px)";
+  bar.append(used, gate);
+  return div("five", bar, div("n m", el("span", "", el("strong", "", s.used_percent + "%"), " of 5 hours", ...readAge(s, d)), el("span", "left", moment(s.resets_at, (t, now) => t > now ? duration(t - now) + " left" : "reset " + ago(t, now), "The 5-hour window resets"))));
+}
 // An order card: a bar of this week's use, solid now, faint to the reset at this pace,
 // hatched for what expires, and a red tick at the gate.
 function orderItem(ctx, l, n) {
@@ -1779,10 +1801,12 @@ function orderItem(ctx, l, n) {
   bar.append(endI, nowI, gateB);
   return [
     div("t", n ? el("span", "sum-n" + (next ? " first" : ""), String(n)) : null, swatch(ctx.ids, l.id), hint(bold(x.label), () => [x.label, l.group + (n ? ", number " + n + " in line for new sessions" : ", gets no new sessions")])),
+    lastUsed(x),
     div("p", ...statusPills(x, d), next ? nextPill() : null),
     bar,
     div("n m", el("span", "", el("strong", "", l.used == null ? "?" : l.used + "%"), " used", ...readAge(w, d)), el("span", "left", l.run ? weekEnds(w, (t, now) => t > now ? duration(t - now) + " left" : "reset " + ago(t, now)) : "no week running")),
-    l.loss ? div("n need", needText(l.loss)) : null];
+    l.loss ? div("n need", needText(l.loss)) : null,
+    fiveHours(x.five_hour, d, l.color)];
 }
 // A card for a past time: how high the account went, and what its weeks lost.
 function pastItem(ctx, l) {
@@ -2592,6 +2616,36 @@ function goodFor(d) {
     ...all(p).flatMap(x => [x.retry_at, ...[x.week, x.five_hour].flatMap(w => w ? [w.resets_at, w.gate_at] : [])])]);
   return Math.min(AUTO, Math.max(M, Math.min(...next.filter(Boolean).map(t => ms(t) - now).filter(n => n > 0)) + 2000));
 }
+// Between those reads the page looks at the plugin's numbers once a minute, while it's
+// visible and shows now. Only a change that shows is drawn: another account is next, one
+// is used or stops, use moves, or a new session came. The pace and the forecasts move too
+// slowly for that, so they wait for the next change or read.
+let lookedAt = 0, looking = false;
+const shown = d => JSON.stringify([d.fetched_at ? 1 : 0, d.stale, d.error, d.history_error, d.routing, d.auto_results, d.decisions.length && d.decisions[0].at,
+  d.providers.map(p => [p.provider, p.next, all(p).map(x => [x.id, x.group, x.why, x.last_used_at, x.usage_error, x.reset_error, (x.resets || []).map(q => [q.expires_at, q.action]),
+    ...[x.week, x.five_hour].map(w => w && [w.used_percent, w.running, w.blocked, w.missing_use])])])]);
+async function look() {
+  const k = key, base = last;
+  looking = true;
+  lookedAt = Date.now();
+  try {
+    const r = await ask("bestbefore/ranking");
+    // A key that stopped working isn't sent again: the core locks out an address that keeps trying.
+    if (r.status === 401 || r.status === 403) { if (k === key) refused(); return; }
+    const d = r.ok ? await r.json() : null;
+    // A read that came in the meantime is newer.
+    if (!d || k !== key || base !== last) return;
+    const changed = shown(d) !== shown(last);
+    last = d;
+    gotAt = Date.now();
+    drift = ms(d.now) - gotAt;
+    if (d.checking > 0) dueAt = 0; // the plugin started again, so follow its checks
+    if (changed && win.end == null) show();
+  } catch (e) {
+    // The numbers stay with their age. The next look is a minute away, and the
+    // next full read says what's wrong.
+  } finally { looking = false; }
+}
 const seconds = (t, now) => Math.max(0, Math.ceil((t - now) / 1000));
 function countdown(t, now) {
   const s = seconds(t, now);
@@ -2822,12 +2876,14 @@ else {
 // that comes due in a hidden tab waits until the tab is shown.
 function beat() {
   if (dueAt - Date.now() > AUTO) dueAt = 0; // the computer's clock was set back
+  if (lookedAt > Date.now()) lookedAt = 0;
   head();
   if (document.hidden) return;
   tickTimes($("#out"));
   nameTime(); // midnight turns "Yesterday" into a date
   if (pending) show();
   if (Date.now() >= dueAt) refresh();
+  else if (last && win.end == null && !busy && !follow && !lost && !looking && Date.now() >= Math.max(gotAt, lookedAt) + M) look();
 }
 beat();
 setInterval(beat, 1000);

@@ -220,6 +220,11 @@ func TestLongResetWaitsForTheOthers(t *testing.T) {
 		"isn't read yet":       {account{id: "b", provider: "codex"}, resetSave},
 		"has only headers":     {b(99, func(b *account) { b.resets.readAt = time.Time{} }), resetSave},
 		"has no quota to read": {account{id: "b", provider: "codex", usage: usageState{err: errNoQuota.Error()}}, resetUse},
+		"has only a 30-day limit": {func() account {
+			b := monthlyCodex("b")
+			b.usage.err = errNoQuota.Error()
+			return b
+		}(), resetUse},
 		"just used a reset, so the reading is old": {b(99, func(b *account) { b.resets.usedAt = now.Add(-time.Minute) }), resetSave},
 		"has a reset with an unread expiry": {b(99, func(b *account) {
 			b.resets = resetState{list: []bankedReset{{weekly: true}}, readAt: now, err: "The provider returned HTTP 503"}

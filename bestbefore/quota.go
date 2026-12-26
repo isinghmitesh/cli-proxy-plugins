@@ -195,25 +195,29 @@ func readCodex(a *account, sig map[string]string) {
 		if !w.known {
 			continue
 		}
-		minutes, _ := number(sig[p+"window-minutes"])
-		a.setCodexWindow(w, i, minutes)
+		minutes, ok := number(sig[p+"window-minutes"])
+		a.setCodexWindow(w, i, minutes, ok)
 	}
 	if strings.EqualFold(sig["x-codex-limit-reached"], "true") || strings.EqualFold(sig["x-codex-allowed"], "false") {
 		a.blocked = true
 	}
 }
 
-func (a *account) setCodexWindow(w window, i int, minutes float64) {
+// setCodexWindow keeps the 5-hour and weekly windows. Without a length the
+// primary window is the 5-hour one and the secondary the weekly one. A length
+// of 0 is a limit the plan doesn't have, and other lengths, such as the 30
+// days of some plans, aren't tracked.
+func (a *account) setCodexWindow(w window, i int, minutes float64, hasLength bool) {
 	w.length = time.Duration(minutes * float64(time.Minute))
 	switch {
 	case minutes > 0 && minutes <= 24*60:
 		a.short = w
 	case minutes >= 6*24*60 && minutes <= 8*24*60:
 		a.week = w
-	case minutes == 0 && i == 0:
+	case !hasLength && i == 0:
 		w.length = shortLength
 		a.short = w
-	case minutes == 0 && i == 1:
+	case !hasLength && i == 1:
 		w.length = weekLength
 		a.week = w
 	}

@@ -111,6 +111,36 @@ func TestReadCodexFallbacks(t *testing.T) {
 	}
 }
 
+// A Codex plan with only a 30-day limit sends that as the primary window and
+// an empty secondary one of 0 minutes. Neither is the 5-hour or weekly limit.
+func monthlyCodex(id string) account {
+	f := authFile{ID: id, Provider: "codex"}
+	f.Quota.ObservedAt = at("Dec 1 11:00")
+	f.Quota.Signals = map[string]string{
+		"X-Codex-Primary-Used-Percent":          "0",
+		"X-Codex-Primary-Window-Minutes":        "43200",
+		"X-Codex-Primary-Reset-After-Seconds":   "2592000",
+		"X-Codex-Secondary-Used-Percent":        "0",
+		"X-Codex-Secondary-Window-Minutes":      "0",
+		"X-Codex-Secondary-Reset-After-Seconds": "0",
+	}
+	return accountFrom(f)
+}
+
+func TestReadCodexWithoutWeeklyLimit(t *testing.T) {
+	if a := monthlyCodex("x"); a.hasData() {
+		t.Errorf("a 30-day and an empty window: want no reading, got 5-hour %+v, week %+v", a.short, a.week)
+	}
+	f := authFile{ID: "x", Provider: "codex"}
+	f.Quota.Signals = map[string]string{
+		"X-Codex-Primary-Used-Percent": "0", "X-Codex-Primary-Window-Minutes": "0",
+		"X-Codex-Secondary-Used-Percent": "25", "X-Codex-Secondary-Window-Minutes": "10080",
+	}
+	if a := accountFrom(f); a.short.known || !a.week.known || a.week.used != 25 {
+		t.Errorf("an empty 5-hour window next to a real week: got 5-hour %+v, week %+v", a.short, a.week)
+	}
+}
+
 func TestFetch(t *testing.T) {
 	var gotAuth string
 	var gotPaths []string

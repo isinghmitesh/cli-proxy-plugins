@@ -340,7 +340,7 @@ func (f usageFields) numeric(key, alt string) string {
 	return n.String()
 }
 
-// errNoQuota is what an account without a paid plan gets.
+// errNoQuota is what an account without a 5-hour or weekly limit gets.
 var (
 	errNoQuota    = errors.New("The provider returned no readable 5-hour or weekly quota")
 	errUnreadable = errors.New("The provider returned no readable answer")
@@ -389,8 +389,8 @@ func parseUsage(provider string, body []byte, now time.Time) (account, error) {
 			} else if sec, ok := number(fields.numeric("reset_after_seconds", "resetAfterSeconds")); ok {
 				w.resetAt = now.Add(time.Duration(sec * float64(time.Second)))
 			}
-			sec, _ := number(fields.numeric("limit_window_seconds", "limitWindowSeconds"))
-			a.setCodexWindow(w, i, sec/60)
+			sec, ok := number(fields.numeric("limit_window_seconds", "limitWindowSeconds"))
+			a.setCodexWindow(w, i, sec/60, ok)
 		}
 		// fetchUsage fills in the expiries.
 		n, _ := number(root.object("rate_limit_reset_credits", "rateLimitResetCredits").numeric("available_count", "availableCount"))

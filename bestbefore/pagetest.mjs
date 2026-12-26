@@ -523,8 +523,8 @@ await test("quota about to expire: its own color, a marked card in the last day,
   assert.deepEqual(items.map(i => i.attrs["data-k"]), places.map(x => x.id));
   assert.deepEqual(items.filter(i => i.has("lose-r")).map(i => i.attrs["data-k"]), ["last", "day", "burst", "shut"]);
   // Paces read per hour in the last day and per day before it.
-  assert.match(item("last").textContent, /46% used 2h 42m left Use 19%\/h to finish it, now 2\.6%\/h 20% of 5 hours 1h 40m left$/);
-  assert.match(item("slow").textContent, /8% used 3d 22h left Use 23%\/day to finish it, now 1%\/day 20% of 5 hours 1h 40m left$/);
+  assert.match(item("last").textContent, /46% used 2h 42m left Use 19%\/h to finish it, now 2\.6%\/h 20% of 5h 1h 40m left$/);
+  assert.match(item("slow").textContent, /8% used 3d 22h left Use 23%\/day to finish it, now 1%\/day 20% of 5h 1h 40m left$/);
   assert(!item("full").find("need"), "nothing left to use up");
   // The hatched part of the bar runs from the projection to the gate, and the chart draws the same gap.
   const lose = item("last").find("lose");
@@ -616,7 +616,7 @@ await test("a week that began minutes ago has no estimate yet", async () => {
   assert.equal(sum.findAll(n => n.has("proj")).length, 0, "no projection before an hour of the week");
   assert.match(sum.find("tc-box").attrs["aria-label"], /Claude fresh: 1% now, no estimate yet, resets \w+, \w+ \d+, /);
   assert.deepEqual(hintOf(p, sum.find("sum-pick").find("t").children.at(-1)), ["fresh@example.com", "Claude, number 1 in line for new sessions"], "the whole name, which the card cuts");
-  assert.match(sum.find("sum-pick").textContent, /New week Next 1% used 6d 23h left Use 14%\/day to finish it 1% of 5 hours 4h 40m left$/);
+  assert.match(sum.find("sum-pick").textContent, /New week Next 1% used 6d 23h left Use 14%\/day to finish it 1% of 5h 4h 40m left$/);
   assert.match(out.find("card").textContent, /This week 1% used Table/);
 });
 
@@ -2492,9 +2492,11 @@ await test("an order card has the 5-hour window and says whether the account is 
   assert.deepEqual([used("a").textContent, used("b").textContent, used("d")], ["Active now", "Used 7m ago", undefined]);
   assert.deepEqual([used("a"), used("b")].map(u => u.children[0].has("lit")), [true, false]);
   assert.match(hintOf(p, used("a").children[0]).join("|"), /The proxy's last response from this account, 1m ago/);
-  assert.match(five("a").textContent, /^76% of 5 hours 1h 55m left$/);
+  assert.match(five("a").textContent, /^76% of 5h 1h 55m left$/);
   assert.deepEqual(five("a").find("lmeter").children.map(e => e.style.width || e.style.left), ["76%", "calc(90% - 1px)"]);
   assert.deepEqual([five("d").textContent, five("e").textContent], ["No 5-hour window running", "5-hour use unknown"]);
+  const held = await opened(undefined, { responses: [seenAt(0, (d, a) => { a.five_hour = { running: false, used_percent: 95 }; })] });
+  assert.equal(cardOf(held, "a").find("five").textContent, "95% of 5h reset time unknown");
   // It stops being active by the clock, without a read.
   await later(p, 130);
   assert.deepEqual([used("a").textContent, used("a").children[0].has("lit")], ["Used 3m ago", false]);
@@ -2502,6 +2504,7 @@ await test("an order card has the 5-hour window and says whether the account is 
 
 await test("a quiet read each minute shows what changed, and leaves the header's countdown alone", async () => {
   const answers = [seenAt(60), seenAt(120, (d, a, b) => {
+    b.five_hour.resets_at = at(42);
     a.five_hour.used_percent = 91; a.group = "held back"; a.reason = "5-hour window 91% used, limit 90%";
     b.last_used_at = at(1.5);
     d.providers[0].next = "b"; d.providers[0].places.reverse();
@@ -2515,8 +2518,8 @@ await test("a quiet read each minute shows what changed, and leaves the header's
   assert(p.out.find("sum") === before, "nothing changed, so nothing is drawn again");
   await pass(p, 60);
   assert.deepEqual(p.lookCalls, [60, 120]);
-  assert.match(cardOf(p, "b").textContent, /^1 work@example\.com Active now .*Next/);
-  assert.match(cardOf(p, "a").textContent, /^2 alex@example\.com .*Held back .*91% of 5 hours/);
+  assert.match(cardOf(p, "b").textContent, /^1 work@example\.com Active now .*Next.* 40m left$/);
+  assert.match(cardOf(p, "a").textContent, /^2 alex@example\.com .*Held back .*91% of 5h/);
   assert.match(p.out.find("summary").textContent, /^Claude work@example\.com/, "the next account is the same all over the page");
   assert.match(p.out.find("choices").textContent, /^Recent choices 30s ago Claude work@example\.com/);
   await pass(p, 1);
@@ -2538,7 +2541,7 @@ await test("quiet reads wait while the tab is hidden, a past time shows, or the 
   await click(slow);
   answer(seenAt(60, (d, a) => { a.five_hour.used_percent = 88; }));
   await tick();
-  assert.match(cardOf(slow, "a").textContent, /76% of 5 hours/);
+  assert.match(cardOf(slow, "a").textContent, /76% of 5h/);
 });
 
 await test("a quiet read that fails changes nothing, and a refused key isn't sent again", async () => {
@@ -2547,7 +2550,14 @@ await test("a quiet read that fails changes nothing, and a refused key isn't sen
   await pass(p, 120);
   assert.deepEqual([p.lookCalls, p.els["#msg"].textContent, updated(p)], [[60, 120], "", "Updated 2m ago"]);
   await pass(p, 60);
-  assert.match(cardOf(p, "a").textContent, /80% of 5 hours/);
+  assert.match(cardOf(p, "a").textContent, /80% of 5h/);
+  // The plugin can't read the account list: the page says so and does full reads until it can.
+  const bad = seenAt(60, d => { d.error = "connection refused"; d.error_at = at(1); }), b = await opened(() => bad, { responses: [ok(), bad, ok()] });
+  await pass(b, 62);
+  assert.match(b.out.textContent, /Could not update the account list/);
+  assert.deepEqual([b.lookCalls, asked(b).length, header(b).slice(0, 20)], [[60], 2, "Next refresh in 0:59"]);
+  await pass(b, 60);
+  assert.deepEqual([b.lookCalls, asked(b).length, /Could not update/.test(b.out.textContent)], [[60], 3, false]);
   const q = await opened(() => ({ status: 401 }));
   await pass(q, 180);
   assert.deepEqual([q.lookCalls, q.calls.length, q.els["#signin"].hidden], [[60], 1, false]);

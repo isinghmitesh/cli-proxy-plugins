@@ -1776,13 +1776,13 @@ const lastUsed = x => x.last_used_at ? div("used", moment(x.last_used_at, (t, no
 function fiveHours(s, d, color) {
   if (!s) return null;
   if (s.missing_use) return div("n five", "5-hour use unknown");
-  if (!s.running) return div("n five", "No 5-hour window running");
+  if (!s.running && !s.used_percent && !s.blocked) return div("n five", "No 5-hour window running");
   const bar = el("span", "lmeter"), used = el("i"), gate = el("b");
   used.style.width = Math.min(100, s.used_percent) + "%";
   used.style.background = color;
   gate.style.left = "calc(" + d.rules.gate_5h + "% - 1px)";
   bar.append(used, gate);
-  return div("five", bar, div("n m", el("span", "", el("strong", "", s.used_percent + "%"), " of 5 hours", ...readAge(s, d)), el("span", "left", moment(s.resets_at, (t, now) => t > now ? duration(t - now) + " left" : "reset " + ago(t, now), "The 5-hour window resets"))));
+  return div("five", bar, div("n m", el("span", "", el("strong", "", s.used_percent + "%"), " of 5h", ...readAge(s, d)), el("span", "left", s.running ? moment(s.resets_at, (t, now) => t > now ? duration(t - now) + " left" : "reset " + ago(t, now), "The 5-hour window resets") : "reset time unknown")));
 }
 // An order card: a bar of this week's use, solid now, faint to the reset at this pace,
 // hatched for what expires, and a red tick at the gate.
@@ -2623,7 +2623,7 @@ function goodFor(d) {
 let lookedAt = 0, looking = false;
 const shown = d => JSON.stringify([d.fetched_at ? 1 : 0, d.stale, d.error, d.history_error, d.routing, d.auto_results, d.decisions.length && d.decisions[0].at,
   d.providers.map(p => [p.provider, p.next, all(p).map(x => [x.id, x.group, x.why, x.last_used_at, x.usage_error, x.reset_error, (x.resets || []).map(q => [q.expires_at, q.action]),
-    ...[x.week, x.five_hour].map(w => w && [w.used_percent, w.running, w.blocked, w.missing_use])])])]);
+    ...[x.week, x.five_hour].map(w => w && [w.used_percent, w.running, w.blocked, w.missing_use, Math.round(ms(w.resets_at) / M)])])])]);
 async function look() {
   const k = key, base = last;
   looking = true;
@@ -2639,7 +2639,8 @@ async function look() {
     last = d;
     gotAt = Date.now();
     drift = ms(d.now) - gotAt;
-    if (d.checking > 0) dueAt = 0; // the plugin started again, so follow its checks
+    // A full read follows the checks after the plugin started again, and an account list it can't read.
+    if (d.checking > 0 || !good(d)) dueAt = 0;
     if (changed && win.end == null) show();
   } catch (e) {
     // The numbers stay with their age. The next look is a minute away, and the

@@ -216,7 +216,7 @@ func TestSpan(t *testing.T) {
 func TestManagement(t *testing.T) {
 	register(t, testConfig)
 	e := call(t, "management.register", struct{}{})
-	if r := string(e.Result); !strings.Contains(r, `"Method":"GET","Path":"bestbefore/ranking"`) || !strings.Contains(r, `"Method":"GET","Path":"bestbefore/rates"`) || !strings.Contains(r, `"Method":"POST","Path":"bestbefore/refresh"`) || !strings.Contains(r, `"Menu":"Best Before"`) {
+	if r := string(e.Result); !strings.Contains(r, `"Method":"GET","Path":"bestbefore/ranking"`) || !strings.Contains(r, `"Method":"POST","Path":"bestbefore/refresh"`) || !strings.Contains(r, `"Menu":"Best Before"`) {
 		t.Errorf("management.register: %s", e.Result)
 	}
 

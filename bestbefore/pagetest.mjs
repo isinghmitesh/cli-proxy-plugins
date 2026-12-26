@@ -124,9 +124,8 @@ class Node_ {
 // same, or a list with one for each read. Without it the route is missing, as on a
 // proxy without the plugin. past answers the history route: it gets from and to in
 // unix seconds and gives a response or a promise of one. deaf makes its answers come
-// even after the page has taken the request back. rates answers the route with the
-// cards' rates, and rateCalls has when each of those reads came, in seconds.
-function page({ session = {}, local = {}, stores = {}, responses = [], fair = { status: 404 }, past = () => ({ status: 404 }), rates = () => ({ status: 404 }), deaf = false, hidden = false, version = "dev", speed = 10 }) {
+// even after the page has taken the request back.
+function page({ session = {}, local = {}, stores = {}, responses = [], fair = { status: 404 }, past = () => ({ status: 404 }), deaf = false, hidden = false, version = "dev", speed = 10 }) {
   const els = {};
   const body = new Node_("body");
   doc = { body, activeElement: body, hidden, documentElement: new Node_("html"), listeners: {} };
@@ -145,7 +144,7 @@ function page({ session = {}, local = {}, stores = {}, responses = [], fair = { 
     addEventListener: (t, f) => heard(doc.listeners, t, f),
   });
   const win = { self: 1, top: 1, innerWidth: 800, scrollY: 0, listeners: {}, addEventListener: (t, f) => { win.listeners[t] = f; } };
-  const calls = [], fairCalls = [], pastCalls = [], rateCalls = [], timers = [], opened = Date.now();
+  const calls = [], fairCalls = [], pastCalls = [], timers = [];
   const store = m => ({ getItem: k => (k in m ? m[k] : null), setItem: (k, v) => { m[k] = String(v); }, removeItem: k => { delete m[k]; } });
   const env = {
     document: doc, window: win,
@@ -155,12 +154,6 @@ function page({ session = {}, local = {}, stores = {}, responses = [], fair = { 
     setTimeout: (f, ms = 0) => { const t = setTimeout(f, ms / speed); t.unref(); return t; }, getComputedStyle: () => ({ top: "8px" }),
     fetch: async (url, opts) => {
       assert(opts.signal && opts.cache === "no-store", "every request can time out, and none is answered from the cache");
-      if (url === "/v0/management/bestbefore/rates" && opts.method === "GET") {
-        rateCalls.push((Date.now() - opened) / 1e3);
-        const r = await rates(opts.headers.Authorization);
-        if (r.throws) throw new Error(r.throws);
-        return { ok: r.status === 200, status: r.status, json: async () => JSON.parse(JSON.stringify(r.body)) };
-      }
       const other = url.startsWith("/v0/management/fairshare/"), q = url.match(/bestbefore\/history\?from=(\d+)&to=(\d+)$/);
       (other ? fairCalls : q ? pastCalls : calls).push({ method: opts.method, url, auth: opts.headers.Authorization, ...(q ? { signal: opts.signal } : {}) });
       // As in a browser, a request that is taken back fails at once.
@@ -171,7 +164,7 @@ function page({ session = {}, local = {}, stores = {}, responses = [], fair = { 
     },
   };
   new Function(...Object.keys(env), js.replaceAll("{{version}}", version))(...Object.values(env));
-  return { els, calls, fairCalls, pastCalls, rateCalls, timers, doc, win, out: els["#out"], root: doc.documentElement };
+  return { els, calls, fairCalls, pastCalls, timers, doc, win, out: els["#out"], root: doc.documentElement };
 }
 const tick = (ms = 0) => new Promise(r => setTimeout(r, ms));
 let passed = 0;
@@ -2475,101 +2468,6 @@ await test("a redraw waits while an explanation is open or a chart is in use, fo
   await later(p, 1);
   assert.equal(used(p), 44);
   assert.equal(p.calls.length, 5);
-});
-
-// ---------- the rates on the cards ----------
-// What the rates route says seconds after the page opened: the use and pace of one account.
-const rated = (seconds, used, pace, id = "a") => {
-  const mins = 1335, week = { ...win(used, mins, 32), pace_per_hour: pace, projected_unused_percent: Math.round(Math.max(0, 100 - used - pace * mins / 60)) };
-  return { status: 200, body: { now: new Date(Date.parse(now) + seconds * 1e3).toISOString(), accounts: { [id]: { week, five_hour: win(20, 100) } } } };
-};
-const rateOf = p => p.out.findAll(n => n.has("sum-item")).find(i => i.attrs["data-k"] === "a").find("need").textContent;
-const opened = (rates, more = {}) => { const p = page({ session: { "bestbefore-key": "k1" }, responses: [ok()], rates, ...more }); return tick().then(() => p); };
-
-await test("the cards get new rates every 10 seconds, in place, without a provider check or a full read", async () => {
-  const answers = [rated(10, 59, .4), rated(20, 60, 1.26), rated(30, 60, 1.26)];
-  const p = await opened(() => answers.shift()), { out } = p;
-  const cards = () => out.findAll(n => n.has("sum-item")), card = () => cards().find(i => i.attrs["data-k"] === "a"), age = () => out.find("rates-age").textContent;
-  const sum = out.find("sum"), before = cards(), other = drawn(cards().find(i => i.attrs["data-k"] === "d")), title = card().find("t");
-  assert.equal(rateOf(p), "Use 1.8%/h to finish it, now 0.4%/h");
-  assert.equal(age(), "Rates updated 0s ago");
-  await pass(p, 9);
-  assert.deepEqual([p.rateCalls, age()], [[], "Rates updated 9s ago"]);
-  // The pointer rests on the cards, which holds a redraw of the page back but not the rates.
-  p.doc.querySelector = s => s.includes(".sum-legend:hover") ? card() : p.els[s] || p.doc.body.querySelector(s);
-  await pass(p, 1);
-  assert.deepEqual([p.rateCalls, age(), rateOf(p)], [[10], "Rates updated 0s ago", "Use 1.8%/h to finish it, now 0.4%/h"]);
-  const need = card().find("need");
-  await pass(p, 10);
-  assert.deepEqual([p.rateCalls, rateOf(p)], [[10, 20], "Use 1.7%/h to finish it, now 1.3%/h"]);
-  assert.match(seen(card()), /12% will expire.*60% used/, "the label and the use go with the rate");
-  assert(card().find("need") !== need && card().find("t") === title);
-  const same = card().find("need");
-  await pass(p, 10);
-  assert(card().find("need") === same, "a card that says the same isn't written again");
-  assert(out.find("sum") === sum && cards().every((c, i) => c === before[i]), "nothing else is drawn again");
-  assert.equal(drawn(cards().find(i => i.attrs["data-k"] === "d")).replace(/\d+[a-z]+ (\d+[a-z]+ )?left/g, ""), other.replace(/\d+[a-z]+ (\d+[a-z]+ )?left/g, ""), "an account without new rates keeps its card");
-  assert(card().findAll(n => n.tagName === "time").every(t => t.tabIndex === -1), "the button keeps the focus for the time in it");
-  // No provider is asked: the only other request is the first read, and its countdown goes on.
-  assert.deepEqual([asked(p), header(p), updated(p)], [[READ], "Next refresh in 9:30 | Wait 30s, locked", "Updated 30s ago"]);
-  assert(!/api\.anthropic\.com|chatgpt\.com|api\.openai\.com/.test(js), "the page itself knows no provider's address");
-});
-
-await test("a redraw between full reads keeps the newest rates, and a full read replaces them", async () => {
-  const p = await opened(() => rated(10, 60, 1.26), { responses: [ok(), ok(), new Promise(() => {})] });
-  await later(p, 10);
-  assert.equal(rateOf(p), "Use 1.7%/h to finish it, now 1.3%/h");
-  // Back from the past, the page draws everything from what it has.
-  byFk(p.els["#time"], "span:week")?.listeners.click();
-  await tick(20);
-  assert.equal(rateOf(p), "Use 1.7%/h to finish it, now 1.3%/h");
-  assert.match(p.out.findAll(n => n.has("card"))[0].textContent, /60% used/, "the account's own card agrees");
-  await later(p, 50);
-  await click(p);
-  assert.deepEqual([asked(p), rateOf(p)], [[READ, CHECK], "Use 1.8%/h to finish it, now 0.4%/h"]);
-});
-
-await test("rates are read only while the page is visible, shows now and isn't reading anyway", async () => {
-  const p = await opened(() => rated(10, 60, 1.26), { responses: [ok(), checking(2), checking(1), ok(), ok()] });
-  await showTab(p, false);
-  await pass(p, 60);
-  assert.deepEqual(p.rateCalls, [], "a hidden tab asks for nothing");
-  await showTab(p, true);
-  assert.deepEqual(p.rateCalls, [60], "and catches up as soon as it's shown");
-  // While it follows provider checks, it reads everything every 2 seconds.
-  await click(p);
-  await pass(p, 2);
-  assert.deepEqual([p.rateCalls, p.calls.length], [[60], 3]);
-  await pass(p, 2);
-  await pass(p, 9);
-  assert.deepEqual([p.rateCalls, p.calls.length], [[60], 4]);
-  await pass(p, 1);
-  assert.deepEqual(p.rateCalls, [60, 74]);
-  // One at a time, however slow, and a late one doesn't undo a newer full read.
-  let answer;
-  const slow = await opened(() => new Promise(r => { answer = r; }), { responses: [ok(), ok()] });
-  await pass(slow, 45);
-  assert.deepEqual(slow.rateCalls, [10]);
-  await pass(slow, 15);
-  await click(slow);
-  answer(rated(10, 90, 9));
-  await tick();
-  assert.equal(rateOf(slow), "Use 1.8%/h to finish it, now 0.4%/h");
-});
-
-await test("rates that can't be read: the old ones stay with their age, and a refused key isn't sent again", async () => {
-  const answers = [rated(10, 60, 1.26), { throws: "Failed to fetch" }, { status: 502 }, { status: 200, body: {} }, rated(50, 61, 1.5)];
-  const p = await opened(() => answers.shift());
-  await pass(p, 40);
-  assert.deepEqual([p.rateCalls, rateOf(p), said(p)], [[10, 20, 30, 40], "Use 1.7%/h to finish it, now 1.3%/h", ""]);
-  assert.equal(p.out.find("rates-age").textContent, "Rates updated 30s ago");
-  await pass(p, 10);
-  assert.deepEqual([rateOf(p), p.out.find("rates-age").textContent], ["Use 1.7%/h to finish it, now 1.5%/h", "Rates updated 0s ago"]);
-  for (const status of [401, 403]) {
-    const q = await opened(() => ({ status }));
-    await pass(q, 60);
-    assert.deepEqual([q.rateCalls, q.calls.length, said(q), q.els["#signin"].hidden], [[10], 1, "That management key was refused.", false]);
-  }
 });
 
 await test("sign-in, typed key and 401 cleanup", async () => {

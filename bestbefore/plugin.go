@@ -296,6 +296,7 @@ type notOffered struct {
 	Priority   int         `json:"priority"`
 	Tier       int         `json:"tier,omitempty"`
 	Why        string      `json:"why"`
+	LastUsed   time.Time   `json:"last_used_at,omitzero"` // as in place
 	Week       *windowView `json:"week,omitempty"`
 	FiveHour   *windowView `json:"five_hour,omitempty"`
 	Resets     []resetView `json:"resets,omitempty"`
@@ -415,7 +416,7 @@ func report(now time.Time) status {
 		}
 		if a.disabled || a.unavailable {
 			week, running := effective(a.week, now)
-			x := notOffered{ID: id, Label: a.label, Priority: a.priority, Tier: tierOf(tiers, a.priority), Why: "Cooling down", Week: view(week, running), FiveHour: view(effective(a.short, now)), ResetError: a.resets.err, History: historyOf(id)}
+			x := notOffered{ID: id, Label: a.label, Priority: a.priority, Tier: tierOf(tiers, a.priority), Why: "Cooling down", LastUsed: a.usedAt, Week: view(week, running), FiveHour: view(effective(a.short, now)), ResetError: a.resets.err, History: historyOf(id)}
 			x.Resets = viewResets(a, planResets(a.provider, week, running, a.resets.list, now), now, r.gate7d, othersOut(st.snap.accounts, id, now, r.gate7d))
 			x.Resets = viewAutoUse(x.Resets, autos, id)
 			if x.Week != nil {

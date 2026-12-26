@@ -90,6 +90,18 @@ func TestUsageFailures(t *testing.T) {
 	}
 }
 
+func TestUsageWithoutWeeklyLimit(t *testing.T) {
+	now := at("Dec 19 20:00")
+	body := `{"rate_limit":{"primary_window":{"used_percent":0,"limit_window_seconds":2592000},"secondary_window":{"used_percent":0,"limit_window_seconds":0}}}`
+	if a, err := parseUsage("codex", []byte(body), now); err != errNoQuota {
+		t.Errorf("a 30-day and an empty window: want errNoQuota, got %v, week %+v", err, a.week)
+	}
+	body = `{"rate_limit":{"primary_window":{"used_percent":40},"secondary_window":{"used_percent":10}}}`
+	if a, err := parseUsage("codex", []byte(body), now); err != nil || a.short.used != 40 || a.week.used != 10 {
+		t.Errorf("windows without a length: want 5-hour 40 and week 10, got %v, %+v, %+v", err, a.short, a.week)
+	}
+}
+
 func TestUsageMergeAndBackoff(t *testing.T) {
 	now := at("Dec 19 20:00")
 	interval := 5 * time.Minute

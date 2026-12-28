@@ -1,0 +1,14 @@
+{
+  "id": "headstart",
+  "name": "Head Start",
+  "description": "Starts the next 5-hour window of an idle Claude or Codex account, so it resets sooner once you need it. When a window ends, the plugin first waits a few minutes. If a request is running, waiting or already started the new window, it sends nothing. Otherwise it checks with the provider that no window is running and sends one tiny message. Accounts that are switched off, have used up their week or have no 5-hour limit are left alone. The status page shows when each account was last used, what the plugin does next, which windows started by themselves and how much sooner the others reset.",
+  "author": "isinghmitesh",
+  "repository": "https://github.com/isinghmitesh/cli-proxy-plugins",
+  "logo": "https://raw.githubusercontent.com/isinghmitesh/cli-proxy-plugins/main/headstart/logo.svg",
+  "homepage": "https://github.com/isinghmitesh/cli-proxy-plugins/tree/main/headstart",
+  "license": "MIT",
+  "tags": [
+    "Quota",
+    "Automation"
+  ]
+}

@@ -90,15 +90,16 @@ await test("says what happens on each account, with and without a next step", as
   const states = {
     running: /Resets|Window running/, week: /Week used up/, waiting: /Message at .* Unless someone uses it first/,
     due: /Checking with Claude/, retry: /Next try .* It broke\./, unknown: /Reading its quota/,
+    sent: /Message sent Checking whether Claude started a window/,
   };
   const p = await page({ responses: [ok(...Object.keys(states).map(s => account(s, s, s === "retry" ? { error: "It broke.", at: now + 60 } : {})),
     account("busy", "busy", { running: 2 }), account("queued", "busy"), account("gone", "off"), account("free", "no_limit", { provider: "codex" }))], session: signedIn });
   const rows = p.out.cls("say");
   assert.equal(p.els["#msg"].textContent, "");
-  assert.equal(rows.length, 8);
+  assert.equal(rows.length, 9);
   Object.values(states).forEach((want, i) => assert.match(rows[i].textContent, want));
-  assert.match(rows[6].textContent, /In use now 2 requests running/);
-  assert.match(rows[7].textContent, /waiting for an account/);
+  assert.match(rows[7].textContent, /In use now 2 requests running/);
+  assert.match(rows[8].textContent, /waiting for an account/);
   assert.match(p.out.cls("idle")[0].textContent, /Claude gone@example\.com, switched off; Codex free@example\.com, no 5-hour limit\./);
   assert.doesNotMatch(p.out.textContent, /NaN|undefined|Invalid|false/);
 });

@@ -21,6 +21,11 @@ const (
 	maxRetryAfter    = 24 * time.Hour
 )
 
+// claudeWords is the length of the message to Claude, about a token each. Claude
+// starts no window for a message as small as "hi". In a test on 28 December 2026
+// one was running after messages of 500 and 2,000 words.
+const claudeWords = 8000
+
 // The core gives a provider 60 seconds to answer.
 var httpClient = &http.Client{Timeout: 70 * time.Second}
 
@@ -68,7 +73,7 @@ func readUsage(ctx context.Context, s settings, a account) (reading, error) {
 	return parseUsage(a.provider, []byte(ans.body), wallNow())
 }
 
-// sendMessage sends the smallest message there is, which starts the account's
+// sendMessage sends a message that is just big enough to start the account's
 // 5-hour window, and returns the quota the answer's headers report.
 func sendMessage(ctx context.Context, s settings, a account) (reading, error) {
 	url, h := claudeMessageURL, a.headers()
@@ -78,7 +83,7 @@ func sendMessage(ctx context.Context, s settings, a account) (reading, error) {
 		msg = map[string]any{
 			"model":      s.claudeModel,
 			"max_tokens": 1,
-			"messages":   []any{map[string]any{"role": "user", "content": "hi"}},
+			"messages":   []any{map[string]any{"role": "user", "content": strings.Repeat("hi ", claudeWords)}},
 		}
 	} else {
 		url = codexMessageURL

@@ -20,6 +20,7 @@ const (
 	keepWindows  = 31 * 24 * time.Hour
 	maxBackoff   = time.Hour
 	signInRetry  = 15 * time.Minute
+	confirmAfter = 75 * time.Second // from a message to the check for its window, and to one more
 )
 
 // wallNow drops Go's monotonic clock, which stops while the computer sleeps.
@@ -54,7 +55,8 @@ type tracked struct {
 	err         string
 	failures    int
 	retryAt     time.Time
-	windows     []span // oldest first
+	sent        time.Time // a message whose window the provider hasn't confirmed yet
+	windows     []span    // oldest first
 	unsaved     bool
 }
 
@@ -83,6 +85,7 @@ const (
 	stateNoLimit state = "no_limit" // the plan has no 5-hour limit
 	stateRunning state = "running"  // a window is running
 	stateWeek    state = "week"     // the week is used up, so a window would be no use
+	stateSent    state = "sent"     // a message went out, and the provider hasn't confirmed its window yet
 	stateBusy    state = "busy"     // a request is running or waiting for an account
 	stateWaiting state = "waiting"  // the window is over, and the account gets time to be used
 	stateRetry   state = "retry"    // the last check or message failed
@@ -119,6 +122,9 @@ func (t *tracked) plan(now time.Time, wait time.Duration, busy bool) plan {
 		return plan{State: stateNoLimit, At: at, check: !now.Before(at)}
 	case !t.short.known:
 		return plan{State: stateUnknown, At: now, check: true}
+	case !t.sent.IsZero():
+		at := latest(t.sent, t.checkedAt).Add(confirmAfter)
+		return plan{State: stateSent, At: at, check: !now.Before(at)}
 	case busy:
 		return plan{State: stateBusy}
 	}
@@ -166,9 +172,8 @@ func planFor(t *tracked, now time.Time) plan {
 
 // ---------- what the plugin learns ----------
 
-// take keeps the newer of what is known and what r says. by names who started
-// a window that wasn't known before. The caller holds st.
-func (t *tracked) take(r reading, by string, now time.Time) {
+// take keeps the newer of what is known and what r says. The caller holds st.
+func (t *tracked) take(r reading, now time.Time) {
 	if r.week.known && !r.week.observedAt.Before(t.week.observedAt) {
 		t.week = r.week
 	}
@@ -179,7 +184,8 @@ func (t *tracked) take(r reading, by string, now time.Time) {
 	if !r.short.running(now) {
 		return
 	}
-	start := r.short.resetAt.Add(-shortLength)
+	start, sent := r.short.resetAt.Add(-shortLength), t.sent
+	t.sent = time.Time{}
 	if n := len(t.windows); n > 0 {
 		last := &t.windows[n-1]
 		if d := r.short.resetAt.Sub(last.end); d < sameWindow {
@@ -194,12 +200,12 @@ func (t *tracked) take(r reading, by string, now time.Time) {
 			last.end, last.unsaved = start, true
 		}
 	}
-	if by == byUse && start.Before(t.firstSeen) {
-		by = byUnknown
-	}
-	w := span{start: start, end: r.short.resetAt, by: by, unsaved: true}
-	if by == byMessage {
-		w.sentAt = now
+	w := span{start: start, end: r.short.resetAt, by: byUse, unsaved: true}
+	switch {
+	case !sent.IsZero() && sent.Sub(start).Abs() <= sameWindow:
+		w.by, w.sentAt = byMessage, sent
+	case start.Before(t.firstSeen):
+		w.by = byUnknown
 	}
 	t.windows = append(t.windows, w)
 }
@@ -223,7 +229,7 @@ func (t *tracked) fail(err error, now time.Time) {
 	t.failures++
 	var r *refusal
 	if errors.As(err, &r) {
-		t.take(r.quota, byUse, now)
+		t.take(r.quota, now)
 		if r.status == http.StatusUnauthorized || r.status == http.StatusForbidden {
 			wait = max(wait, signInRetry)
 		}
@@ -285,7 +291,7 @@ func keepList(list []account, now time.Time) {
 		}
 		t.account, t.listed = a, true
 		st.order = append(st.order, a.id)
-		t.take(a.quota, byUse, now)
+		t.take(a.quota, now)
 		if !a.usedAt.IsZero() {
 			t.used(a.usedAt)
 		}
@@ -307,8 +313,11 @@ func nextCheck(now time.Time) string {
 	return ""
 }
 
+var errNoWindow = errors.New("The provider answered the message but started no window")
+
 // act checks one account with its provider, and sends the message if that
-// shows that no window is running and still nobody uses the account.
+// shows that no window is running and still nobody uses the account. After a
+// message it only checks whether the window started.
 func act(ctx context.Context, s settings, id string) {
 	if !poll(ctx, s) {
 		return
@@ -330,7 +339,15 @@ func act(ctx context.Context, s settings, id string) {
 	st.Lock()
 	if err == nil {
 		t.checkedAt, t.noShort = now, !r.short.known
-		t.take(r, byUse, now)
+		t.take(r, now)
+		if !t.sent.IsZero() {
+			if now.Sub(t.sent) >= 2*confirmAfter {
+				t.sent = time.Time{}
+				t.fail(errNoWindow, now)
+			}
+			st.Unlock()
+			return
+		}
 		if p := planFor(t, now); p.State != stateDue {
 			t.succeed()
 			st.Unlock()
@@ -357,13 +374,11 @@ func act(ctx context.Context, s settings, id string) {
 		}
 		return
 	}
-	t.succeed()
-	// Without a reset in the answer the window still started now. This also
-	// keeps a second message from going out for it.
-	if !r.short.running(now) {
-		r.short = window{known: true, resetAt: now.Add(shortLength), observedAt: now}
-	}
-	t.take(r, byMessage, now)
+	// The answer names a reset 5 hours from now even when no window started,
+	// so only the next check tells. The failures count until then.
+	t.err, t.retryAt, t.sent = "", time.Time{}, now
+	r.short = window{}
+	t.take(r, now)
 }
 
 var loop struct {

@@ -163,6 +163,7 @@ function status(a, now) {
       [w && duration(w.end - now) + " left", a.used != null && Math.round(a.used) + "% used", a.week_used >= 100 && "week used up"].filter(Boolean).join(", ")];
     case "busy": return a.running ? ["g", "bolt", "In use now", count(a.running, "request") + " running, so no message"] : ["s", "wait", "Holding back", "A request is waiting for an account"];
     case "waiting": return ["s", "wait", "Message at " + at, "Unless someone uses it first"];
+    case "sent": return ["s", "wait", "Message sent", "Checking whether " + NAMES[a.provider] + " started a window"];
     case "due": return ["s", "wait", "About to message", "Checking with " + NAMES[a.provider] + " first"];
     case "week": return ["", "alert", "Week used up", "No message before " + at];
     case "retry": return ["a", "alert", "Next try " + at, (a.error || "The last try failed").replace(/\.$/, "") + "."];
@@ -298,7 +299,7 @@ function draw() {
       div("head", div("titled", el("h2", "", "5-hour windows"), eye("the windows",
         "When a window ends, Head Start waits " + duration(d.wait_seconds) + ".",
         "Each real request starts that wait over. A request that is running or waiting holds the message back.",
-        "Then it asks the provider whether a window is running, which uses no quota. It sends one tiny message only if none is.")),
+        "Then it asks the provider whether a window is running, which uses no quota. It sends one small message only if none is, and checks that a window started.")),
         next && el("span", "sub next", "Next message ", el("b", "", next.at <= now ? "now" : when(next.at, now)), " at the earliest, to " + NAMES[next.provider] + " " + next.label.split("@")[0])),
       ...(shown.length ? [axis(from, to, now), ...shown.map(a => row(a, from, to, now)), div("keys", key("on", "In use"), key("early", "Head start, before the first use"))]
         : [el("p", "sub", d.accounts.length ? "No account here needs a message." : "The proxy has no Claude or Codex subscription account.")]),

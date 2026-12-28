@@ -1529,6 +1529,56 @@
           }
         }
       ]
+    },
+    {
+      "id": "headstart",
+      "name": "Head Start",
+      "description": "Starts the next 5-hour window of an idle Claude or Codex account, so it resets sooner once you need it. When a window ends, the plugin first waits a few minutes. If a request is running, waiting or already started the new window, it sends nothing. Otherwise it checks with the provider that no window is running and sends one tiny message. Accounts that are switched off, have used up their week or have no 5-hour limit are left alone. The status page shows when each account was last used, what the plugin does next, which windows started by themselves and how much sooner the others reset.",
+      "author": "isinghmitesh",
+      "version": "0.1.0",
+      "repository": "https://github.com/isinghmitesh/cli-proxy-plugins",
+      "logo": "https://raw.githubusercontent.com/isinghmitesh/cli-proxy-plugins/main/headstart/logo.svg",
+      "homepage": "https://github.com/isinghmitesh/cli-proxy-plugins/tree/main/headstart",
+      "license": "MIT",
+      "tags": [
+        "Quota",
+        "Automation"
+      ],
+      "install": {
+        "type": "direct",
+        "artifacts": [
+          {
+            "goos": "darwin",
+            "goarch": "arm64",
+            "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/headstart-v0.1.0/headstart_0.1.0_darwin_arm64.zip",
+            "sha256": "a2ba70ab05abf90d245440213596467738604aea22d1ed9f2b3da19ce9f22afa"
+          },
+          {
+            "goos": "linux",
+            "goarch": "amd64",
+            "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/headstart-v0.1.0/headstart_0.1.0_linux_amd64.zip",
+            "sha256": "fc88437b17670e7e1b3b50e1a8a1efad90be268fdd8ad667a899b9a2ca9aee86"
+          },
+          {
+            "goos": "linux",
+            "goarch": "arm64",
+            "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/headstart-v0.1.0/headstart_0.1.0_linux_arm64.zip",
+            "sha256": "d2ddf8811dbd358400bf62bc54f8a70aca411a701080eee549065e912ab5f76c"
+          },
+          {
+            "goos": "windows",
+            "goarch": "amd64",
+            "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/headstart-v0.1.0/headstart_0.1.0_windows_amd64.zip",
+            "sha256": "6c62fbcceafcaabdb8b437043aa3f3766fe15ace5c9a0bd72f291602ab43333a"
+          },
+          {
+            "goos": "windows",
+            "goarch": "arm64",
+            "url": "https://github.com/isinghmitesh/cli-proxy-plugins/releases/download/headstart-v0.1.0/headstart_0.1.0_windows_arm64.zip",
+            "sha256": "5c2181e6ec00bcc42f7df56184a3eaac227f714cc8ac9f84ac8208877923ccba"
+          }
+        ]
+      }
     }
   ]
 }

@@ -130,6 +130,7 @@ type core struct {
 	status   int                  // of the answer to a message
 	onCheck  func()
 	messages []string
+	tooSmall bool // no message starts a window
 }
 
 func newCore(t *testing.T) (*core, settings) {
@@ -191,8 +192,11 @@ func (c *core) serve(w http.ResponseWriter, r *http.Request) {
 			body = `{"error":{"message":"nope"}}`
 			break
 		}
+		// Both name a reset in the headers, also when no window started.
 		end = time.Now().Add(shortLength)
-		c.windows[call.Index] = end
+		if !c.tooSmall && (call.URL == codexMessageURL || len(call.Data) > 2000*len("hi ")) {
+			c.windows[call.Index] = end
+		}
 		if call.URL == codexMessageURL {
 			body = `data: {"type":"response.completed"}`
 			h.Set("X-Codex-Primary-Used-Percent", "0")
@@ -245,6 +249,17 @@ func round(t *testing.T, s settings) {
 	t.Fatal("the plugin keeps asking the provider")
 }
 
+// later moves an account's last message and check back, as if time had passed.
+func later(id string, d time.Duration) {
+	st.Lock()
+	defer st.Unlock()
+	a := st.accounts[id]
+	a.sent, a.checkedAt = a.sent.Add(-d), a.checkedAt.Add(-d)
+	if n := len(a.windows); n > 0 && !a.windows[n-1].sentAt.IsZero() {
+		panic("the window is already confirmed")
+	}
+}
+
 func stateOf(id string) state {
 	st.Lock()
 	defer st.Unlock()
@@ -274,6 +289,15 @@ func TestSendsOneMessageToAnIdleAccount(t *testing.T) {
 		quiet("a")
 		round(t, s)
 		c.took(t, "check a", "message a")
+		if got := stateOf("a"); got != stateSent || len(st.accounts["a"].windows) != 0 {
+			t.Errorf("%s: before the provider confirms the window, the account is %s", provider, got)
+		}
+		round(t, s)
+		c.took(t)
+		c.windows["a"] = c.windows["a"].Add(-confirmAfter)
+		later("a", confirmAfter)
+		round(t, s)
+		c.took(t, "check a")
 		if got := stateOf("a"); got != stateRunning {
 			t.Errorf("%s: after the message the account is %s", provider, got)
 		}
@@ -283,9 +307,48 @@ func TestSendsOneMessageToAnIdleAccount(t *testing.T) {
 		if len(w) != 1 || w[0].by != byMessage || w[0].sentAt.IsZero() || !w[0].firstUse.IsZero() {
 			t.Errorf("%s: windows %+v", provider, w)
 		}
-		if m := c.messages[0]; !strings.Contains(m, `"hi"`) || strings.Contains(m, "max_tokens\":1,") != (provider == "claude") {
+		if m := c.messages[0]; !strings.Contains(m, `"hi`) || strings.Contains(m, "max_tokens\":1,") != (provider == "claude") {
 			t.Errorf("%s: message %s", provider, m)
 		}
+	}
+}
+
+// Claude answers a message that is too small as if it had started a window.
+func TestAMessageThatStartsNoWindow(t *testing.T) {
+	reset(t)
+	c, s := newCore(t)
+	c.files, c.tooSmall = []map[string]any{file("a", "claude")}, true
+	round(t, s)
+	quiet("a")
+	c.took(t, "check a")
+	var before time.Duration
+	for range 3 {
+		round(t, s)
+		c.took(t, "check a", "message a")
+		later("a", confirmAfter)
+		round(t, s)
+		c.took(t, "check a") // the usage may lag, so it looks once more
+		if got := stateOf("a"); got != stateSent {
+			t.Fatalf("after one check: %s", got)
+		}
+		later("a", confirmAfter)
+		round(t, s)
+		c.took(t, "check a")
+		a := st.accounts["a"]
+		wait := a.retryAt.Sub(wallNow()).Round(time.Minute)
+		if stateOf("a") != stateRetry || a.err != errNoWindow.Error() || len(a.windows) != 0 || wait <= before {
+			t.Fatalf("%s, %q, %+v, %s after %s", stateOf("a"), a.err, a.windows, wait, before)
+		}
+		before, a.retryAt = wait, time.Time{}
+	}
+	c.tooSmall = false
+	round(t, s)
+	c.took(t, "check a", "message a")
+	later("a", confirmAfter)
+	round(t, s)
+	c.took(t, "check a")
+	if a := st.accounts["a"]; stateOf("a") != stateRunning || a.failures != 0 || len(a.windows) != 1 || a.windows[0].by != byMessage {
+		t.Errorf("once a window started: %s, %d failures, %+v", stateOf("a"), a.failures, a.windows)
 	}
 }
 
@@ -401,7 +464,10 @@ func TestFailuresBackOff(t *testing.T) {
 	c.status, st.accounts["a"].retryAt = 200, time.Time{}
 	round(t, s)
 	c.took(t, "check a", "message a")
-	if a := st.accounts["a"]; a.err != "" || a.failures != 0 {
+	later("a", confirmAfter)
+	round(t, s)
+	c.took(t, "check a")
+	if a := st.accounts["a"]; a.err != "" || a.failures != 0 || stateOf("a") != stateRunning {
 		t.Errorf("after a message that worked: %q, %d", a.err, a.failures)
 	}
 }
@@ -433,21 +499,22 @@ func TestWindows(t *testing.T) {
 	at := func(end, seen time.Duration) reading {
 		return reading{short: window{known: true, resetAt: now.Add(end), observedAt: now.Add(seen)}}
 	}
-	a.take(at(time.Hour, 0), byUse, now)
-	a.take(at(time.Hour+3*time.Second, time.Second), byUse, now) // the same one
+	a.take(at(time.Hour, 0), now)
+	a.take(at(time.Hour+3*time.Second, time.Second), now) // the same one
 	if len(a.windows) != 1 || a.windows[0].by != byUnknown {
 		t.Fatalf("a window from before the plugin: %+v", a.windows)
 	}
-	a.take(at(5*time.Hour, 2*time.Second), byUse, now) // a banked reset was used
+	a.take(at(5*time.Hour, 2*time.Second), now) // a banked reset was used
 	if len(a.windows) != 2 || a.windows[1].by != byUse || !a.windows[0].end.Equal(a.windows[1].start) {
 		t.Fatalf("after a banked reset: %+v", a.windows)
 	}
-	a.take(at(9*time.Hour, -time.Minute), byUse, now) // an older reading
+	a.take(at(9*time.Hour, -time.Minute), now) // an older reading
 	if len(a.windows) != 2 {
 		t.Fatalf("an old reading counted: %+v", a.windows)
 	}
 	b := &tracked{firstSeen: now.Add(-time.Hour)}
-	b.take(at(5*time.Hour, 0), byMessage, now)
+	b.sent = now
+	b.take(at(5*time.Hour, 0), now)
 	b.used(now.Add(-time.Minute))
 	if !b.windows[0].firstUse.IsZero() {
 		t.Error("use before the message counts as use of its window")
@@ -466,6 +533,8 @@ func TestHistory(t *testing.T) {
 	h := openHistory(s.historyFile)
 	round(t, s)
 	quiet("a")
+	round(t, s)
+	later("a", confirmAfter)
 	round(t, s)
 	event(t, "request.intercept_after", "r1", "a", "")
 	event(t, "request.complete", "r1", "", "succeeded")

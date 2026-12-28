@@ -100,9 +100,9 @@ get() {
   CODE=$(curl -sS -o "$W/body" -w '%{http_code}' -H "Authorization: Bearer $MGMT" "$URL$1") || fail "curl $1"
   BODY=$(cat "$W/body")
 }
-# until_true <expression over the plugin's status> <what should have happened>
+# until_true <expression over the plugin's status> <what should have happened> [tries, 80 by default]
 until_true() {
-  for _ in $(seq 1 80); do
+  for _ in $(seq 1 "${3:-80}"); do
     get /v0/management/headstart/status
     [ "$CODE" = 200 ] && [ "$(js "String(!!($1))")" = true ] && return 0
     sleep 0.5
@@ -143,7 +143,9 @@ until_true 'd.accounts[0].state === "waiting" && d.accounts[0].last_use && !Obje
 [ "$(said message)" = 0 ] || fail "the plugin sent a message while the account was used"
 echo "ok: no message while the request ran, and the wait started over after it"
 
-until_true 'd.accounts[0].state === "running" && d.accounts[0].windows.length === 1 && d.accounts[0].windows[0].by === "message"' "the idle account never got its message"
+until_true 'd.accounts[0].state === "sent" && d.accounts[0].windows.length === 0' "the idle account never got its message"
+# The plugin asks the provider 75 seconds after the message.
+until_true 'd.accounts[0].state === "running" && d.accounts[0].windows.length === 1 && d.accounts[0].windows[0].by === "message"' "the plugin never confirmed the window" 240
 [ "$(said message)" = 1 ] || fail "the plugin sent $(said message) messages"
 echo "ok: the idle account got one message, and its window runs"
 

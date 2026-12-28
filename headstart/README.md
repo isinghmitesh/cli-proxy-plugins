@@ -16,7 +16,9 @@ After a window ends, the account has to be unused for `wait_minutes`, 3 by defau
 2. The last successful request on the account ended at least `wait_minutes` ago. Each one starts the wait over.
 3. The provider says that no window is running. The plugin asks for this right before the message, and asking uses no quota. This catches use outside the proxy, such as on claude.ai.
 
-Then it sends "hi" to a cheap model with that account, once. On Claude the answer is limited to one token.
+Then it sends one small message to a cheap model with that account. On Codex that is "hi". Claude starts no window for a message that small, so it gets about 8,000 tokens of "hi", which cost under a cent at Claude Haiku's API price, and its answer is limited to one token.
+
+75 seconds later the plugin asks the provider whether a window is running, and once more after another 75 seconds if not. Only then does the window count, because the answer to the message names a reset time even when no window started. If none did, that is a failure like the ones below.
 
 It sends nothing to an account that:
 

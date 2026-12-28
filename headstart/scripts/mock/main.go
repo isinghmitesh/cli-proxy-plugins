@@ -9,7 +9,8 @@
 // upstream, so this is how the plugin gets an account the core really routes to.
 //
 // As the provider behind POST /v0/management/api-call it says that no window
-// is running until the plugin's message starts one.
+// is running until the plugin's message starts one. Like Claude, it starts none
+// for a message as small as "hi", but its headers name a reset time anyway.
 //
 // It logs what the plugin asks for as "check" and "message". A management_url
 // with a path, such as /second, gets the same answers, and the log shows the
@@ -61,17 +62,20 @@ func main() {
 		json.NewEncoder(w).Encode(map[string]any{"files": files})
 	})
 	http.HandleFunc("/v0/management/api-call", func(w http.ResponseWriter, r *http.Request) {
-		var call struct{ Method, URL string }
+		var call struct{ Method, URL, Data string }
 		json.NewDecoder(r.Body).Decode(&call)
 		mu.Lock()
 		defer mu.Unlock()
 		reply := map[string]any{"status_code": 200, "header": http.Header{}}
 		if call.Method == http.MethodPost {
 			log.Print("message")
-			end = time.Now().Add(5 * time.Hour)
+			reset := time.Now().Add(5 * time.Hour)
+			if len(call.Data) > 6000 {
+				end = reset
+			}
 			reply["header"] = http.Header{
 				"Anthropic-Ratelimit-Unified-5h-Utilization": {"0.0"},
-				"Anthropic-Ratelimit-Unified-5h-Reset":       {fmt.Sprint(end.Unix())},
+				"Anthropic-Ratelimit-Unified-5h-Reset":       {fmt.Sprint(reset.Unix())},
 			}
 			reply["body"] = "{}"
 		} else {

@@ -61,7 +61,7 @@ type snapshot struct {
 	routing   routingConfig
 }
 
-// authFile is the part of a /v0/management/auth-files entry the plugin reads.
+// authFile is the part of a /v8/management/credentials entry the plugin reads.
 type authFile struct {
 	ID          string          `json:"id"`
 	AuthIndex   string          `json:"auth_index"`
@@ -87,7 +87,7 @@ func parseAuthFiles(body []byte, now time.Time) (*snapshot, error) {
 		Files []authFile `json:"files"`
 	}
 	if err := json.Unmarshal(body, &resp); err != nil {
-		return nil, fmt.Errorf("read auth-files response: %w", err)
+		return nil, fmt.Errorf("read credentials response: %w", err)
 	}
 	snap := &snapshot{fetchedAt: now, accounts: map[string]account{}}
 	for _, f := range resp.Files {
@@ -265,7 +265,7 @@ func fetch(ctx context.Context, s settings, now time.Time) (*snapshot, error) {
 	if err != nil {
 		return nil, err
 	}
-	body, err := get(ctx, s.url+"/v0/management/auth-files", key)
+	body, err := get(ctx, s.url+"/v8/management/credentials", key)
 	if err != nil {
 		return nil, err
 	}
@@ -274,7 +274,7 @@ func fetch(ctx context.Context, s settings, now time.Time) (*snapshot, error) {
 		return nil, err
 	}
 	snap.url = s.url
-	body, err = get(ctx, s.url+"/v0/management/config", key)
+	body, err = get(ctx, s.url+"/v8/management/config", key)
 	if err == nil {
 		snap.routing, err = parseRouting(body)
 	}

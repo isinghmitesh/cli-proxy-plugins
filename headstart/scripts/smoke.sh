@@ -117,6 +117,16 @@ get /v0/management/plugins
 [ "$(js 'String(!!(d.plugins.find(p => p.id === "headstart") || {}).registered)')" = true ] || fail "headstart is not registered: ${BODY:0:400}"
 echo "ok: the core loaded and registered headstart"
 
+# The plugin reads the mock here, so check that the core itself still has the
+# routes the plugin uses. Without an account, api-call answers HTTP 400 and
+# calls nobody. A route the core dropped answers 404.
+get /v8/management/credentials
+[ "$CODE" = 200 ] && [ "$(js 'String(Array.isArray(d.files))')" = true ] || fail "the core's account list: HTTP $CODE: ${BODY:0:400}"
+CODE=$(curl -sS -o "$W/body" -w '%{http_code}' -X POST -H "Authorization: Bearer $MGMT" -H 'Content-Type: application/json' \
+  -d '{}' "$URL/v8/management/requests/api-call") || fail "curl api-call"
+[ "$CODE" = 400 ] || fail "the core's api-call route: HTTP $CODE: $(cat "$W/body")"
+echo "ok: the core has the routes the plugin uses"
+
 CODE=$(curl -sS -o "$W/body" -w '%{http_code}' "$URL/v0/resource/plugins/headstart/status") || fail "curl status page"
 grep -q '<title>Head Start</title>' "$W/body" && [ "$CODE" = 200 ] || fail "status page: HTTP $CODE"
 echo "ok: the status page is served"
@@ -157,12 +167,12 @@ CODE=$(curl -sS -o "$W/body" -w '%{http_code}' -X PATCH -H "Authorization: Beare
   -d '{"management_url": "'"$MOCK/second"'"}' "$URL/v0/management/plugins/headstart/config") || fail "curl plugin config"
 [ "$CODE" = 200 ] || fail "set management_url: HTTP $CODE: $(cat "$W/body")"
 for _ in $(seq 1 120); do
-  [ "$(grep -c 'GET /second/v0/management/auth-files' "$W/mock.log" || true)" -ge 2 ] && break
+  [ "$(grep -c 'GET /second/v8/management/credentials' "$W/mock.log" || true)" -ge 2 ] && break
   sleep 0.5
 done
-[ "$(grep -c 'GET /second/v0/management/auth-files' "$W/mock.log" || true)" -ge 2 ] || fail "the new version never read the accounts twice"
+[ "$(grep -c 'GET /second/v8/management/credentials' "$W/mock.log" || true)" -ge 2 ] || fail "the new version never read the accounts twice"
 grep -qF "plugin hot reloaded" "$W/core.log" || fail "the core didn't load the second version"
-LATE=$(sed '1,/ \/second\//d' "$W/mock.log" | grep -c ' /v0/management/' || true)
+LATE=$(sed '1,/ \/second\//d' "$W/mock.log" | grep -c ' /v8/management/' || true)
 [ "$LATE" = 0 ] || fail "the replaced version still runs: it sent $LATE requests after the new version's first"
 until_true 'd.accounts[0].state === "running" && d.accounts[0].last_use && d.accounts[0].windows.length === 1 && d.accounts[0].windows[0].by === "message"' "the new version should know the window from the database"
 [ "$(said message)" = 1 ] || fail "the update sent another message"

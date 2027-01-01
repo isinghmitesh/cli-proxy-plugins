@@ -25,11 +25,11 @@ func startFakeCore(t *testing.T, files string, check http.HandlerFunc) *fakeCore
 	t.Helper()
 	c := &fakeCore{}
 	c.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch filepath.Base(r.URL.Path) {
-		case "auth-files":
+		switch strings.TrimPrefix(r.URL.Path, "/other") {
+		case "/v8/management/credentials":
 			c.reads.Add(1)
 			fmt.Fprintf(w, `{"files": [%s]}`, files)
-		case "api-call":
+		case "/v8/management/requests/api-call":
 			c.checks.Add(1)
 			check(w, r)
 		default:
@@ -126,7 +126,7 @@ func TestHistoryIsSavedOnStop(t *testing.T) {
 	}
 }
 
-// quotaFile is an auth-files entry for a Claude account whose headers were
+// quotaFile is a credentials entry for a Claude account whose headers were
 // seen at that time.
 func quotaFile(id string, seen time.Time) string {
 	return fmt.Sprintf(`{"id": %q, "provider": "claude", "auth_index": "i", "quota": {"observed_at": %q, "signals": {

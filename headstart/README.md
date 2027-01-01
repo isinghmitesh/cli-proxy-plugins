@@ -42,8 +42,8 @@ The page reads itself again every 30 seconds. It gets what the plugin has in mem
 
 ## What it needs
 
-- A core with plugin schema 13 or newer. The smoke test runs it in CLIProxyAPI 8.1.31.
-- The management key. The plugin reads the account list from the core's `/v0/management/auth-files` route every 15 seconds, and sends its checks and messages through `/v0/management/api-call`.
+- A core with plugin schema 13 or newer. The smoke test runs it in CLIProxyAPI 8.2.0. From that version on you need Head Start 0.1.2 or newer, because the core dropped the routes that older versions use.
+- The management key. The plugin reads the account list from the core's `/v8/management/credentials` route every 15 seconds, and sends its checks and messages through `/v8/management/requests/api-call`.
 
 The plugin sees when a request starts and ends and which account it runs on. It never gets the content of a request.
 

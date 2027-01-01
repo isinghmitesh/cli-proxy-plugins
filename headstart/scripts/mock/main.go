@@ -3,14 +3,15 @@
 // As the Claude API it answers POST /v1/messages after -delay, so the test
 // can look at the plugin while a request runs.
 //
-// As the core's management API it answers GET /v0/management/auth-files with
+// As the core's management API it answers GET /v8/management/credentials with
 // the one account the test named with POST /account. The core doesn't list
 // API-key accounts there, and its OAuth accounts can't point at a local
 // upstream, so this is how the plugin gets an account the core really routes to.
 //
-// As the provider behind POST /v0/management/api-call it says that no window
-// is running until the plugin's message starts one. Like Claude, it starts none
-// for a message as small as "hi", but its headers name a reset time anyway.
+// As the provider behind POST /v8/management/requests/api-call it says that no
+// window is running until the plugin's message starts one. Like Claude, it
+// starts none for a message as small as "hi", but its headers name a reset time
+// anyway.
 //
 // It logs what the plugin asks for as "check" and "message". A management_url
 // with a path, such as /second, gets the same answers, and the log shows the
@@ -52,7 +53,7 @@ func main() {
 		id, end = string(raw), time.Time{}
 		mu.Unlock()
 	})
-	http.HandleFunc("/v0/management/auth-files", func(w http.ResponseWriter, r *http.Request) {
+	http.HandleFunc("/v8/management/credentials", func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		defer mu.Unlock()
 		files := []any{}
@@ -61,7 +62,7 @@ func main() {
 		}
 		json.NewEncoder(w).Encode(map[string]any{"files": files})
 	})
-	http.HandleFunc("/v0/management/api-call", func(w http.ResponseWriter, r *http.Request) {
+	http.HandleFunc("/v8/management/requests/api-call", func(w http.ResponseWriter, r *http.Request) {
 		var call struct{ Method, URL, Data string }
 		json.NewDecoder(r.Body).Decode(&call)
 		mu.Lock()
@@ -89,7 +90,7 @@ func main() {
 		json.NewEncoder(w).Encode(reply)
 	})
 	log.Fatal(http.ListenAndServe(*listen, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if i := strings.Index(r.URL.Path, "/v0/management/"); i >= 0 {
+		if i := strings.Index(r.URL.Path, "/v8/management/"); i >= 0 {
 			if r.Header.Get("Authorization") != "Bearer "+*key {
 				http.Error(w, "invalid key", http.StatusUnauthorized)
 				return

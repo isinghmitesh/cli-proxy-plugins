@@ -154,6 +154,21 @@ get /v0/management/plugins
 [ "$(js 'String(!!(d.plugins.find(p => p.id === "bestbefore") || {}).registered)')" = true ] || fail "bestbefore is not registered: ${BODY:0:400}"
 echo "ok: the core loaded and registered bestbefore"
 
+# The plugin reads the mock here, so check that the core itself still has the
+# routes the plugin uses. Without an account, the two POST routes answer HTTP 400
+# and call nobody. A route the core dropped answers 404.
+get /v8/management/credentials
+[ "$CODE" = 200 ] && [ "$(js 'String(Array.isArray(d.files))')" = true ] || fail "the core's account list: HTTP $CODE: ${BODY:0:400}"
+get /v8/management/config
+[ "$CODE" = 200 ] && [ "$(js 'String(d.routing["session-affinity"] === true && d["api-keys"].claude[0].keys.length === 3)')" = true ] \
+  || fail "the core's config: HTTP $CODE: ${BODY:0:400}"
+for route in requests/api-call routing/cooldown/reset; do
+  CODE=$(curl -sS -o "$W/body" -w '%{http_code}' -X POST -H "Authorization: Bearer $MGMT" -H 'Content-Type: application/json' \
+    -d '{}' "$URL/v8/management/$route") || fail "curl $route"
+  [ "$CODE" = 400 ] || fail "the core's $route route: HTTP $CODE: $(cat "$W/body")"
+done
+echo "ok: the core has the routes the plugin uses"
+
 # The repository's registry.json, served by the mock, as the plugin store reads it.
 get /v0/management/plugin-store
 [ "$CODE" = 200 ] || fail "plugin store: HTTP $CODE"
@@ -288,7 +303,7 @@ logged() {
 }
 
 # polls <path>: how many times the plugin read the account list at that path
-polls() { grep -c "GET $1/v0/management/auth-files" "$W/mock.log" || true; }
+polls() { grep -c "GET $1/v8/management/credentials" "$W/mock.log" || true; }
 
 # polled <path> <n>: waits until it has done so more than n times
 polled() {
@@ -315,7 +330,7 @@ cp "$LIB" "$DIR/bestbefore-v0.0.2.$EXT"
 setting management_url "\"$MOCK/second\""
 logged "plugin hot reloaded"
 polled /second 2
-LATE=$(sed '1,/ \/second\//d' "$W/mock.log" | grep -c ' /v0/management/' || true)
+LATE=$(sed '1,/ \/second\//d' "$W/mock.log" | grep -c ' /v8/management/' || true)
 [ "$LATE" = 0 ] || fail "the replaced version still runs: it sent $LATE requests after the new version's first"
 ask s5
 decisions

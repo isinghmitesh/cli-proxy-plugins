@@ -154,8 +154,13 @@ func (c *core) serve(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
 	}
-	if r.URL.Path == "/v0/management/auth-files" {
+	switch r.URL.Path {
+	case "/v8/management/credentials":
 		json.NewEncoder(w).Encode(map[string]any{"files": c.files})
+		return
+	case "/v8/management/requests/api-call":
+	default:
+		w.WriteHeader(http.StatusNotFound)
 		return
 	}
 	var call struct {

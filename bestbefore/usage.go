@@ -272,7 +272,7 @@ func apiSend(ctx context.Context, client *http.Client, s settings, call map[stri
 	if err != nil {
 		return nil, next, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.url+"/v0/management/api-call", bytes.NewReader(payload))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.url+"/v8/management/requests/api-call", bytes.NewReader(payload))
 	if err != nil {
 		return nil, next, err
 	}

@@ -12,16 +12,19 @@ import (
 func TestParseRouting(t *testing.T) {
 	r, err := parseRouting([]byte(`{
 		"routing": {"strategy": "fill-first", "session-affinity": true},
-		"claude-api-key": [{"api-key": "k1"}, {"api-key": "k2", "priority": 15}],
-		"openai-compatibility": [{"name": "x", "priority": 5}],
-		"gemini-api-key": null,
-		"api-keys": ["client"],
-		"xai-api-key": "not a list"
+		"access": {"api-keys": ["client"]},
+		"api-keys": {
+			"claude": [{"keys": [{"api-key": "k1"}, {"api-key": "k2", "priority": 15}]}],
+			"codex": [{"priority": 100, "keys": [{"api-key": "k3"}, {"api-key": "k4", "priority": null}, {"api-key": "k5", "priority": 0}]}],
+			"gemini": null,
+			"openai-compatibility": [{"name": "x", "priority": 5, "keys": [{"api-key": "k6"}, {"api-key": "k7"}]}],
+			"xai": "not a list"
+		}
 	}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !r.read || !r.sessionAffinity || r.strategy != "fill-first" || fmt.Sprint(r.keyPriorities) != "[0 15 5]" {
+	if !r.read || !r.sessionAffinity || r.strategy != "fill-first" || fmt.Sprint(r.keyPriorities) != "[0 15 100 100 0 5]" {
 		t.Errorf("routing: %+v", r)
 	}
 
@@ -87,7 +90,7 @@ func TestCorePick(t *testing.T) {
 // TestFetchRouting reads a fake core: the config read fills the routing
 // settings, and a failed config read keeps the quota.
 func TestFetchRouting(t *testing.T) {
-	config := `{"routing": {"strategy": "fill-first", "session-affinity": true}, "claude-api-key": [{"priority": 5}]}`
+	config := `{"routing": {"strategy": "fill-first", "session-affinity": true}, "api-keys": {"claude": [{"keys": [{"priority": 5}]}]}}`
 	configStatus := http.StatusOK
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer k" {
@@ -95,9 +98,9 @@ func TestFetchRouting(t *testing.T) {
 			return
 		}
 		switch r.URL.Path {
-		case "/v0/management/auth-files":
+		case "/v8/management/credentials":
 			fmt.Fprint(w, `{"files": [{"id": "a", "provider": "claude", "priority": 30}]}`)
-		case "/v0/management/config":
+		case "/v8/management/config":
 			w.WriteHeader(configStatus)
 			fmt.Fprint(w, config)
 		default:

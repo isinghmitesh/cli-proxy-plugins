@@ -930,7 +930,7 @@ func TestDatabaseNeverHoldsUpAPick(t *testing.T) {
 func TestStuckDiskKeepsPolling(t *testing.T) {
 	var reads atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/v0/management/auth-files" {
+		if r.URL.Path == "/v8/management/credentials" {
 			reads.Add(1)
 			fmt.Fprint(w, `{"files": [{"id": "a", "provider": "claude"}]}`)
 			return

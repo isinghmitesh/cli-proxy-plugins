@@ -3,6 +3,8 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -19,41 +21,46 @@ type routingConfig struct {
 	keyPriorities   []int // API keys in the config, which the Routing page lists with the auth files
 }
 
+// keyGroup is a group of API keys under api-keys.<provider> in the core's
+// config. A key without a priority has its group's, and a group without one has
+// priority 0. An openai-compatibility group counts once, because its keys can't
+// have their own.
+type keyGroup struct {
+	Priority int `json:"priority"`
+	Keys     []struct {
+		Priority *int `json:"priority"`
+	} `json:"keys"`
+}
+
 func parseRouting(body []byte) (routingConfig, error) {
-	var raw map[string]json.RawMessage
-	if err := json.Unmarshal(body, &raw); err != nil {
+	var cfg struct {
+		Routing struct {
+			Strategy        string `json:"strategy"`
+			SessionAffinity bool   `json:"session-affinity"`
+		} `json:"routing"`
+		APIKeys map[string]json.RawMessage `json:"api-keys"`
+	}
+	if err := json.Unmarshal(body, &cfg); err != nil {
 		return routingConfig{}, fmt.Errorf("read config response: %w", err)
 	}
-	var routing struct {
-		Strategy        string `json:"strategy"`
-		SessionAffinity bool   `json:"session-affinity"`
-	}
-	if v, ok := raw["routing"]; ok {
-		if err := json.Unmarshal(v, &routing); err != nil {
-			return routingConfig{}, fmt.Errorf("read routing settings: %w", err)
-		}
-	}
-	r := routingConfig{read: true, sessionAffinity: routing.SessionAffinity, strategy: normalizeStrategy(routing.Strategy)}
-	// API keys sit in lists such as claude-api-key and openai-compatibility.
-	// An entry without a priority has priority 0.
-	names := make([]string, 0, len(raw))
-	for name := range raw {
-		if strings.HasSuffix(name, "-api-key") || name == "openai-compatibility" {
-			names = append(names, name)
-		}
-	}
-	sort.Strings(names)
-	for _, name := range names {
-		var entries []map[string]json.RawMessage
-		if json.Unmarshal(raw[name], &entries) != nil {
+	r := routingConfig{read: true, sessionAffinity: cfg.Routing.SessionAffinity, strategy: normalizeStrategy(cfg.Routing.Strategy)}
+	for _, provider := range slices.Sorted(maps.Keys(cfg.APIKeys)) {
+		var groups []keyGroup
+		if json.Unmarshal(cfg.APIKeys[provider], &groups) != nil {
 			continue
 		}
-		for _, e := range entries {
-			var p float64
-			if v, ok := e["priority"]; ok {
-				_ = json.Unmarshal(v, &p) // null or a non-number leaves 0
+		for _, g := range groups {
+			if provider == "openai-compatibility" {
+				r.keyPriorities = append(r.keyPriorities, g.Priority)
+				continue
 			}
-			r.keyPriorities = append(r.keyPriorities, int(p))
+			for _, k := range g.Keys {
+				p := g.Priority
+				if k.Priority != nil {
+					p = *k.Priority
+				}
+				r.keyPriorities = append(r.keyPriorities, p)
+			}
 		}
 	}
 	return r, nil

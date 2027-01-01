@@ -603,7 +603,7 @@ func TestHistoryRouteUnderLoad(t *testing.T) {
 	const accounts = 6
 	var polls atomic.Int64
 	core := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if filepath.Base(r.URL.Path) != "auth-files" {
+		if r.URL.Path != "/v8/management/credentials" {
 			fmt.Fprint(w, `{}`)
 			return
 		}

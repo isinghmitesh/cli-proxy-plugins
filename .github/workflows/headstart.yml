@@ -35,7 +35,7 @@ permissions:
 env:
   PLUGIN_ID: headstart
   # The CLIProxyAPI release the smoke tests load the plugin into.
-  CORE_VERSION: "8.1.31"
+  CORE_VERSION: "8.2.0"
 
 jobs:
   test:

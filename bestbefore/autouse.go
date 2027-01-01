@@ -450,7 +450,7 @@ func clearCooldown(ctx context.Context, s settings, authIndex string) {
 	if err != nil {
 		return
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.url+"/v0/management/reset-quota", bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.url+"/v8/management/routing/cooldown/reset", bytes.NewReader(body))
 	if err != nil {
 		return
 	}

@@ -72,9 +72,9 @@ The status page says when each reset will be used, what holds it up, and what be
 
 ## What it needs
 
-- A core with plugin schema 14 or newer, which added the session binding advisor. It has been tested with CLIProxyAPI 8.1.31 and 8.1.36.
+- A core with plugin schema 14 or newer, which added the session binding advisor. It has been tested with CLIProxyAPI 8.1.31, 8.1.36 and 8.2.0. From CLIProxyAPI 8.2.0 on you need Best Before 0.18.2 or newer, because the core dropped the routes that older versions read.
 - `routing.session-affinity: true` in `config.yaml`. Without session affinity the core never asks the plugin.
-- The management key. The core tells the plugin only the account IDs, so the plugin reads each account's quota from the core's `/v0/management/auth-files` route and its routing settings from `/v0/management/config`, about every 30 seconds.
+- The management key. The core tells the plugin only the account IDs, so the plugin reads each account's quota from the core's `/v8/management/credentials` route and its routing settings from `/v8/management/config`, about every 30 seconds.
 
 The core keeps the rate-limit headers on each OAuth account's last proxied response. Best Before reads `anthropic-ratelimit-unified-5h-*` and `-7d-*` for Claude and `x-codex-primary-*` and `x-codex-secondary-*` for Codex. If a reading is missing or old, the plugin asks the core to check the provider's usage endpoint. This also covers accounts that haven't served a request since the core started. The plugin skips disabled accounts and API keys for these checks. Headers don't mention banked resets, so each account is also checked for those every 30 minutes, or right after its weekly use drops.
 
@@ -212,9 +212,9 @@ An error is JSON with an `error` sentence: HTTP 400 for bad values, and 503 when
 
 The plugin registers a session binding advisor (plugin schema 14). The core calls it with `scheduler.pick` when it creates or replaces a session binding, and passes the IDs, providers and priorities of every available account across all priority tiers. The plugin returns one ID, and the core binds the session to it. The plugin can't move an existing binding.
 
-A background loop reads `/v0/management/auth-files` and `/v0/management/config` every `refresh_seconds`. Answering the core uses the last read and makes no network call.
+A background loop reads `/v8/management/credentials` and `/v8/management/config` every `refresh_seconds`. Answering the core uses the last read and makes no network call.
 
-A separate worker asks the core to fetch usage through [the upstream management route](https://github.com/router-for-me/CLIProxyAPI/blob/main/internal/api/server_management.go) `POST /v0/management/api-call`. The worker sends `auth_index` and a `$TOKEN$` placeholder. The core fills in the account's token and calls the Claude or Codex usage endpoint. Claude's answer includes banked resets. Codex's has only their number, so an account with any gets a second request for the expiry dates. The worker waits two seconds between accounts and at least `usage_refresh_seconds` between checks of the same account, unless someone presses Refresh on the status page. It keeps the newer reading for each window, so one account can show two sources.
+A separate worker asks the core to fetch usage through [the upstream management route](https://github.com/router-for-me/CLIProxyAPI/blob/main/internal/api/server_management_v8.go) `POST /v8/management/requests/api-call`. The worker sends `auth_index` and a `$TOKEN$` placeholder. The core fills in the account's token and calls the Claude or Codex usage endpoint. Claude's answer includes banked resets. Codex's has only their number, so an account with any gets a second request for the expiry dates. The worker waits two seconds between accounts and at least `usage_refresh_seconds` between checks of the same account, unless someone presses Refresh on the status page. It keeps the newer reading for each window, so one account can show two sources.
 
 A failed request, including HTTP 404 or an unreadable response, leaves existing readings intact. The worker doubles that account's retry delay after each failure up to an hour, or the configured interval if longer. If the provider answered HTTP 429 with a `Retry-After` header, the account waits at least that long, up to a day. Header reads continue while the worker waits.
 

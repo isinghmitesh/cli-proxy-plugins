@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"path"
 	"strings"
 	"sync"
 	"testing"
@@ -57,14 +56,14 @@ func (p *resetProvider) serve(w http.ResponseWriter, r *http.Request) {
 		Data   string
 	}
 	json.NewDecoder(r.Body).Decode(&req)
-	switch path.Base(r.URL.Path) {
-	case "auth-files":
+	switch r.URL.Path {
+	case "/v8/management/credentials":
 		fmt.Fprintf(w, `{"files":[{"id":"a","label":"alex","provider":%q,"auth_index":"i"}%s]}`, p.provider, p.others)
 		return
-	case "reset-quota":
+	case "/v8/management/routing/cooldown/reset":
 		p.cleared = append(p.cleared, req.Index)
 		return
-	case "api-call":
+	case "/v8/management/requests/api-call":
 	default:
 		fmt.Fprint(w, `{}`)
 		return

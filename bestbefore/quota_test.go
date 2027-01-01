@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// authFilesJSON has the shape of /v0/management/auth-files, with quota
+// authFilesJSON has the shape of /v8/management/credentials, with quota
 // signals copied from a real core on Dec 19, 2026.
 const authFilesJSON = `{"files": [
   {"id": "claude-2.json", "provider": "claude", "email": "two@example.com", "name": "claude-2.json", "priority": 30,
@@ -164,8 +164,8 @@ func TestFetch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The auth-files body has no routing key, so the config read finds the defaults.
-	if strings.Join(gotPaths, " ") != "/v0/management/auth-files /v0/management/config" || len(snap.accounts) != 4 || !snap.routing.read {
+	// The credentials body has no routing key, so the config read finds the defaults.
+	if strings.Join(gotPaths, " ") != "/v8/management/credentials /v8/management/config" || len(snap.accounts) != 4 || !snap.routing.read {
 		t.Errorf("paths %v, %d accounts, routing %+v", gotPaths, len(snap.accounts), snap.routing)
 	}
 

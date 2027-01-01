@@ -70,7 +70,7 @@ func parseAuthFiles(body []byte) ([]account, error) {
 		} `json:"files"`
 	}
 	if err := json.Unmarshal(body, &resp); err != nil {
-		return nil, fmt.Errorf("read auth-files response: %w", err)
+		return nil, fmt.Errorf("read credentials response: %w", err)
 	}
 	var out []account
 	for _, f := range resp.Files {

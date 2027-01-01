@@ -36,7 +36,7 @@ env:
   PLUGIN_ID: bestbefore
   # The CLIProxyAPI release the smoke tests load the plugin into. The session
   # binding advisor needs plugin schema 14.
-  CORE_VERSION: "8.1.31"
+  CORE_VERSION: "8.2.0"
 
 jobs:
   test:

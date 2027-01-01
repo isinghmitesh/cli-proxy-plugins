@@ -53,7 +53,7 @@ func (r *refusal) Error() string {
 // listAccounts reads the core's accounts, with the quota headers on each one's
 // last answer. This asks no provider.
 func listAccounts(ctx context.Context, s settings) ([]account, error) {
-	body, err := manage(ctx, s, http.MethodGet, "/v0/management/auth-files", nil)
+	body, err := manage(ctx, s, http.MethodGet, "/v8/management/credentials", nil)
 	if err != nil {
 		return nil, err
 	}
@@ -174,7 +174,7 @@ func send(ctx context.Context, s settings, a account, method, url string, h map[
 	if err != nil {
 		return answer{}, err
 	}
-	raw, err := manage(ctx, s, http.MethodPost, "/v0/management/api-call", payload)
+	raw, err := manage(ctx, s, http.MethodPost, "/v8/management/requests/api-call", payload)
 	if err != nil {
 		return answer{}, err
 	}

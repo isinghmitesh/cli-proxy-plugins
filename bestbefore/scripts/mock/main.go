@@ -3,7 +3,7 @@
 // As the Claude API it answers POST /v1/messages with "served by <api key>",
 // so the test can tell which account served a request.
 //
-// As the core's management API it answers GET /v0/management/auth-files with
+// As the core's management API it answers GET /v8/management/credentials with
 // the accounts and quota the test set with POST /accounts. The core doesn't
 // list API-key accounts there, and its OAuth accounts can't point at a local
 // upstream, so this is how the test gives the plugin quota for accounts the
@@ -87,7 +87,7 @@ func main() {
 		fmt.Fprintln(w, "ok")
 	})
 
-	http.HandleFunc("/v0/management/config", func(w http.ResponseWriter, r *http.Request) {
+	http.HandleFunc("/v8/management/config", func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer "+*key {
 			http.Error(w, `{"error":"invalid management key"}`, http.StatusUnauthorized)
 			return
@@ -96,7 +96,7 @@ func main() {
 		fmt.Fprint(w, `{"routing":{"strategy":"round-robin","session-affinity":true}}`)
 	})
 
-	http.HandleFunc("/v0/management/api-call", func(w http.ResponseWriter, r *http.Request) {
+	http.HandleFunc("/v8/management/requests/api-call", func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer "+*key {
 			http.Error(w, "invalid key", http.StatusUnauthorized)
 			return
@@ -131,7 +131,7 @@ func main() {
 		w.WriteHeader(404)
 	})
 
-	http.HandleFunc("/v0/management/auth-files", func(w http.ResponseWriter, r *http.Request) {
+	http.HandleFunc("/v8/management/credentials", func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer "+*key {
 			http.Error(w, `{"error":"invalid management key"}`, http.StatusUnauthorized)
 			return
@@ -170,7 +170,7 @@ func main() {
 		json.NewEncoder(w).Encode(map[string]any{"files": files})
 	})
 	log.Fatal(http.ListenAndServe(*listen, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if i := strings.Index(r.URL.Path, "/v0/management/"); i >= 0 {
+		if i := strings.Index(r.URL.Path, "/v8/management/"); i >= 0 {
 			log.Printf("%s %s", r.Method, r.URL.Path)
 			r.URL.Path = r.URL.Path[i:]
 		}

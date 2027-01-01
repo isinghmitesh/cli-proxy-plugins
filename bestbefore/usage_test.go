@@ -27,7 +27,7 @@ func TestUsageFetch(t *testing.T) {
 					Method, URL string
 					Header      map[string]string
 				}
-				if r.Method != "POST" || r.URL.Path != "/v0/management/api-call" || r.Header.Get("Authorization") != "Bearer management" || json.NewDecoder(r.Body).Decode(&req) != nil {
+				if r.Method != "POST" || r.URL.Path != "/v8/management/requests/api-call" || r.Header.Get("Authorization") != "Bearer management" || json.NewDecoder(r.Body).Decode(&req) != nil {
 					t.Error("wrong management request")
 				}
 				if req.Method != "GET" || req.URL != tc.url || req.Index != "index" || req.Header["Authorization"] != "Bearer $TOKEN$" || req.Header["User-Agent"] == "" {
